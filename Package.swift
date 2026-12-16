@@ -9,7 +9,18 @@
 //   QuietControl menu-bar app + CLI driver.
 // No third-party dependencies are permitted at this stage.
 
+import Foundation
 import PackageDescription
+
+// Swift 6.4 Command Line Tools places the Swift Testing macro plugin in a
+// `testing` subdirectory that SwiftPM does not add to test-target compiles
+// automatically. Add it only when that CLT layout is present; full Xcode
+// toolchains are left untouched.
+let cltTestingPluginPath = "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing"
+let testSwiftSettings: [SwiftSetting] =
+  FileManager.default.fileExists(atPath: cltTestingPluginPath)
+  ? [.unsafeFlags(["-plugin-path", cltTestingPluginPath])]
+  : []
 
 let package = Package(
   name: "QuietControl",
@@ -34,18 +45,24 @@ let package = Package(
   .target(name: "BmapCore"),
   .target(name: "BmapBLE", dependencies: ["BmapCore"]),
   .target(name: "MacAudio", dependencies: ["BmapCore"]),
+  .target(name: "QuietControlProbeCore", dependencies: ["BmapCore"]),
 
   // ── executable targets ─────────────────────────────────────────────
 
   .executableTarget(name: "QuietControl", dependencies: ["BmapCore", "BmapBLE", "MacAudio"]),
-  .executableTarget(name: "QuietControlProbe", dependencies: ["BmapCore"]),
+  .executableTarget(
+    name: "QuietControlProbe", dependencies: ["BmapCore", "QuietControlProbeCore"]),
 
   // ── test targets ───────────────────────────────────────────────────
 
-  .testTarget(name: "BmapCoreTests", dependencies: ["BmapCore"]),
-  .testTarget(name: "BmapBLETests", dependencies: ["BmapBLE"]),
-  .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"]),
-  .testTarget(name: "QuietControlTests", dependencies: ["QuietControl"]),
+  .testTarget(name: "BmapCoreTests", dependencies: ["BmapCore"], swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "QuietControlProbeTests", dependencies: ["QuietControlProbeCore", "BmapCore"],
+    swiftSettings: testSwiftSettings),
+  .testTarget(name: "BmapBLETests", dependencies: ["BmapBLE"], swiftSettings: testSwiftSettings),
+  .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "QuietControlTests", dependencies: ["QuietControl"], swiftSettings: testSwiftSettings),
   ],
   swiftLanguageModes: [.v6]
 )

@@ -50,7 +50,26 @@ open build/QuietControl.app            # menu-bar item appears; no Dock icon, no
 
 The menu-bar app is currently a stub ("QuietControl — setup pending"). It makes no
 Bluetooth or audio calls at launch, so macOS shows no Bluetooth permission prompt.
-`quietcontrol-probe` is a placeholder CLI until QC-02 adds the read-only BLE probe.
+
+### Read-only BLE probe
+
+`quietcontrol-probe` is a read-only CoreBluetooth probe for the `FEBE` GATT service. It
+sends only BMAP GET requests (`0.3` product ID, `0.5` firmware, `2.2` battery, `31.3`
+listening mode) and prints raw hex plus decoded fields. There are no write, START, STOP,
+or mode-switching commands.
+
+```sh
+swift build
+./.build/debug/quietcontrol-probe --help
+./.build/debug/quietcontrol-probe --timeout 10 --trace
+./.build/debug/quietcontrol-probe --characteristic secure --trace
+```
+
+On first use macOS asks for Bluetooth permission for the terminal/probe process. In
+`auto` mode the probe prefers the secure characteristic and falls back to the unsecure
+one only if the secure characteristic is missing or unusable; the selected
+characteristic is printed. Sanitized hardware notes live in
+[docs/hardware-notes.md](docs/hardware-notes.md).
 
 ### Bundle script
 

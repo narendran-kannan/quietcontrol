@@ -1,0 +1,28 @@
+{
+  "provenance": {
+    "captured": "2026-12-16",
+    "source": "quietcontrol-probe --timeout 10 --trace over BLE FEBE",
+    "device": "QuietComfort Ultra Headphones (Gen 1)",
+    "product_id": "0x4066",
+    "variant": "0x01",
+    "firmware": "1.6.7+g6ebabd2",
+    "macos": "27.0 (26A425)",
+    "characteristic": "secure C65B8F2F-AEE2-4C89-B758-BC4892D6F2D8",
+    "sanitized": true,
+    "notes": "No device name, MAC address, or serial number recorded."
+  },
+  "request": {
+    "address": "0.5",
+    "packet_hex": "00 05 01 00",
+    "write_segment_hex": "00 00 05 01 00"
+  },
+  "response": {
+    "notification_segment_hex": "00 00 05 03 0E 31 2E 36 2E 37 2B 67 36 65 62 61 62 64 32",
+    "packet_hex": "00 05 03 0E 31 2E 36 2E 37 2B 67 36 65 62 61 62 64 32",
+    "operator": "STATUS",
+    "payload_hex": "31 2E 36 2E 37 2B 67 36 65 62 61 62 64 32",
+    "decoded": {
+      "firmware": "1.6.7+g6ebabd2"
+    }
+  }
+}
