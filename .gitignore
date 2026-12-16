@@ -1,0 +1,50 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Swift / SwiftPM / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Build outputs
+build/
+dist/
+*.dmg
+*.zip
+*.app
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+Secrets.xcconfig
+Local.xcconfig
+
+# Local hardware captures and logs (sanitize before committing fixtures)
+captures/private/
+*.btsnoop
+*.pklg
+*.log
+!docs/**/*.log
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
