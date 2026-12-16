@@ -2,7 +2,8 @@
 
 An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfort Ultra headphones and earbuds.
 
-> Status: **planning / private**. Nothing here is released yet.
+> Status: **early scaffold / private**. The buildable skeleton exists (QC-01); no
+> releases and no hardware features yet.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -35,7 +36,50 @@ The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is 
 
 ## Build
 
-Not yet scaffolded. Target: Swift 6, macOS 14+, SwiftPM package with a `scripts/bundle.sh` app-bundle build. See issue QC-01 in the implementation plan.
+Requirements: macOS 14 or later and a Swift 6 toolchain. Xcode Command Line Tools are
+enough — full Xcode is not required. There are no third-party dependencies.
+
+```sh
+swift build              # debug build of all modules and both executables
+swift test               # BmapCore / BmapBLE / MacAudio / QuietControl tests
+swift build -c release   # release binaries under .build/release
+
+./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
+open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
+```
+
+The menu-bar app is currently a stub ("QuietControl — setup pending"). It makes no
+Bluetooth or audio calls at launch, so macOS shows no Bluetooth permission prompt.
+`quietcontrol-probe` is a placeholder CLI until QC-02 adds the read-only BLE probe.
+
+### Bundle script
+
+`scripts/bundle.sh` builds the release binary and writes `build/QuietControl.app` with
+`LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id
+`io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
+`quietcontrol://` URL scheme.
+
+- default: ad-hoc signature; uses `DEVELOPMENT_TEAM` / `SIGNING_IDENTITY` when set
+- `--no-sign`: ad-hoc sign without looking for Developer ID credentials
+- `--unsigned`: skip `codesign` entirely
+- `--identity <name>`: sign with a specific identity (hardened runtime + timestamp)
+- `QUIETCONTROL_VERSION` / `QUIETCONTROL_BUILD_NUMBER` override the plist versions
+
+### Checks
+
+```sh
+plutil -lint build/QuietControl.app/Contents/Info.plist
+codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
+```
+
+CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
+plist and signature checks on a GitHub-hosted macOS runner. A source guard test and a
+CI grep step keep `BmapCore` free of CoreBluetooth and IOBluetooth imports.
+
+Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)
+rather than XCTest: the Xcode Command Line Tools toolchain ships `Testing` but not
+`XCTest`, and XCTest is not needed for these pure logic tests.
 
 ## Licence
 

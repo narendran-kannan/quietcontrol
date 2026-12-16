@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-bundle:
+    name: Build, test, and bundle
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version || true
+
+      - name: Debug build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Release build
+        run: swift build -c release
+
+      - name: Assemble app bundle (ad-hoc signed)
+        run: ./scripts/bundle.sh --no-sign
+
+      - name: Validate generated Info.plist
+        run: plutil -lint build/QuietControl.app/Contents/Info.plist
+
+      - name: Verify bundle signature
+        run: codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+
+      - name: Check bundle layout and required keys
+        run: |
+          set -euo pipefail
+          test -x build/QuietControl.app/Contents/MacOS/QuietControl
+          file build/QuietControl.app/Contents/MacOS/QuietControl
+          plutil -p build/QuietControl.app/Contents/Info.plist
+          plutil -extract LSUIElement raw build/QuietControl.app/Contents/Info.plist
+          plutil -extract CFBundleIdentifier raw build/QuietControl.app/Contents/Info.plist \
+            | grep -qx 'io.github.narendran-kannan.quietcontrol'
+          plutil -extract LSMinimumSystemVersion raw build/QuietControl.app/Contents/Info.plist \
+            | grep -qx '14.0'
+          plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
+            build/QuietControl.app/Contents/Info.plist | grep -qx 'quietcontrol'
+
+      - name: Enforce BmapCore has no Bluetooth imports
+        run: |
+          set -euo pipefail
+          if grep -RInE '^[[:space:]]*import[[:space:]]+(CoreBluetooth|IOBluetooth)' Sources/BmapCore; then
+            echo "error: BmapCore must not import CoreBluetooth or IOBluetooth" >&2
+            exit 1
+          fi
+
+      - name: Lint for proprietary markers
+        run: ./scripts/lint-no-proprietary.sh
+
+      - name: Shell syntax check
+        run: |
+          bash -n scripts/bundle.sh
+          bash -n scripts/lint-no-proprietary.sh
