@@ -213,7 +213,13 @@ private func responseNotifications(
 
   _ = await runner.run()
   let text = lines.joined(separator: "\n")
-  #expect(text.contains("drained stale notification"))
+  // The stale packet is queued before the probe starts, but whether the reader
+  // task forwards it during the bounded pre-request drain window or after the
+  // first GET is sent depends on scheduling. Both paths tolerate it safely.
+  #expect(
+    text.contains("drained stale notification: 09 02 03 01 01")
+      || text.contains("ignoring unrelated 9.2 STATUS: 09 02 03 01 01")
+  )
   #expect(text.contains("ignoring unrelated 1.7 STATUS"))
   #expect(text.contains("product_id: 0x4066"))
   #expect(text.contains("battery[0]: 75%"))
