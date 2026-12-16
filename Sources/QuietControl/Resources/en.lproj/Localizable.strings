@@ -1,0 +1,94 @@
+/* QuietControl — English user-visible strings (QC-10). */
+
+/* App / menu bar */
+"app.name" = "QuietControl";
+
+/* Panel chrome */
+"panel.accessibilityLabel" = "QuietControl panel";
+
+/* Header */
+"header.fallbackTitle" = "No headphones connected";
+"header.firmwareFormat" = "Firmware %@";
+"header.subtitleFormat" = "%@ · Firmware %@";
+"header.status.ready" = "Connected";
+"header.readyAccessibilityFormat" = "Connected to %@, %@, firmware %@";
+"header.notReadyAccessibilityFormat" = "%@. %@";
+"header.disconnectButton" = "Disconnect";
+"header.disconnectHelp" = "Close the headphone connection until the panel opens again";
+
+/* Onboarding */
+"onboarding.idle.title" = "Not connected";
+"onboarding.idle.message" = "Open the panel or choose Retry to connect to your headphones.";
+"onboarding.connecting.title" = "Connecting…";
+"onboarding.connecting.message" = "Looking for your Bose QuietComfort Ultra headphones over Bluetooth Low Energy.";
+"onboarding.reconnecting.title" = "Reconnecting…";
+"onboarding.reconnecting.messageFormat" = "Connection lost. Trying again (attempt %ld)…";
+"onboarding.reconnecting.guidance" = "QuietControl keeps trying while the panel is open.";
+"onboarding.bluetoothOff.title" = "Bluetooth is off";
+"onboarding.bluetoothOff.message" = "Turn on Bluetooth to connect to your headphones.";
+"onboarding.bluetoothOff.guidance" = "Open Bluetooth Settings, turn Bluetooth on, then return to QuietControl. It will try to reconnect automatically.";
+"onboarding.bluetoothUnauthorized.title" = "Bluetooth access is not allowed";
+"onboarding.bluetoothUnauthorized.message" = "QuietControl needs Bluetooth permission to find and control your headphones.";
+"onboarding.bluetoothUnauthorized.guidance" = "Open Bluetooth Settings and allow QuietControl. If access stays denied after you enable it, quit and reopen QuietControl.";
+"onboarding.bluetoothUnsupported.title" = "Bluetooth LE unavailable";
+"onboarding.bluetoothUnsupported.message" = "This Mac does not support Bluetooth Low Energy, which QuietControl requires.";
+"onboarding.bluetoothUnsupported.guidance" = "QuietControl needs a Mac with Bluetooth Low Energy support.";
+"onboarding.bluetoothUnavailable.title" = "Bluetooth temporarily unavailable";
+"onboarding.bluetoothUnavailable.messageFormat" = "Bluetooth is unavailable: %@.";
+"onboarding.bluetoothUnavailable.guidance" = "Wait a moment for Bluetooth to finish resetting, then retry.";
+"onboarding.notFound.title" = "No headphones found";
+"onboarding.notFound.message" = "No compatible Bose QuietComfort Ultra headphones or earbuds were found nearby.";
+"onboarding.notFound.guidance" = "Make sure your headphones are powered on, awake, nearby, and not exclusively connected to another host, then retry.";
+"onboarding.timeout.title" = "Connection timed out";
+"onboarding.timeout.messageFormat" = "Timed out during %@.";
+"onboarding.timeout.guidance" = "Make sure your headphones are powered on, awake, and nearby, then retry.";
+"onboarding.failed.connection.title" = "Couldn't connect";
+"onboarding.failed.connection.messageFormat" = "Connection failed: %@.";
+"onboarding.failed.connection.guidance" = "Move closer to your headphones, make sure they are powered on, then retry.";
+"onboarding.failed.probe.title" = "Couldn't read headphone details";
+"onboarding.failed.probe.messageFormat" = "Capability check failed: %@.";
+"onboarding.failed.probe.guidance" = "Retry the connection. If it keeps failing, reconnect the headphones.";
+"onboarding.failed.protocol.title" = "Unexpected headphone response";
+"onboarding.failed.protocol.messageFormat" = "Protocol error: %@.";
+"onboarding.failed.protocol.guidance" = "Retry the connection. If it keeps happening, report an issue with the diagnostics.";
+"onboarding.failed.unexpected.title" = "Something went wrong";
+"onboarding.failed.unexpected.messageFormat" = "Unexpected failure: %@.";
+"onboarding.failed.unexpected.guidance" = "Retry the connection. If it keeps failing, report an issue.";
+"onboarding.ready.title" = "Connected";
+"onboarding.ready.messageFormat" = "%@ is ready.";
+"onboarding.retryButton" = "Retry";
+"onboarding.retryHelp" = "Start a fresh connection attempt";
+"onboarding.retryDisabledHint" = "Available when the current attempt finishes";
+"onboarding.openBluetoothSettingsButton" = "Open Bluetooth Settings";
+"onboarding.progressAccessibilityLabel" = "Connection in progress";
+
+/* Placeholder feature sections */
+"section.listeningMode.title" = "Listening Mode";
+"section.listeningMode.detail" = "Placeholder — Quiet, Aware, and Immersion controls are coming in a later update.";
+"section.sound.title" = "Sound";
+"section.sound.detail" = "Placeholder — Immersive Audio and 3-band EQ controls are coming in a later update.";
+"section.audioSources.title" = "Audio Sources";
+"section.audioSources.detail" = "Placeholder — active, connected, and remembered audio sources are coming in a later update.";
+"section.placeholderBadge" = "Coming soon";
+
+/* Footer */
+"footer.launchAtLogin" = "Launch at Login";
+"footer.launchAtLoginComingSoon" = "Coming soon";
+"footer.about" = "About";
+"footer.aboutAccessibilityLabel" = "About QuietControl";
+"footer.quit" = "Quit";
+"footer.quitAccessibilityLabel" = "Quit QuietControl";
+"footer.repository" = "GitHub";
+"footer.repositoryAccessibilityLabel" = "Open the QuietControl repository on GitHub";
+"footer.repositoryHelp" = "Project repository and issue tracker";
+
+/* About */
+"about.title" = "About QuietControl";
+"about.tagline" = "Unofficial open-source Bose QuietComfort Ultra control for macOS.";
+"about.versionFormat" = "Version %@ (%@)";
+"about.disclaimer" = "Not affiliated with Bose Corporation.";
+"about.license" = "Open source under the MIT License.";
+"about.repository" = "Project repository";
+"about.documentation" = "Documentation";
+"about.close" = "Close";
+"about.appIconAccessibilityLabel" = "QuietControl";

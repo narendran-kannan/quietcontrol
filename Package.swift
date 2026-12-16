@@ -29,6 +29,7 @@ let testSwiftSettings: [SwiftSetting] =
 
 let package = Package(
   name: "QuietControl",
+  defaultLocalization: "en",
   platforms: [.macOS(.v14)],
   products: [
 
@@ -60,7 +61,11 @@ let package = Package(
 
   // ── executable targets ─────────────────────────────────────────────
 
-  .executableTarget(name: "QuietControl", dependencies: ["BmapCore", "BmapBLE", "MacAudio"]),
+  .executableTarget(
+    name: "QuietControl",
+    dependencies: ["BmapCore", "BmapLink", "BmapSession", "BmapBLE", "MacAudio"],
+    resources: [.process("Resources")]
+  ),
   .executableTarget(
     name: "QuietControlProbe", dependencies: ["BmapCore", "BmapBLE", "QuietControlProbeCore"]),
 
@@ -86,7 +91,11 @@ let package = Package(
     swiftSettings: testSwiftSettings),
   .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
   .testTarget(
-    name: "QuietControlTests", dependencies: ["QuietControl"], swiftSettings: testSwiftSettings),
+    name: "QuietControlTests",
+    dependencies: [
+      "QuietControl", "BmapCore", "BmapLink", "BmapSession", "BmapBLE", "VirtualHeadphone",
+    ],
+    swiftSettings: testSwiftSettings),
   ],
   swiftLanguageModes: [.v6]
 )

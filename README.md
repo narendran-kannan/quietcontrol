@@ -49,8 +49,12 @@ swift build -c release   # release binaries under .build/release
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
 ```
 
-The menu-bar app is currently a stub ("QuietControl — setup pending"). It makes no
-Bluetooth or audio calls at launch, so macOS shows no Bluetooth permission prompt.
+The menu-bar app currently provides the QC-10 shell: a `MenuBarExtra` panel with
+onboarding/permission states, a header bound to `HeadphoneSession`, clearly-marked
+placeholder sections for Listening Mode, Sound, and Audio Sources, an About sheet, and
+localized strings copied into `Contents/Resources` by the bundle script. It makes no
+Bluetooth or audio calls at launch; `CBCentralManager` is created lazily only when the
+panel opens and the session connects.
 
 ### Read-only BLE probe
 
@@ -74,8 +78,9 @@ characteristic is printed. Sanitized hardware notes live in
 
 ### Bundle script
 
-`scripts/bundle.sh` builds the release binary and writes `build/QuietControl.app` with
-`LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id
+`scripts/bundle.sh` builds the release binary, copies the SwiftPM resource bundle and
+`en.lproj/Localizable.strings` into `Contents/Resources`, and writes
+`build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id
 `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
 `quietcontrol://` URL scheme.
 

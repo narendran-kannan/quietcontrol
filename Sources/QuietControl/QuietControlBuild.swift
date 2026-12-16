@@ -16,4 +16,7 @@ public enum QuietControlBuild {
 
   /// Marketing version reported by `CFBundleShortVersionString`.
   public static let version = "0.1.0"
+
+  /// Fallback build number reported by `CFBundleVersion` when unbundled.
+  public static let buildNumber = "1"
 }

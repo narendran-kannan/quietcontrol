@@ -121,6 +121,25 @@ cp "$BINARY" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
 
+# SwiftPM emits localized resources into a resource bundle next to the binary
+# (e.g. QuietControl_QuietControl.bundle/en.lproj/Localizable.strings). Copy the
+# whole bundle for Bundle.module lookups and mirror the lproj into the standard
+# Contents/Resources location for main-bundle localization.
+RESOURCE_BUNDLE="${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle"
+if [[ -d "$RESOURCE_BUNDLE" ]]; then
+  cp -R "$RESOURCE_BUNDLE" "${APP_DIR}/Contents/Resources/"
+  LPROJ_SRC="${RESOURCE_BUNDLE}/Contents/Resources/en.lproj"
+  if [[ ! -d "$LPROJ_SRC" ]]; then
+    LPROJ_SRC="${RESOURCE_BUNDLE}/en.lproj"
+  fi
+  if [[ -d "$LPROJ_SRC" ]]; then
+    cp -R "$LPROJ_SRC" "${APP_DIR}/Contents/Resources/"
+  fi
+else
+  echo "error: resource bundle not found at ${RESOURCE_BUNDLE}" >&2
+  exit 1
+fi
+
 cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -136,6 +155,10 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <string>${BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+  </array>
   <key>CFBundleName</key>
   <string>${APP_NAME}</string>
   <key>CFBundlePackageType</key>
@@ -192,6 +215,9 @@ esac
 echo "==> Verifying bundle layout"
 [[ -x "${APP_DIR}/Contents/MacOS/${APP_NAME}" ]] || { echo "error: missing executable" >&2; exit 1; }
 [[ -f "${APP_DIR}/Contents/Info.plist" ]] || { echo "error: missing Info.plist" >&2; exit 1; }
+[[ -f "${APP_DIR}/Contents/Resources/en.lproj/Localizable.strings" ]] || {
+  echo "error: missing localized strings catalog" >&2; exit 1
+}
 
 if [[ "$SIGN_MODE" != "unsigned" ]]; then
   codesign --verify --deep --strict "$APP_DIR"
