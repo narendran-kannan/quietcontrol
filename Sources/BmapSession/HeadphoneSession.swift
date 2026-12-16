@@ -1,0 +1,825 @@
+import BmapCore
+import BmapLink
+import Foundation
+
+/// Transport-agnostic headphone session/lifecycle owner above `BmapLink`.
+///
+/// `HeadphoneSession` owns connection/reconnection, idle release, clean
+/// shutdown and the read-only capability snapshot. It deliberately does not
+/// expose battery/mode/EQ conveniences: typed operations belong in a future
+/// `HeadphoneClient` (QC-11/QC-12) built on `withLink(_:)` so the lifecycle
+/// state machine stays small.
+///
+/// Module boundary: Foundation + `os` logging + `BmapCore`/`BmapLink` only. It
+/// never imports CoreBluetooth or IOBluetooth; a transport adapter supplies a
+/// `HeadphoneConnectionFactory` that returns a `BmapTransport` plus redacted
+/// diagnostics.
+///
+/// Lifecycle summary:
+/// - `activate()` / `panelDidOpen()` connect with a timeout, attach a
+///   `BmapLink` and start its event listener immediately, then read `0.3`
+///   (product ID) and `0.5` (firmware) using GET-only traffic.
+/// - An unexpected drop gets one immediate fresh retry, then exponential
+///   backoff 1 s, 2 s, 4 s, 8 s, 16 s, 30 s (capped) while activated. Retries
+///   stop on deactivate/disconnect/shutdown, permanent Bluetooth
+///   off/unauthorized/unsupported, or when the idle timer releases the session.
+/// - The idle timer defaults to 45 s. Panel open, `recordActivity()`, and
+///   `withLink(_:)` operations reset/pause it. `deactivate()` /
+///   `disconnectNow()` close the link and cancel discovery/connect/backoff;
+///   `disconnectNow()` guarantees no further attempts until explicitly
+///   re-activated or `retryNow()` is called.
+/// - `shutdown()` additionally finishes `stateUpdates`, for clean app quit.
+public actor HeadphoneSession {
+  private struct AttemptDescriptor: Sendable {
+    let number: Int
+    let isReconnect: Bool
+  }
+
+  private struct PendingAttempt: Sendable {
+    let descriptor: AttemptDescriptor
+    let delay: Duration
+  }
+
+  private enum FailureClassification {
+    case permanent(UnavailableReason, SessionError)
+    case transient(SessionError)
+    case failed(SessionFailureReason, SessionError)
+  }
+
+  private enum ProbeAbort: Error {
+    case stale
+  }
+
+  // MARK: - Public read model
+
+  /// Every state transition, in order. The stream is unbounded and finishes on
+  /// `shutdown()`/deinit. Read the current snapshot with `state`/`snapshot()`.
+  public nonisolated let stateUpdates: AsyncStream<SessionState>
+  private let stateContinuation: AsyncStream<SessionState>.Continuation
+  private var stateStreamFinished = false
+
+  private var _state: SessionState = .idle
+  private var _deviceInfo: DeviceInfo?
+  private var _capabilities: DeviceCapabilities?
+  private var _lastError: SessionError?
+
+  public var state: SessionState { _state }
+  public var deviceInfo: DeviceInfo? { _deviceInfo }
+  public var capabilities: DeviceCapabilities? { _capabilities }
+  public var lastError: SessionError? { _lastError }
+
+  public func snapshot() -> SessionSnapshot {
+    SessionSnapshot(
+      state: _state,
+      deviceInfo: _deviceInfo,
+      capabilities: _capabilities,
+      lastError: _lastError
+    )
+  }
+
+  // MARK: - Dependencies
+
+  private let connectionFactory: any HeadphoneConnectionFactory
+  private let clock: any BmapClock
+  private let configuration: SessionConfiguration
+  private let capabilityOverrides: [UInt16: DeviceCapabilityOverride]
+  private let logger: any SessionLogger
+  private let trace: (@Sendable (BmapTraceEvent) -> Void)?
+
+  // MARK: - Lifecycle state
+
+  private var isActivated = false
+  private var isShutDown = false
+  private var isPanelOpen = false
+  private var activeOperationIDs: Set<UUID> = []
+
+  private var idleTask: Task<Void, Never>?
+  private var idleTimerGeneration: UInt64 = 0
+
+  private var attemptEpoch: UInt64 = 0
+  private var connectionTask: Task<Void, Never>?
+  private var connectionTaskEpoch: UInt64 = 0
+  private var activeAttemptToken: UUID?
+  private var pendingAttempt: PendingAttempt?
+
+  private var currentLink: BmapLink?
+  private var currentLinkID: UUID?
+  private var currentLinkAttemptNumber: Int = 0
+  private var linkEventsTask: Task<Void, Never>?
+
+  public init(
+    connectionFactory: any HeadphoneConnectionFactory,
+    clock: any BmapClock = BmapSystemClock(),
+    configuration: SessionConfiguration = SessionConfiguration(),
+    capabilityOverrides: [UInt16: DeviceCapabilityOverride] = [:],
+    logger: any SessionLogger = OSLogSessionLogger(),
+    trace: (@Sendable (BmapTraceEvent) -> Void)? = nil
+  ) {
+    self.connectionFactory = connectionFactory
+    self.clock = clock
+    self.configuration = configuration
+    self.capabilityOverrides = capabilityOverrides
+    self.logger = logger
+    self.trace = trace
+    let (stream, continuation) = AsyncStream<SessionState>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.stateUpdates = stream
+    self.stateContinuation = continuation
+  }
+
+  deinit {
+    stateContinuation.finish()
+  }
+
+  // MARK: - Public lifecycle API
+
+  /// Activates the session and connects if idle/unavailable/failed. If already
+  /// connecting/reconnecting this refreshes activity without restarting the
+  /// current attempt; if ready it resets the idle timer.
+  public func activate() {
+    guard !isShutDown else { return }
+    log(.info, "activate requested")
+    switch _state {
+    case .ready:
+      recordActivity()
+    case .connecting, .reconnecting:
+      isActivated = true
+      scheduleIdleTimer()
+    case .idle, .unavailable, .failed:
+      beginFreshActivation()
+    }
+  }
+
+  /// Deactivates the session: cancels discovery/connect/backoff, closes the
+  /// current link and stops all retries. The state stream stays open so the
+  /// session can be activated again later.
+  public func deactivate() async {
+    guard !isShutDown else { return }
+    log(.info, "deactivate requested")
+    await stopLifecycle(clearLastError: true, reason: "deactivated")
+  }
+
+  /// Cancels discovery/connect/backoff and closes the current link, and
+  /// guarantees no further automatic connection attempts (including stale
+  /// in-flight factory results that race this call). Re-activate explicitly
+  /// with `activate()` or `retryNow()`.
+  public func disconnectNow() async {
+    guard !isShutDown else { return }
+    log(.info, "disconnectNow requested")
+    await stopLifecycle(clearLastError: true, reason: "disconnected")
+  }
+
+  /// Resets backoff and performs an immediate fresh attempt. If already ready,
+  /// this only records activity/resets the idle timer.
+  public func retryNow() {
+    guard !isShutDown else { return }
+    if case .ready = _state {
+      recordActivity()
+      return
+    }
+    log(.info, "retryNow requested")
+    beginFreshActivation()
+  }
+
+  /// Quits the session cleanly: closes the link, stops retries, and finishes
+  /// `stateUpdates` so no listener task or stream is left stuck.
+  public func shutdown() async {
+    if isShutDown {
+      finishStateStream()
+      return
+    }
+    isShutDown = true
+    log(.info, "shutdown requested")
+    await stopLifecycle(clearLastError: true, reason: "shut down")
+    finishStateStream()
+  }
+
+  /// Panel-open hook: keeps the session active and pauses the idle timer.
+  /// Opening the panel while idle/unavailable/failed starts a fresh connection.
+  public func panelDidOpen() {
+    guard !isShutDown else { return }
+    isPanelOpen = true
+    log(.debug, "panel opened")
+    switch _state {
+    case .idle, .unavailable, .failed:
+      beginFreshActivation()
+    case .connecting, .reconnecting, .ready:
+      isActivated = true
+      cancelIdleTimer()
+    }
+  }
+
+  /// Panel-close hook: activity stops; the idle timer starts/resets and will
+  /// release the link (or cancel an in-flight reconnect) after `idleTimeout`.
+  public func panelDidClose() {
+    guard !isShutDown else { return }
+    isPanelOpen = false
+    log(.debug, "panel closed")
+    if isActivated {
+      scheduleIdleTimer()
+    }
+  }
+
+  /// Records user/request activity and resets the idle timer (unless the panel
+  /// is open or an operation is pending, in which case the timer is paused).
+  public func recordActivity() {
+    guard !isShutDown else { return }
+    guard isActivated else { return }
+    if isPanelOpen || !activeOperationIDs.isEmpty {
+      cancelIdleTimer()
+    } else {
+      scheduleIdleTimer()
+    }
+  }
+
+  /// Runs a typed operation against the ready `BmapLink` while holding the idle
+  /// timer off and marking the session active. Typed conveniences (battery,
+  /// mode, EQ, …) are intentionally layered on this hook by future
+  /// `HeadphoneClient` code rather than added to the state machine.
+  public func withLink<T: Sendable>(
+    _ operation: @Sendable (BmapLink) async throws -> T
+  ) async throws -> T {
+    guard !isShutDown, case .ready = _state, let link = currentLink else {
+      throw SessionError.notReady
+    }
+    let operationID = UUID()
+    activeOperationIDs.insert(operationID)
+    cancelIdleTimer()
+    log(.debug, "operation started (pending \(activeOperationIDs.count))")
+    do {
+      let value = try await operation(link)
+      finishOperation(operationID)
+      return value
+    } catch {
+      finishOperation(operationID)
+      throw error
+    }
+  }
+
+  // MARK: - State helpers
+
+  private func setState(_ newState: SessionState) {
+    guard _state != newState else { return }
+    _state = newState
+    log(.info, "state -> \(newState)")
+    if !stateStreamFinished {
+      stateContinuation.yield(newState)
+    }
+  }
+
+  private func finishOperation(_ id: UUID) {
+    guard activeOperationIDs.remove(id) != nil else { return }
+    log(.debug, "operation finished (pending \(activeOperationIDs.count))")
+    if activeOperationIDs.isEmpty {
+      scheduleIdleTimer()
+    }
+  }
+
+  private func log(_ level: SessionLogLevel, _ message: String) {
+    logger.log(
+      SessionLogEntry(
+        level: level,
+        subsystem: OSLogSessionLogger.defaultSubsystem,
+        category: OSLogSessionLogger.defaultCategory,
+        message: message
+      )
+    )
+  }
+
+  private func finishStateStream() {
+    guard !stateStreamFinished else { return }
+    stateStreamFinished = true
+    stateContinuation.finish()
+  }
+
+  // MARK: - Activation / stop
+
+  private func beginFreshActivation() {
+    isActivated = true
+    _lastError = nil
+    _deviceInfo = nil
+    _capabilities = nil
+    cancelConnectionWork()
+    setState(.connecting)
+    scheduleIdleTimer()
+    scheduleAttempt(
+      AttemptDescriptor(number: 0, isReconnect: false),
+      delay: .zero
+    )
+  }
+
+  private func stopLifecycle(clearLastError: Bool, reason: String) async {
+    isActivated = false
+    isPanelOpen = false
+    activeOperationIDs.removeAll()
+    cancelIdleTimer()
+    cancelConnectionWork()
+    let link = detachCurrentLink()
+    _deviceInfo = nil
+    _capabilities = nil
+    if clearLastError {
+      _lastError = nil
+    }
+    setState(.idle)
+    log(.info, "session \(reason)")
+    if let link {
+      await link.close()
+    }
+  }
+
+  // MARK: - Idle timer
+
+  private func scheduleIdleTimer() {
+    cancelIdleTimer()
+    guard isActivated, !isShutDown, !isPanelOpen, activeOperationIDs.isEmpty else {
+      return
+    }
+    switch _state {
+    case .unavailable, .failed, .idle:
+      return
+    case .connecting, .ready, .reconnecting:
+      break
+    }
+    idleTimerGeneration &+= 1
+    let generation = idleTimerGeneration
+    let delay = configuration.idleTimeout
+    let clock = self.clock
+    idleTask = Task { [weak self, clock] in
+      do {
+        try await clock.sleep(for: delay)
+      } catch {
+        return
+      }
+      await self?.idleTimerFired(generation: generation)
+    }
+  }
+
+  private func cancelIdleTimer() {
+    idleTimerGeneration &+= 1
+    idleTask?.cancel()
+    idleTask = nil
+  }
+
+  private func idleTimerFired(generation: UInt64) async {
+    guard generation == idleTimerGeneration else { return }
+    guard isActivated, !isShutDown, !isPanelOpen, activeOperationIDs.isEmpty else {
+      return
+    }
+    guard _state != .idle else { return }
+    idleTask = nil
+    log(.info, "idle timeout released session")
+    await stopLifecycle(clearLastError: true, reason: "idle released")
+  }
+
+  // MARK: - Attempt scheduling
+
+  private func cancelConnectionWork() {
+    attemptEpoch &+= 1
+    connectionTask?.cancel()
+    connectionTask = nil
+    pendingAttempt = nil
+  }
+
+  private func scheduleAttempt(_ descriptor: AttemptDescriptor, delay: Duration) {
+    guard isActivated, !isShutDown else { return }
+    guard activeAttemptToken == nil else {
+      pendingAttempt = PendingAttempt(descriptor: descriptor, delay: delay)
+      return
+    }
+    spawnAttemptTask(descriptor: descriptor, delay: delay)
+  }
+
+  private func spawnAttemptTask(descriptor: AttemptDescriptor, delay: Duration) {
+    guard isActivated, !isShutDown, activeAttemptToken == nil else { return }
+    let epoch = attemptEpoch
+    connectionTaskEpoch = epoch
+    let clock = self.clock
+    let task = Task { [weak self, clock] in
+      if delay > .zero {
+        do {
+          try await clock.sleep(for: delay)
+        } catch {
+          return
+        }
+      }
+      guard !Task.isCancelled else { return }
+      await self?.performConnect(descriptor: descriptor, epoch: epoch)
+    }
+    connectionTask = task
+  }
+
+  private func startPendingAttemptIfAny() {
+    guard activeAttemptToken == nil, isActivated, !isShutDown, let pending = pendingAttempt else {
+      if !isActivated || isShutDown {
+        pendingAttempt = nil
+      }
+      return
+    }
+    pendingAttempt = nil
+    spawnAttemptTask(descriptor: pending.descriptor, delay: pending.delay)
+  }
+
+  private func performConnect(descriptor: AttemptDescriptor, epoch: UInt64) async {
+    let stillCurrent = epoch == attemptEpoch && isActivated && !isShutDown && !Task.isCancelled
+    guard stillCurrent else {
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      startPendingAttemptIfAny()
+      return
+    }
+    guard activeAttemptToken == nil else {
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      pendingAttempt = PendingAttempt(descriptor: descriptor, delay: .zero)
+      return
+    }
+
+    let token = UUID()
+    activeAttemptToken = token
+    log(.debug, "connect attempt \(descriptor.number) starting")
+
+    let result: Result<TransportConnection, Error>
+    do {
+      let connection = try await connectionFactory.connect(timeout: configuration.connectTimeout)
+      result = .success(connection)
+    } catch {
+      result = .failure(error)
+    }
+
+    let stale =
+      epoch != attemptEpoch || !isActivated || isShutDown || Task.isCancelled
+      || activeAttemptToken != token
+    if stale {
+      if activeAttemptToken == token {
+        activeAttemptToken = nil
+      }
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      if case .success(let connection) = result {
+        log(.debug, "discarding stale connection result")
+        await connection.transport.close()
+      }
+      startPendingAttemptIfAny()
+      return
+    }
+
+    switch result {
+    case .failure(let error):
+      if activeAttemptToken == token {
+        activeAttemptToken = nil
+      }
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      handleConnectionFailure(error, descriptor: descriptor)
+    case .success(let connection):
+      await handleConnected(
+        connection,
+        descriptor: descriptor,
+        epoch: epoch,
+        token: token
+      )
+    }
+  }
+
+  // MARK: - Connection setup / read-only capability probing
+
+  private func handleConnected(
+    _ connection: TransportConnection,
+    descriptor: AttemptDescriptor,
+    epoch: UInt64,
+    token: UUID
+  ) async {
+    guard epoch == attemptEpoch, isActivated, !isShutDown, !Task.isCancelled,
+      activeAttemptToken == token
+    else {
+      if activeAttemptToken == token {
+        activeAttemptToken = nil
+      }
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      await connection.transport.close()
+      startPendingAttemptIfAny()
+      return
+    }
+
+    let link = BmapLink(
+      transport: connection.transport,
+      clock: clock,
+      drainWindow: configuration.drainWindow,
+      trace: trace
+    )
+    let linkID = UUID()
+    currentLink = link
+    currentLinkID = linkID
+    currentLinkAttemptNumber = descriptor.number
+    linkEventsTask = makeLinkEventsTask(link: link, linkID: linkID)
+    log(.debug, "link attached; reading identity (GET-only)")
+
+    do {
+      let productResponse = try await link.request(
+        BmapRequests.getProductID(),
+        expecting: .status,
+        timeout: configuration.probeTimeout,
+        tag: "session.capability.productID"
+      )
+      try checkAttemptCurrent(epoch: epoch, token: token, linkID: linkID)
+      let product = try ProductID(payload: productResponse.payload)
+
+      let firmwareResponse = try await link.request(
+        BmapRequests.getFirmware(),
+        expecting: .status,
+        timeout: configuration.probeTimeout,
+        tag: "session.capability.firmware"
+      )
+      try checkAttemptCurrent(epoch: epoch, token: token, linkID: linkID)
+      let firmware = try FirmwareVersion(payload: firmwareResponse.payload)
+
+      try checkAttemptCurrent(epoch: epoch, token: token, linkID: linkID)
+
+      let info = DeviceInfo(
+        productID: product.value,
+        variant: product.variant,
+        firmware: firmware.string,
+        diagnostics: connection.diagnostics
+      )
+      let capabilities = DeviceCapabilityResolver.resolve(
+        productID: product.value,
+        firmware: firmware.string,
+        override: capabilityOverrides[product.value]
+      )
+
+      if activeAttemptToken == token {
+        activeAttemptToken = nil
+      }
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      currentLinkAttemptNumber = 0
+      _deviceInfo = info
+      _capabilities = capabilities
+      _lastError = nil
+      setState(.ready(info))
+      scheduleIdleTimer()
+      startPendingAttemptIfAny()
+    } catch {
+      let stale =
+        epoch != attemptEpoch || !isActivated || isShutDown || Task.isCancelled
+        || currentLinkID != linkID || activeAttemptToken != token
+      await detachLinkIfCurrent(linkID: linkID)
+      if activeAttemptToken == token {
+        activeAttemptToken = nil
+      }
+      if connectionTaskEpoch == epoch {
+        connectionTask = nil
+      }
+      if stale {
+        startPendingAttemptIfAny()
+        return
+      }
+      guard epoch == attemptEpoch, isActivated, !isShutDown else {
+        startPendingAttemptIfAny()
+        return
+      }
+      handleProbeFailure(error, descriptor: descriptor)
+    }
+  }
+
+  private func checkAttemptCurrent(epoch: UInt64, token: UUID, linkID: UUID) throws {
+    guard epoch == attemptEpoch, isActivated, !isShutDown, !Task.isCancelled,
+      activeAttemptToken == token, currentLinkID == linkID
+    else {
+      throw ProbeAbort.stale
+    }
+  }
+
+  private func makeLinkEventsTask(link: BmapLink, linkID: UUID) -> Task<Void, Never> {
+    let events = link.events
+    return Task { [weak self] in
+      for await event in events {
+        if Task.isCancelled { break }
+        await self?.handleLinkEvent(event, linkID: linkID)
+      }
+    }
+  }
+
+  private func handleLinkEvent(_ event: BmapEvent, linkID: UUID) async {
+    switch event {
+    case .unsolicited(let packet):
+      log(.debug, "unsolicited packet \(packet.address) \(packet.operator)")
+    case .malformedStream(let error):
+      log(.warning, "malformed stream event: \(error)")
+    case .transportClosed, .closed:
+      await handleLinkClosedUnexpectedly(linkID: linkID)
+    }
+  }
+
+  private func handleLinkClosedUnexpectedly(linkID: UUID) async {
+    guard currentLinkID == linkID, !isShutDown else { return }
+    let link = currentLink
+    let attemptNumber = currentLinkAttemptNumber
+    currentLink = nil
+    currentLinkID = nil
+    currentLinkAttemptNumber = 0
+    linkEventsTask = nil
+    guard isActivated else {
+      await link?.close()
+      return
+    }
+    log(.warning, "link closed unexpectedly")
+    cancelConnectionWork()
+    let epochAfterCancel = attemptEpoch
+    if let link {
+      await link.close()
+    }
+    guard isActivated, !isShutDown, attemptEpoch == epochAfterCancel else {
+      startPendingAttemptIfAny()
+      return
+    }
+    _deviceInfo = nil
+    _capabilities = nil
+    _lastError = .transportClosed
+    scheduleReconnectAfterFailure(
+      descriptor: AttemptDescriptor(number: attemptNumber, isReconnect: attemptNumber > 0),
+      error: .transportClosed
+    )
+  }
+
+  private func detachLinkIfCurrent(linkID: UUID) async {
+    guard currentLinkID == linkID else { return }
+    let link = detachCurrentLink()
+    if let link {
+      await link.close()
+    }
+  }
+
+  private func detachCurrentLink() -> BmapLink? {
+    let link = currentLink
+    currentLink = nil
+    currentLinkID = nil
+    currentLinkAttemptNumber = 0
+    linkEventsTask?.cancel()
+    linkEventsTask = nil
+    return link
+  }
+
+  // MARK: - Failure mapping
+
+  private func classifyConnectionFailure(_ error: Error) -> FailureClassification {
+    if let error = error as? HeadphoneConnectionError {
+      switch error {
+      case .bluetoothOff:
+        return .permanent(.bluetoothOff, .bluetoothOff)
+      case .bluetoothUnauthorized:
+        return .permanent(.bluetoothUnauthorized, .bluetoothUnauthorized)
+      case .bluetoothUnsupported:
+        return .permanent(.bluetoothUnsupported, .bluetoothUnsupported)
+      case .bluetoothUnavailable(let detail):
+        return .permanent(.bluetoothUnavailable(detail), .bluetoothUnavailable(detail))
+      case .headphonesNotFound:
+        return .transient(.headphonesNotFound)
+      case .timeout(let operation):
+        return .transient(.timeout(operation: operation))
+      case .cancelled:
+        return .failed(.connectionFailed("cancelled"), .cancelled)
+      case .connectionFailed(let detail):
+        return .transient(.connectionFailed(detail))
+      case .transportClosed:
+        return .transient(.transportClosed)
+      }
+    }
+    if let error = error as? BmapLinkError {
+      switch error {
+      case .transportClosed:
+        return .transient(.transportClosed)
+      case .transportFailure(let detail):
+        return .transient(.transportFailure(detail))
+      case .timeout:
+        return .transient(.timeout(operation: "BMAP request"))
+      case .notConnected:
+        return .transient(.transportClosed)
+      case .cancelled:
+        return .failed(.connectionFailed("cancelled"), .cancelled)
+      case .protocolError(let detail):
+        return .failed(.protocolViolation(error.description), .protocolError(detail))
+      case .malformedResponse, .unexpectedResponse, .unconfirmed, .invalidRequest:
+        return .failed(.unexpected(error.description), .unexpected(error.description))
+      }
+    }
+    if error is CancellationError {
+      return .failed(.connectionFailed("cancelled"), .cancelled)
+    }
+    let detail = String(describing: error)
+    return .failed(.unexpected(detail), .unexpected(detail))
+  }
+
+  private func handleConnectionFailure(_ error: Error, descriptor: AttemptDescriptor) {
+    switch classifyConnectionFailure(error) {
+    case .permanent(let reason, let sessionError):
+      enterUnavailable(reason, error: sessionError)
+    case .transient(let sessionError):
+      scheduleReconnectAfterFailure(descriptor: descriptor, error: sessionError)
+    case .failed(let reason, let sessionError):
+      enterFailed(reason, error: sessionError)
+    }
+  }
+
+  private func handleProbeFailure(_ error: Error, descriptor: AttemptDescriptor) {
+    if let linkError = error as? BmapLinkError {
+      switch linkError {
+      case .transportClosed, .notConnected:
+        scheduleReconnectAfterFailure(descriptor: descriptor, error: .transportClosed)
+      case .transportFailure(let detail):
+        scheduleReconnectAfterFailure(descriptor: descriptor, error: .transportFailure(detail))
+      case .timeout:
+        enterFailed(
+          .capabilityProbeFailed(linkError.description),
+          error: .capabilityProbeFailed(linkError.description)
+        )
+      case .protocolError(let detail):
+        enterFailed(
+          .capabilityProbeFailed(linkError.description),
+          error: .protocolError(detail)
+        )
+      case .cancelled:
+        enterFailed(.capabilityProbeFailed("probe cancelled"), error: .cancelled)
+      case .malformedResponse, .unexpectedResponse, .unconfirmed, .invalidRequest:
+        enterFailed(
+          .capabilityProbeFailed(linkError.description),
+          error: .capabilityProbeFailed(linkError.description)
+        )
+      }
+      return
+    }
+    if let decodeError = error as? BmapDecodeError {
+      let detail = "invalid identity payload: \(decodeError)"
+      enterFailed(.capabilityProbeFailed(detail), error: .capabilityProbeFailed(detail))
+      return
+    }
+    if error is ProbeAbort {
+      // A current-looking abort only occurs if the link was detached by a
+      // competing path; do not invent an error state.
+      log(.debug, "probe aborted after link teardown")
+      return
+    }
+    if error is CancellationError {
+      enterFailed(.capabilityProbeFailed("probe cancelled"), error: .cancelled)
+      return
+    }
+    let detail = String(describing: error)
+    enterFailed(.capabilityProbeFailed(detail), error: .capabilityProbeFailed(detail))
+  }
+
+  private func scheduleReconnectAfterFailure(
+    descriptor: AttemptDescriptor,
+    error: SessionError
+  ) {
+    guard isActivated, !isShutDown else {
+      return
+    }
+    let nextAttempt = descriptor.number == 0 ? 1 : descriptor.number + 1
+    let delay: Duration
+    if descriptor.number == 0 {
+      // One immediate fresh retry after a drop / fresh activation failure.
+      delay = .zero
+    } else {
+      delay = configuration.reconnectDelay(forAttempt: nextAttempt)
+    }
+    _deviceInfo = nil
+    _capabilities = nil
+    _lastError = error
+    setState(.reconnecting(attempt: nextAttempt))
+    log(.warning, "reconnect attempt \(nextAttempt) scheduled after \(error)")
+    scheduleAttempt(
+      AttemptDescriptor(number: nextAttempt, isReconnect: true),
+      delay: delay
+    )
+  }
+
+  private func enterUnavailable(_ reason: UnavailableReason, error: SessionError) {
+    cancelConnectionWork()
+    cancelIdleTimer()
+    activeOperationIDs.removeAll()
+    _deviceInfo = nil
+    _capabilities = nil
+    _lastError = error
+    setState(.unavailable(reason))
+    log(.warning, "session unavailable: \(reason) (\(error))")
+  }
+
+  private func enterFailed(_ reason: SessionFailureReason, error: SessionError) {
+    cancelConnectionWork()
+    cancelIdleTimer()
+    activeOperationIDs.removeAll()
+    _deviceInfo = nil
+    _capabilities = nil
+    _lastError = error
+    setState(.failed(reason))
+    log(.error, "session failed: \(reason) (\(error))")
+  }
+}

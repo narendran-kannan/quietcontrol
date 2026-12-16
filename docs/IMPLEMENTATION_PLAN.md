@@ -26,8 +26,9 @@ UI (SwiftUI MenuBarExtra)
         │ intents / state
 AppModel (@MainActor, @Observable)
         │
-HeadphoneSession (actor) ─────────────── MacAudioMonitor
-  lifecycle, rules hooks, pending ops       CoreAudio outputs / default switch
+HeadphoneSession (actor, BmapSession) ── MacAudioMonitor
+  lifecycle, reconnect, idle release,       CoreAudio outputs / default switch
+  capability snapshot (transport-agnostic)
         │
 BmapLink (actor)
   single-flight requests, response collection, timeouts, notifications
@@ -47,10 +48,11 @@ BmapCore (pure Swift, no Bluetooth imports)
 |---|---|---|
 | `BmapCore` | Foundation only | BMAP packet codec, stream parser, LE segment codec, typed decoders/builders, model profiles, pure validation/safety helpers |
 | `BmapLink` | Foundation, `BmapCore` (no Bluetooth imports) | Single-flight request broker, response expectations/matching, timeouts/quiet windows, unsolicited event stream, trace hook |
-| `BmapBLE` | CoreBluetooth, `BmapCore` | Central manager, discovery, characteristic selection, notify stream, write path |
+| `BmapSession` | Foundation, `os` logging, `BmapCore`, `BmapLink` (no Bluetooth imports) | `HeadphoneSession` lifecycle state machine, reconnect/backoff, idle disconnect, read-only capability snapshot, injectable connection factory/logger |
+| `BmapBLE` | CoreBluetooth, `BmapCore` | Central manager, discovery, characteristic selection, notify stream, write path, adapter to `HeadphoneConnectionFactory` (M3) |
 | `BmapRFCOMM` (later) | IOBluetooth, `BmapCore` | Classic serial-port transport behind `BmapTransport` |
 | `MacAudio` | CoreAudio, Foundation | Output/input device discovery, default output switching, mic-in-use detection for rules |
-| `QuietControl` | SwiftUI, AppKit, all above | App UI, `AppModel`, `HeadphoneSession`, rules engine, presets, persistence, URL/CLI/Intents |
+| `QuietControl` | SwiftUI, AppKit, all above | App UI, `AppModel` (mirrors `HeadphoneSession` snapshot/stream), rules engine, presets, persistence, URL/CLI/Intents |
 | `QuietControlProbe` | `BmapBLE`, `BmapCore` | Read-only hardware probe CLI (QC-02), refactored onto `BmapBLELink` (QC-06) |
 
 No network client code is added unless an optional user-initiated feature is explicitly

@@ -5,6 +5,8 @@
 // Module rules (docs/IMPLEMENTATION_PLAN.md §2):
 //   BmapCore     Foundation only; no CoreBluetooth / IOBluetooth imports.
 //   BmapLink     Foundation + BmapCore only; transport-agnostic request broker.
+//   BmapSession  Foundation + os logging + BmapCore/BmapLink; no CoreBluetooth /
+//                IOBluetooth imports; transport-agnostic HeadphoneSession lifecycle.
 //   BmapBLE      CoreBluetooth + BmapCore.
 //   MacAudio     CoreAudio + BmapCore.
 //   QuietControl menu-bar app + CLI driver.
@@ -32,6 +34,7 @@ let package = Package(
 
   .library(name: "BmapCore", targets: ["BmapCore"]),
   .library(name: "BmapLink", targets: ["BmapLink"]),
+  .library(name: "BmapSession", targets: ["BmapSession"]),
   .library(name: "BmapBLE", targets: ["BmapBLE"]),
   .library(name: "MacAudio", targets: ["MacAudio"]),
 
@@ -46,6 +49,7 @@ let package = Package(
 
   .target(name: "BmapCore"),
   .target(name: "BmapLink", dependencies: ["BmapCore"]),
+  .target(name: "BmapSession", dependencies: ["BmapCore", "BmapLink"]),
   .target(name: "BmapBLE", dependencies: ["BmapCore"]),
   .target(name: "MacAudio", dependencies: ["BmapCore"]),
   .target(name: "QuietControlProbeCore", dependencies: ["BmapCore"]),
@@ -61,6 +65,10 @@ let package = Package(
   .testTarget(name: "BmapCoreTests", dependencies: ["BmapCore"], swiftSettings: testSwiftSettings),
   .testTarget(
     name: "BmapLinkTests", dependencies: ["BmapLink", "BmapCore"], swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "BmapSessionTests",
+    dependencies: ["BmapSession", "BmapLink", "BmapCore"],
+    swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlProbeTests", dependencies: ["QuietControlProbeCore", "BmapCore"],
     swiftSettings: testSwiftSettings),

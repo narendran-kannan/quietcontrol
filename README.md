@@ -41,7 +41,7 @@ enough — full Xcode is not required. There are no third-party dependencies.
 
 ```sh
 swift build              # debug build of all modules and both executables
-swift test               # BmapCore / BmapLink / BmapBLE / MacAudio / QuietControl tests
+swift test               # BmapCore / BmapLink / BmapSession / BmapBLE / MacAudio / QuietControl tests
 swift build -c release   # release binaries under .build/release
 
 ./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
@@ -94,7 +94,20 @@ codesign --verify --deep --strict --verbose=2 build/QuietControl.app
 
 CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
 plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and a
-CI grep step keep `BmapCore` and `BmapLink` free of CoreBluetooth and IOBluetooth imports.
+CI grep step keep `BmapCore`, `BmapLink`, and `BmapSession` free of CoreBluetooth and
+IOBluetooth imports.
+
+### Session layer
+
+`BmapSession` owns `HeadphoneSession` (QC-08), above `BmapLink` and independent of
+CoreBluetooth/UI: connection/reconnect policy (one immediate fresh retry, then 1–30 s
+capped backoff while active), 45 s idle release, `disconnectNow()`/clean shutdown, and a
+read-only capability snapshot (`0.3` product ID + `0.5` firmware only — GET-only probing;
+`4.12` routing starts `.unknown` or comes from a profile override). The Immersive path
+(`5.15` for Gen 1 `0x4066`, `31.10` for Gen 2 `0x4082` and Earbuds 2 `0x4062`, `.none`
+for unknown products) is exposed to QC-14 via `DeviceCapabilities.immersivePath`.
+Transports are injected through `HeadphoneConnectionFactory`; M3 provides the
+`BmapBLE` adapter and an `OSLog`/UI bridge.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)
 rather than XCTest: the Xcode Command Line Tools toolchain ships `Testing` but not

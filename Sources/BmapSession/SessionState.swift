@@ -1,0 +1,170 @@
+import BmapCore
+import Foundation
+
+/// Why the session cannot currently connect for an environment/adapter reason.
+///
+/// `.unavailable` is used for conditions the user or operating system must
+/// resolve (Bluetooth off/unauthorized/unsupported, or no headphones found),
+/// while `.failed` is used for protocol/device failures that automatic retries
+/// cannot fix.
+public enum UnavailableReason: Equatable, Sendable, CustomStringConvertible {
+  case bluetoothOff
+  case bluetoothUnauthorized
+  case bluetoothUnsupported
+  case bluetoothUnavailable(String)
+  case headphonesNotFound
+  case timedOut(operation: String)
+
+  public var description: String {
+    switch self {
+    case .bluetoothOff:
+      "Bluetooth is powered off"
+    case .bluetoothUnauthorized:
+      "Bluetooth access is not authorized"
+    case .bluetoothUnsupported:
+      "Bluetooth Low Energy is unsupported"
+    case .bluetoothUnavailable(let detail):
+      "Bluetooth is unavailable: \(detail)"
+    case .headphonesNotFound:
+      "No compatible headphones were found"
+    case .timedOut(let operation):
+      "Timed out during \(operation)"
+    }
+  }
+}
+
+/// Why the session entered `.failed`.
+public enum SessionFailureReason: Equatable, Sendable, CustomStringConvertible {
+  case connectionFailed(String)
+  case capabilityProbeFailed(String)
+  case protocolViolation(String)
+  case unexpected(String)
+
+  public var description: String {
+    switch self {
+    case .connectionFailed(let detail):
+      "Connection failed: \(detail)"
+    case .capabilityProbeFailed(let detail):
+      "Capability probe failed: \(detail)"
+    case .protocolViolation(let detail):
+      "Protocol violation: \(detail)"
+    case .unexpected(let detail):
+      "Unexpected failure: \(detail)"
+    }
+  }
+}
+
+/// Typed state exposed by `HeadphoneSession`.
+///
+/// The state machine is deliberately UI-independent; the app layer mirrors the
+/// snapshot/async stream into `@Observable` model state.
+public enum SessionState: Equatable, Sendable, CustomStringConvertible {
+  /// No active session: initial state, after idle release, deactivation,
+  /// manual disconnect, or shutdown.
+  case idle
+  /// A connection attempt (including read-only capability probing) is in flight.
+  case connecting
+  /// Connected, identity verified, and capabilities resolved.
+  case ready(DeviceInfo)
+  /// Waiting for or performing an automatic reconnect. `attempt` starts at 1
+  /// for the immediate fresh retry after a drop and increments for backoff
+  /// retries.
+  case reconnecting(attempt: Int)
+  /// Environment/adapter/peripheral availability problem; automatic retries
+  /// are stopped until `retryNow()`/`activate()`/`panelDidOpen()`.
+  case unavailable(UnavailableReason)
+  /// Protocol or capability failure; automatic retries are stopped.
+  case failed(SessionFailureReason)
+
+  public var description: String {
+    switch self {
+    case .idle:
+      "idle"
+    case .connecting:
+      "connecting"
+    case .ready(let info):
+      "ready(\(info))"
+    case .reconnecting(let attempt):
+      "reconnecting(attempt: \(attempt))"
+    case .unavailable(let reason):
+      "unavailable(\(reason))"
+    case .failed(let reason):
+      "failed(\(reason))"
+    }
+  }
+}
+
+/// Typed errors recorded in `HeadphoneSession.lastError` and thrown by session
+/// helpers. Identifiers/details in associated strings are redacted before
+/// logging (never put into `DeviceInfo` log lines).
+public enum SessionError: Error, Equatable, Sendable, LocalizedError, CustomStringConvertible {
+  case bluetoothOff
+  case bluetoothUnauthorized
+  case bluetoothUnsupported
+  case bluetoothUnavailable(String)
+  case headphonesNotFound
+  case timeout(operation: String)
+  case cancelled
+  case connectionFailed(String)
+  case transportClosed
+  case transportFailure(String)
+  case capabilityProbeFailed(String)
+  case protocolError(BmapResponseError)
+  case notReady
+  case unexpected(String)
+
+  public var errorDescription: String? { description }
+
+  public var description: String {
+    switch self {
+    case .bluetoothOff:
+      "Bluetooth is powered off"
+    case .bluetoothUnauthorized:
+      "Bluetooth access is not authorized"
+    case .bluetoothUnsupported:
+      "Bluetooth Low Energy is unsupported"
+    case .bluetoothUnavailable(let detail):
+      "Bluetooth is unavailable: \(detail)"
+    case .headphonesNotFound:
+      "No compatible headphones were found"
+    case .timeout(let operation):
+      "Timed out during \(operation)"
+    case .cancelled:
+      "Connection attempt was cancelled"
+    case .connectionFailed(let detail):
+      "Connection failed: \(detail)"
+    case .transportClosed:
+      "Transport closed unexpectedly"
+    case .transportFailure(let detail):
+      "Transport failure: \(detail)"
+    case .capabilityProbeFailed(let detail):
+      "Capability probe failed: \(detail)"
+    case .protocolError(let detail):
+      "BMAP protocol error: \(detail)"
+    case .notReady:
+      "Headphone session is not ready"
+    case .unexpected(let detail):
+      "Unexpected session failure: \(detail)"
+    }
+  }
+}
+
+/// Point-in-time snapshot of the session's public read model.
+public struct SessionSnapshot: Equatable, Sendable {
+  public let state: SessionState
+  public let deviceInfo: DeviceInfo?
+  public let capabilities: DeviceCapabilities?
+  public let lastError: SessionError?
+
+  public init(
+    state: SessionState,
+    deviceInfo: DeviceInfo?,
+    capabilities: DeviceCapabilities?,
+    lastError: SessionError?
+  ) {
+    self.state = state
+    self.deviceInfo = deviceInfo
+    self.capabilities = capabilities
+    self.lastError = lastError
+  }
+}
