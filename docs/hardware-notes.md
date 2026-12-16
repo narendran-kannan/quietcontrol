@@ -52,8 +52,18 @@ never recorded here.
     reassembly is covered by unit tests with a fake transport.
   - Four sequential GETs in one session worked; stale/unsolicited notifications are
     drained before each request and unrelated packets are ignored.
+- **Concurrent Classic + BLE test (same Mac, later on 2026-12-16):**
+  - With the headphones actively connected to this Mac over Bluetooth Classic
+    (`system_profiler SPBluetoothDataType` lists the device under connected devices,
+    vendor `0x009E`, product `0x4066`, firmware `1.6.7`),
+    `quietcontrol-probe --timeout 15 --trace` exited `0`.
+  - FEBE discovered at 717 ms, connected at 1698 ms, secure notifications confirmed at
+    1900 ms; all four GETs succeeded in sequence (about 60–90 ms each) with the same
+    decoded values (product ID `0x4066`, firmware `1.6.7+g6ebabd2`, battery 60%,
+    mode `0x00` Quiet). The Classic connection remained active when the probe finished.
 - **Not exercised in this session:**
-  - Bose phone app / RFCOMM holder active on another host (no second host/phone was
-    available); this acceptance check remains to be verified on hardware.
+  - Bose phone app / RFCOMM holder active on **another** host (the same-Mac Classic
+    connection test above passed; a second host/phone was not available), so this
+    acceptance check remains to be verified on hardware.
   - Explicit `--characteristic unsecure` path (auto selected secure).
   - `31.3` returning `0xFF` live-modified mode (device reported Quiet, `0x00`).
