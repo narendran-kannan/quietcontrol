@@ -59,11 +59,11 @@ jobs:
           plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
             build/QuietControl.app/Contents/Info.plist | grep -qx 'quietcontrol'
 
-      - name: Enforce BmapCore, BmapLink, and BmapSession have no Bluetooth imports
+      - name: Enforce Foundation-only modules have no Bluetooth imports
         run: |
           set -euo pipefail
-          if grep -RInE '^[[:space:]]*import[[:space:]]+(CoreBluetooth|IOBluetooth)' Sources/BmapCore Sources/BmapLink Sources/BmapSession; then
-            echo "error: BmapCore/BmapLink/BmapSession must not import CoreBluetooth or IOBluetooth" >&2
+          if grep -RInE '^[[:space:]]*import[[:space:]]+(CoreBluetooth|IOBluetooth)' Sources/BmapCore Sources/BmapLink Sources/BmapSession Sources/VirtualHeadphone; then
+            echo "error: BmapCore/BmapLink/BmapSession/VirtualHeadphone must not import CoreBluetooth or IOBluetooth" >&2
             exit 1
           fi
 

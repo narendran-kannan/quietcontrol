@@ -7,6 +7,8 @@
 //   BmapLink     Foundation + BmapCore only; transport-agnostic request broker.
 //   BmapSession  Foundation + os logging + BmapCore/BmapLink; no CoreBluetooth /
 //                IOBluetooth imports; transport-agnostic HeadphoneSession lifecycle.
+//   VirtualHeadphone Foundation + BmapCore/BmapLink (no Bluetooth imports);
+//                deterministic in-memory BMAP headphone simulator for tests.
 //   BmapBLE      CoreBluetooth + BmapCore.
 //   MacAudio     CoreAudio + BmapCore.
 //   QuietControl menu-bar app + CLI driver.
@@ -35,6 +37,7 @@ let package = Package(
   .library(name: "BmapCore", targets: ["BmapCore"]),
   .library(name: "BmapLink", targets: ["BmapLink"]),
   .library(name: "BmapSession", targets: ["BmapSession"]),
+  .library(name: "VirtualHeadphone", targets: ["VirtualHeadphone"]),
   .library(name: "BmapBLE", targets: ["BmapBLE"]),
   .library(name: "MacAudio", targets: ["MacAudio"]),
 
@@ -50,6 +53,7 @@ let package = Package(
   .target(name: "BmapCore"),
   .target(name: "BmapLink", dependencies: ["BmapCore"]),
   .target(name: "BmapSession", dependencies: ["BmapCore", "BmapLink"]),
+  .target(name: "VirtualHeadphone", dependencies: ["BmapCore", "BmapLink"]),
   .target(name: "BmapBLE", dependencies: ["BmapCore"]),
   .target(name: "MacAudio", dependencies: ["BmapCore"]),
   .target(name: "QuietControlProbeCore", dependencies: ["BmapCore"]),
@@ -64,16 +68,22 @@ let package = Package(
 
   .testTarget(name: "BmapCoreTests", dependencies: ["BmapCore"], swiftSettings: testSwiftSettings),
   .testTarget(
-    name: "BmapLinkTests", dependencies: ["BmapLink", "BmapCore"], swiftSettings: testSwiftSettings),
+    name: "BmapLinkTests", dependencies: ["BmapLink", "BmapCore", "VirtualHeadphone"],
+    swiftSettings: testSwiftSettings),
   .testTarget(
     name: "BmapSessionTests",
-    dependencies: ["BmapSession", "BmapLink", "BmapCore"],
+    dependencies: ["BmapSession", "BmapLink", "BmapCore", "VirtualHeadphone"],
+    swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "VirtualHeadphoneTests",
+    dependencies: ["VirtualHeadphone", "BmapCore", "BmapLink"],
     swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlProbeTests", dependencies: ["QuietControlProbeCore", "BmapCore"],
     swiftSettings: testSwiftSettings),
   .testTarget(
-    name: "BmapBLETests", dependencies: ["BmapBLE", "BmapCore"], swiftSettings: testSwiftSettings),
+    name: "BmapBLETests", dependencies: ["BmapBLE", "BmapCore", "BmapLink", "VirtualHeadphone"],
+    swiftSettings: testSwiftSettings),
   .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlTests", dependencies: ["QuietControl"], swiftSettings: testSwiftSettings),

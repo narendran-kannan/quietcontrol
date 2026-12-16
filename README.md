@@ -28,6 +28,7 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 
 - [Analysis and reverse-engineering notes](docs/ANALYSIS_AND_PLAN.md) — what ANCBuddy does, how BMAP works, competitive landscape, risks.
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture, ordered backlog, release gates, definition of done.
+- [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, `VirtualHeadphone` test harness, fault injection, and how to add a scenario.
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
@@ -41,7 +42,7 @@ enough — full Xcode is not required. There are no third-party dependencies.
 
 ```sh
 swift build              # debug build of all modules and both executables
-swift test               # BmapCore / BmapLink / BmapSession / BmapBLE / MacAudio / QuietControl tests
+swift test               # BmapCore / BmapLink / BmapSession / VirtualHeadphone / BmapBLE / MacAudio / QuietControl tests
 swift build -c release   # release binaries under .build/release
 
 ./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
@@ -94,8 +95,15 @@ codesign --verify --deep --strict --verbose=2 build/QuietControl.app
 
 CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
 plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and a
-CI grep step keep `BmapCore`, `BmapLink`, and `BmapSession` free of CoreBluetooth and
-IOBluetooth imports.
+CI grep step keep `BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` free of
+CoreBluetooth and IOBluetooth imports.
+
+Tests can import the Foundation-only `VirtualHeadphone` library: a deterministic
+in-memory BMAP headphone implementing `BmapTransport` with default responders for
+product/firmware/battery/modes/EQ/Immersive/hosts/sources/pairing/now-playing, fault
+injection (delay, error, drop, silence, duplicate, malformed, unsolicited push),
+scripted responses, a shared `VirtualClock`, and a wire traffic log. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
 

@@ -326,7 +326,7 @@ final class FakeConnectionFactory: HeadphoneConnectionFactory, @unchecked Sendab
   }
 
   func enqueueSuccess(
-    _ transport: SessionFakeTransport,
+    _ transport: any BmapTransport,
     diagnostics: LinkDiagnostics = LinkDiagnostics()
   ) {
     enqueue(.succeed(TransportConnection(transport: transport, diagnostics: diagnostics)))
@@ -444,7 +444,7 @@ final class FakeConnectionFactory: HeadphoneConnectionFactory, @unchecked Sendab
 
   @discardableResult
   func resolveHangSuccess(
-    _ transport: SessionFakeTransport,
+    _ transport: any BmapTransport,
     diagnostics: LinkDiagnostics = LinkDiagnostics()
   ) -> Bool {
     resolveHang(.success(TransportConnection(transport: transport, diagnostics: diagnostics)))

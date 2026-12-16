@@ -49,6 +49,7 @@ BmapCore (pure Swift, no Bluetooth imports)
 | `BmapCore` | Foundation only | BMAP packet codec, stream parser, LE segment codec, typed decoders/builders, model profiles, pure validation/safety helpers |
 | `BmapLink` | Foundation, `BmapCore` (no Bluetooth imports) | Single-flight request broker, response expectations/matching, timeouts/quiet windows, unsolicited event stream, trace hook |
 | `BmapSession` | Foundation, `os` logging, `BmapCore`, `BmapLink` (no Bluetooth imports) | `HeadphoneSession` lifecycle state machine, reconnect/backoff, idle disconnect, read-only capability snapshot, injectable connection factory/logger |
+| `VirtualHeadphone` | Foundation, `BmapCore`, `BmapLink` (no Bluetooth imports) | Deterministic in-memory BMAP headphone simulator: device state/responders, fault injection/scripts, virtual clock, wire traffic log; test-only library |
 | `BmapBLE` | CoreBluetooth, `BmapCore` | Central manager, discovery, characteristic selection, notify stream, write path, adapter to `HeadphoneConnectionFactory` (M3) |
 | `BmapRFCOMM` (later) | IOBluetooth, `BmapCore` | Classic serial-port transport behind `BmapTransport` |
 | `MacAudio` | CoreAudio, Foundation | Output/input device discovery, default output switching, mic-in-use detection for rules |
@@ -240,8 +241,10 @@ onward rather than leaving all documentation to the end.
 
 - **Pure unit tests** (`BmapCoreTests`): codec, segmentation, decoders/builders, validation and
   safety guards, fixtures with provenance headers.
-- **Simulator tests** (`BmapBLETests` / `SessionTests`): `VirtualHeadphone` scripted responder,
-  delayed/duplicate/unsolicited packets, errors, disconnects; session/model state transitions.
+- **Simulator tests** (`VirtualHeadphoneTests`, plus `BmapLinkTests`/`BmapSessionTests`/
+  `BmapBLETests` integration): `VirtualHeadphone` default responders, scripted custom responses,
+  delayed/duplicate/unsolicited packets, errors, disconnects, virtual-clock timing, wire log;
+  `BmapLink`/`HeadphoneSession` state transitions and the required `BmapLink` ↔ simulator loop.
 - **App model tests**: pending/confirm/error/rollback, rule evaluation with fake clock/providers,
   Smart EQ mapping.
 - **Hardware smoke checklist** (`docs/HARDWARE_TESTING.md`, QC-25): for each model/firmware:

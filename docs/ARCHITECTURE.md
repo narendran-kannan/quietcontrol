@@ -1,0 +1,190 @@
+# Architecture and test harness
+
+## Module boundaries
+
+```
+QuietControl (app/UI, later)
+  └── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
+        └── BmapLink (single-flight request broker, events, timeouts)
+              └── BmapTransport (raw BMAP packet bytes in both directions)
+                    ├── BmapBLE (CoreBluetooth, FEBE service)
+                    └── VirtualHeadphone (Foundation-only in-memory simulator)
+BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
+```
+
+`BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` must not import
+CoreBluetooth or IOBluetooth. Source guard tests in each test target and the CI
+grep enforce this. `VirtualHeadphone` is a **library target/product** (not test
+code) so `BmapLinkTests`, `BmapSessionTests`, `BmapBLETests`, and future app/UI
+model tests can import it.
+
+## VirtualHeadphone
+
+`VirtualHeadphone` is an actor implementing `BmapTransport`:
+
+```swift
+let clock = VirtualClock()
+let headphone = VirtualHeadphone(clock: clock, state: .qcUltraGen1)
+let link = BmapLink(transport: headphone, clock: clock, drainWindow: .zero)
+let reply = try await link.request(BmapRequests.getBattery(), expecting: .status)
+```
+
+### State and presets
+
+`VirtualHeadphoneState` holds:
+
+- identity: product ID (default Gen 1 `0x4066`; presets `.qcUltraGen1`,
+  `.qcUltraGen2` `0x4082`, `.qcUltraEarbuds2` `0x4062`, and custom/unknown IDs),
+  variant, firmware string;
+- battery records (`percent == 0xFF` unknown, `minutesRemaining == nil` → `0xFFFF`),
+  charging state;
+- current mode (`0...10` or `0xFF` live-modified), 48-byte `31.6` mode configs;
+- signed EQ min/max/current for 3 bands;
+- Immersive settings: Gen 1 `5.15` spatial and Gen 2 `31.10` five-byte live
+  settings plus safety quirks (`autoCNC` lives in the tuple; protected-field
+  mutation on write, ignored writes, echo overrides, write errors, optional mode
+  detach to `0xFF`, supported paths);
+- capabilities (feature enable flags, Immersive paths, `4.12` style);
+- remembered hosts (synthetic addresses via `VirtualAddress.synthetic`,
+  names, linked/playing), local address (`4.9`), active source (`5.1`),
+  pairing byte (`4.8`), synthetic now-playing records (`5.6`);
+- responder behavior: PROCESSING toggles, host link update delay, pairing
+  result delay, host-list header, ignored SETGET addresses, empty now-playing
+  error mode.
+
+All default addresses/names are synthetic (`02:00:00:00:00:0x`); never put real
+MACs, serials, or device names in fixtures or tests.
+
+`await headphone.currentState()` / `setState(_:)` / `updateState { ... }` read
+and mutate state; focused setters exist for capabilities, behavior, and
+Immersive configuration.
+
+### Default responders
+
+Every operation in the simulator parses incoming bytes with
+`PacketStreamParser`/`BmapPacket` and emits raw BMAP packet bytes on
+`notifications`:
+
+| Address | Behavior |
+|---|---|
+| `0.3`, `0.5` | GET → STATUS product ID `[hi, lo, variant]` / firmware UTF-8 |
+| `1.7` | GET → 12-byte signed EQ profile; SETGET `[signed, band]` applies and echoes `[signed, band]`; ignored/out-of-range writes echo old value or ERROR InvalidData |
+| `2.2`, `2.5` | GET → multi-component battery / charging byte |
+| `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
+| `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address |
+| `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay) |
+| `4.12` | START `[0x82, addr×6]` → RESULT, STATUS, or ERROR FuncNotSupported per capability; success updates host/active source |
+| `5.1` | GET → `[mask_hi, mask_lo, type, addr×6...]` |
+| `5.6` | GET → title attribute STATUS; START → STATUS stream of attributes (see approximations) |
+| `5.15` | Gen 1 GET/SETGET `[0/1/2]` with safety config |
+| `31.3` | GET → `[mode]` incl. `0xFF`; START `[index, announce]` → optional PROCESSING then RESULT `[index]` |
+| `31.6` | GET `[index]` → 48-byte `ModeConfig` payload |
+| `31.10` | Gen 2 GET/SETGET five-byte tuple with safety config |
+
+Unknown blocks return ERROR `FBlockNotSupported`; unknown functions in known
+blocks return `FuncNotSupported`; wrong operators return `OpNotSupported`;
+disabled capabilities return `FuncNotSupported`.
+
+### Wire-layout approximations
+
+Documented in code and intentionally centralized:
+
+- **`5.6` now playing**: real attribute wire layout is not yet hardware-verified
+  (QC-23). The simulator uses one STATUS per attribute with payload
+  `[attributeID, UTF-8 value...]`, IDs 0 title, 1 artist, 2 album, 3
+  trackNumber, 4 totalTracks, 6 genre; numeric fields are ASCII decimal.
+  `VirtualNowPlayingRecord.decode(attributePayloads:)` mirrors it. Replace when
+  hardware notes pin down the layout.
+- **`4.12` route**: RESULT is 7 bytes `[0x00, addr×6]`; STATUS is 8 bytes
+  `[0x00, 0x01, addr×6]` (QC-17 notes describe lengths/address suffix; leading
+  placeholder bytes are synthetic).
+- **`4.9` local address**: six-byte address payload (docs only say "address of
+  this Mac").
+- **`4.5` status**: only documented bit 0 (linked) is set; other bits stay zero.
+  `playing` is simulator state reflected by `5.1`, not an invented bit.
+- **Default `31.6` mode names/fields and `5.6` record content** are synthetic.
+
+### Fault injection
+
+Faults are queued per `VirtualOperationKey(address:op:)` (op `nil` = wildcard)
+or globally, one-shot or persistent. Resolution order is: script →
+specific one-shot → specific persistent → global one-shot → global persistent →
+default responder.
+
+```swift
+await hp.injectFault(.error(.busy), for: BmapRequests.batteryAddress)
+await hp.injectGlobalFault(.delay(.seconds(1)))
+await hp.setPersistentFault(.silence, for: BmapRequests.firmwareAddress)
+await hp.setGlobalPersistentFault(.dropConnection)
+```
+
+`VirtualFault` cases: `delay`, `error` (any `BmapErrorCode` + extra bytes),
+`dropConnection`, `unsolicitedPush`, `duplicateResponse`, `malformedPayload`,
+`malformedBytes`, `silence`, `ignoreWrite`. Non-terminal faults (`delay`,
+`unsolicitedPush`, `duplicateResponse`, `ignoreWrite`) compose and continue;
+the rest terminate the request. `dropConnection` finishes `notifications` and
+makes later `send`s throw `VirtualHeadphoneError.closed`.
+
+### Scripts and pushes
+
+```swift
+await hp.enqueueCustomResponse(
+  for: BmapRequests.currentModeAddress, op: .start,
+  packets: [processing, result], delay: .seconds(1))
+await hp.enqueueScript([.rawBytes(junk), .packet(reply)], for: address)
+await hp.enqueueCustomRawResponse(for: address, op: .get, byteRuns: [bytes])
+await hp.scheduleUnsolicitedPush(statusPacket, after: .seconds(3))
+await hp.push(statusPacket)              // immediate unsolicited push
+await hp.pushModeChange(1)               // updates 31.3 state + pushes STATUS
+await hp.dropConnection()
+await hp.clearScripts(); await hp.clearFaults(); await hp.clearWireLog(); await hp.reset()
+```
+
+Scripts take precedence over faults/default responders and run on the injected
+clock. `reset()` restores initial state and clears log/scripts/faults/scheduled
+work; a closed stream is terminal, so create a new simulator for a fresh link.
+
+### VirtualClock and wire log
+
+`VirtualClock` conforms to `BmapClock` and can be shared by `VirtualHeadphone`,
+`BmapLink`, and `HeadphoneSession` (all accept any `BmapClock`). Sleeping tasks
+suspend until `advance(by:)` passes their deadline; sleepers firing in one
+advance are resumed in `(deadline, id)` order. No wall-clock sleeps are needed:
+
+```swift
+let task = Task { try await link.request(BmapRequests.getBattery(), expecting: .status) }
+try await waitUntil("timer registered") { clock.hasSleeper(deadline: ...) }
+clock.advance(by: .seconds(4))
+```
+
+Wire traffic assertions:
+
+```swift
+await hp.sentBytes()          // [[UInt8]] raw packets per send
+await hp.sentPackets()        // [BmapPacket]
+await hp.emittedBytes()       // [[UInt8]] raw notification runs
+await hp.emittedPackets()     // [[BmapPacket]]
+await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packets, timestampNanos
+```
+
+## Adding a scenario or test
+
+1. Pick a preset (`VirtualHeadphoneState.qcUltraGen1` / `qcUltraGen2` /
+   `qcUltraEarbuds2`) or build a `VirtualHeadphoneState` with the exact state
+   you need (battery/EQ/hosts/mode/immersive/capabilities/behavior).
+2. For unit responder tests, use `VirtualHarness` in
+   `Tests/VirtualHeadphoneTests/TestSupport.swift` (`VirtualClock` + simulator +
+   `BmapLink` + event recorder) and assert decoded payloads via `BmapCore`.
+3. For broker tests, instantiate `BmapLink` over `VirtualHeadphone` with a shared
+   `VirtualClock` and inject faults/scripts; reuse `waitUntil`/`EventRecorder`
+   from `Tests/BmapLinkTests/TestSupport.swift`.
+4. For session tests, enqueue a `VirtualHeadphone` through
+   `FakeConnectionFactory.enqueueSuccess` (reusing `SessionHarness`/`SessionFakeClock`)
+   and drive drops, delays, and backoff with `clock.advance(by:)`.
+5. The required full-loop example lives in
+   `Tests/BmapBLETests/VirtualHeadphoneLoopTests.swift`.
+
+Extending the simulator for new protocol areas (sources, pairing, rules, custom
+modes) should add state fields plus responder cases in
+`Sources/VirtualHeadphone/VirtualHeadphone.swift`; the transport, fault, script,
+clock, and wire-log harness stays unchanged.
