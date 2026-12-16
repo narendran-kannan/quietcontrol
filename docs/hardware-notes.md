@@ -61,9 +61,11 @@ never recorded here.
     1900 ms; all four GETs succeeded in sequence (about 60–90 ms each) with the same
     decoded values (product ID `0x4066`, firmware `1.6.7+g6ebabd2`, battery 60%,
     mode `0x00` Quiet). The Classic connection remained active when the probe finished.
-- **Not exercised in this session:**
-  - Bose phone app / RFCOMM holder active on **another** host (the same-Mac Classic
-    connection test above passed; a second host/phone was not available), so this
-    acceptance check remains to be verified on hardware.
+- **Not exercised / deferred:**
+  - Bose phone app / RFCOMM holder active on **another** host: the primary setup is a
+    Classic connection to the Mac (verified above), and no phone/Bose-app setup was
+    available. Documented as not tested and not blocking M0. Both Classic-attached and
+    other-host scenarios are intended to be supported; optional RFCOMM fallback is
+    tracked separately (QC-24 / issue #24).
   - Explicit `--characteristic unsecure` path (auto selected secure).
   - `31.3` returning `0xFF` live-modified mode (device reported Quiet, `0x00`).
