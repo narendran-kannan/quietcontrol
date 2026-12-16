@@ -7,10 +7,9 @@ import Foundation
 /// appear here — transports live in `BmapBLE` (and later `BmapRFCOMM`). The rule is
 /// enforced by `BmapCoreSourceGuardTests` and by a CI grep step.
 ///
-/// The packet codec, stream parser, LE segmentation and typed decoders land in
-/// QC-03 … QC-05. Until then this module only carries its identity so every later
-/// target has something to link against.
+/// The packet codec and stream parser landed in QC-03, with LE segmentation in
+/// QC-02/QC-04 and typed decoders in QC-05.
 public enum BmapCore {
-  /// Scaffold version. Replaced by real protocol types in QC-03.
+  /// Scaffold/module version marker.
   public static let version = "0.1.0"
 }
