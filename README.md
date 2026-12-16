@@ -27,10 +27,11 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 
 - [Analysis and reverse-engineering notes](docs/ANALYSIS_AND_PLAN.md) — what ANCBuddy does, how BMAP works, competitive landscape, risks.
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture, ordered backlog, release gates, definition of done.
+- [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is also mirrored in `docs/issues/` so the plan is readable offline.
+The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is also mirrored in `docs/issues/` so the plan is readable offline. The backlog can be re-synced idempotently with `python3 scripts/create_issues.py --repo narendran-kannan/quietcontrol`.
 
 ## Build
 

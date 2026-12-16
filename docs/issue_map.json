@@ -1,0 +1,274 @@
+{
+  "QC-01": {
+    "number": 1,
+    "title": "[M0] Scaffold Swift package, app bundle script, and CI",
+    "milestone": "M0 - Foundations",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/1",
+    "depends_on": [],
+    "file": "docs/issues/qc-01-scaffold-package-and-ci.md"
+  },
+  "QC-02": {
+    "number": 2,
+    "title": "[M0] Read-only BLE probe CLI and first hardware baseline",
+    "milestone": "M0 - Foundations",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/2",
+    "depends_on": [
+      "QC-01"
+    ],
+    "file": "docs/issues/qc-02-ble-probe-cli.md"
+  },
+  "QC-03": {
+    "number": 3,
+    "title": "[M1] BmapCore: packet codec, response parsing, and multi-packet stream parser",
+    "milestone": "M1 - BMAP Core",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/3",
+    "depends_on": [
+      "QC-01"
+    ],
+    "file": "docs/issues/qc-03-packet-codec-and-stream-parser.md"
+  },
+  "QC-04": {
+    "number": 4,
+    "title": "[M1] BmapCore: LE segmentation and reassembly",
+    "milestone": "M1 - BMAP Core",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/4",
+    "depends_on": [
+      "QC-03"
+    ],
+    "file": "docs/issues/qc-04-le-segmentation.md"
+  },
+  "QC-05": {
+    "number": 5,
+    "title": "[M1] BmapCore: typed decoders, request builders, fixtures, and validation",
+    "milestone": "M1 - BMAP Core",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/5",
+    "depends_on": [
+      "QC-03",
+      "QC-04"
+    ],
+    "file": "docs/issues/qc-05-typed-codecs-fixtures-validation.md"
+  },
+  "QC-06": {
+    "number": 6,
+    "title": "[M2] BmapBLE: central manager, discovery, characteristic selection, notify setup",
+    "milestone": "M2 - BLE Transport & Session",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/6",
+    "depends_on": [
+      "QC-02",
+      "QC-03",
+      "QC-04"
+    ],
+    "file": "docs/issues/qc-06-bmapble-central-link.md"
+  },
+  "QC-07": {
+    "number": 7,
+    "title": "[M2] BmapLink: single-flight request broker, response collection, notifications, timeouts",
+    "milestone": "M2 - BLE Transport & Session",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/7",
+    "depends_on": [
+      "QC-06"
+    ],
+    "file": "docs/issues/qc-07-bmaplink-request-broker.md"
+  },
+  "QC-08": {
+    "number": 8,
+    "title": "[M2] HeadphoneSession: lifecycle state machine, reconnect, idle disconnect, capability probing",
+    "milestone": "M2 - BLE Transport & Session",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/8",
+    "depends_on": [
+      "QC-07"
+    ],
+    "file": "docs/issues/qc-08-headphone-session-lifecycle.md"
+  },
+  "QC-09": {
+    "number": 9,
+    "title": "[M2] VirtualHeadphone simulator and session test suite",
+    "milestone": "M2 - BLE Transport & Session",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/9",
+    "depends_on": [
+      "QC-07"
+    ],
+    "file": "docs/issues/qc-09-virtual-headphone-simulator.md"
+  },
+  "QC-10": {
+    "number": 10,
+    "title": "[M3] Menu-bar app shell, onboarding, permissions, and panel chrome",
+    "milestone": "M3 - MVP Menu-Bar App (v0.1)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/10",
+    "depends_on": [
+      "QC-01",
+      "QC-08"
+    ],
+    "file": "docs/issues/qc-10-menu-bar-shell-permissions.md"
+  },
+  "QC-11": {
+    "number": 11,
+    "title": "[M3] Header status: device identity, battery, and connection state",
+    "milestone": "M3 - MVP Menu-Bar App (v0.1)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/11",
+    "depends_on": [
+      "QC-10"
+    ],
+    "file": "docs/issues/qc-11-header-status-battery.md"
+  },
+  "QC-12": {
+    "number": 12,
+    "title": "[M3] Listening modes: Quiet/Aware/Immersion with pending, confirmation, and error states",
+    "milestone": "M3 - MVP Menu-Bar App (v0.1)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/12",
+    "depends_on": [
+      "QC-11"
+    ],
+    "file": "docs/issues/qc-12-listening-modes.md"
+  },
+  "QC-13": {
+    "number": 13,
+    "title": "[M3] Launch at Login, About, URL scheme, and CLI driver",
+    "milestone": "M3 - MVP Menu-Bar App (v0.1)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/13",
+    "depends_on": [
+      "QC-12"
+    ],
+    "file": "docs/issues/qc-13-login-url-cli.md"
+  },
+  "QC-14": {
+    "number": 14,
+    "title": "[M4] Immersive Audio Still/Motion with guarded Gen 2 writes and mode 0xFF resolution",
+    "milestone": "M4 - Immersive Audio & EQ (v0.2)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/14",
+    "depends_on": [
+      "QC-12"
+    ],
+    "file": "docs/issues/qc-14-immersive-audio.md"
+  },
+  "QC-15": {
+    "number": 15,
+    "title": "[M4] Manual 3-band EQ with presets, reset, and read-back",
+    "milestone": "M4 - Immersive Audio & EQ (v0.2)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/15",
+    "depends_on": [
+      "QC-12"
+    ],
+    "file": "docs/issues/qc-15-manual-eq.md"
+  },
+  "QC-16": {
+    "number": 16,
+    "title": "[M5] Audio Sources read model: fast and metadata passes with reconciliation",
+    "milestone": "M5 - Audio Sources & Mac Audio (v0.3)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/16",
+    "depends_on": [
+      "QC-07",
+      "QC-08"
+    ],
+    "file": "docs/issues/qc-16-audio-sources-read-model.md"
+  },
+  "QC-17": {
+    "number": 17,
+    "title": "[M5] Audio Sources panel and switching with safe fallbacks",
+    "milestone": "M5 - Audio Sources & Mac Audio (v0.3)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/17",
+    "depends_on": [
+      "QC-16"
+    ],
+    "file": "docs/issues/qc-17-audio-sources-panel-switching.md"
+  },
+  "QC-18": {
+    "number": 18,
+    "title": "[M5] Pairing start/cancel state machine and UI",
+    "milestone": "M5 - Audio Sources & Mac Audio (v0.3)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/18",
+    "depends_on": [
+      "QC-17"
+    ],
+    "file": "docs/issues/qc-18-pairing-state-machine.md"
+  },
+  "QC-19": {
+    "number": 19,
+    "title": "[M5] Mac audio output monitor and recovery flow",
+    "milestone": "M5 - Audio Sources & Mac Audio (v0.3)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/19",
+    "depends_on": [
+      "QC-17"
+    ],
+    "file": "docs/issues/qc-19-mac-audio-recovery.md"
+  },
+  "QC-20": {
+    "number": 20,
+    "title": "[M5] Earbuds battery components and charging status",
+    "milestone": "M5 - Audio Sources & Mac Audio (v0.3)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/20",
+    "depends_on": [
+      "QC-11"
+    ],
+    "file": "docs/issues/qc-20-earbuds-battery-charging.md"
+  },
+  "QC-21": {
+    "number": 21,
+    "title": "[M6] Rules engine: context profiles for calls, apps, audio route, and Focus",
+    "milestone": "M6 - Automation & Differentiators (v0.4)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/21",
+    "depends_on": [
+      "QC-13",
+      "QC-15",
+      "QC-19"
+    ],
+    "file": "docs/issues/qc-21-rules-engine.md"
+  },
+  "QC-22": {
+    "number": 22,
+    "title": "[M6] Native automation surface: App Intents, Shortcuts, global hotkeys, and widget",
+    "milestone": "M6 - Automation & Differentiators (v0.4)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/22",
+    "depends_on": [
+      "QC-13",
+      "QC-14",
+      "QC-15"
+    ],
+    "file": "docs/issues/qc-22-native-automation-surface.md"
+  },
+  "QC-23": {
+    "number": 23,
+    "title": "[M6] Local Smart EQ from BMAP now-playing metadata",
+    "milestone": "M6 - Automation & Differentiators (v0.4)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/23",
+    "depends_on": [
+      "QC-15"
+    ],
+    "file": "docs/issues/qc-23-local-smart-eq.md"
+  },
+  "QC-24": {
+    "number": 24,
+    "title": "[M6] Optional RFCOMM fallback transport behind a setting",
+    "milestone": "M6 - Automation & Differentiators (v0.4)",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/24",
+    "depends_on": [
+      "QC-08"
+    ],
+    "file": "docs/issues/qc-24-rfcomm-fallback.md"
+  },
+  "QC-25": {
+    "number": 25,
+    "title": "[M7] Protocol, privacy, security, contributor, and hardware-testing docs",
+    "milestone": "M7 - Docs, Hardening & v1.0",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/25",
+    "depends_on": [
+      "QC-20",
+      "QC-21"
+    ],
+    "file": "docs/issues/qc-25-protocol-privacy-docs.md"
+  },
+  "QC-26": {
+    "number": 26,
+    "title": "[M7] v1.0 release: packaging, Homebrew, signing/notarization, optional Sparkle",
+    "milestone": "M7 - Docs, Hardening & v1.0",
+    "url": "https://github.com/narendran-kannan/quietcontrol/issues/26",
+    "depends_on": [
+      "QC-21",
+      "QC-22",
+      "QC-23",
+      "QC-24",
+      "QC-25"
+    ],
+    "file": "docs/issues/qc-26-v1-release.md"
+  }
+}
