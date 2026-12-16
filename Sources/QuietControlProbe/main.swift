@@ -1,5 +1,36 @@
+import BmapBLE
+import BmapCore
 import Foundation
 import QuietControlProbeCore
+
+final class ProbeOutputEmitter: @unchecked Sendable {
+  private let lock = NSLock()
+  private let startedAt = Date()
+
+  func emit(_ line: String) {
+    let rendered: String
+    if line.hasPrefix("trace: ") {
+      let elapsed = Int(Date().timeIntervalSince(startedAt) * 1000)
+      rendered = "trace: [+\(elapsed)ms] \(line.dropFirst("trace: ".count))"
+    } else {
+      rendered = line
+    }
+    lock.lock()
+    print(rendered)
+    lock.unlock()
+  }
+
+  func trace(_ message: String) {
+    emit("trace: \(message)")
+  }
+}
+
+func probeTimeoutDuration(_ seconds: TimeInterval) -> Duration {
+  let clamped = max(0, seconds)
+  let whole = Int64(clamped)
+  let fractionalMilliseconds = Int64(((clamped - Double(whole)) * 1000).rounded())
+  return Duration.seconds(whole) + Duration.milliseconds(fractionalMilliseconds)
+}
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 
@@ -10,38 +41,31 @@ do {
     print(ProbeArgumentParser.usage)
     exit(0)
   case .run(let options):
-    let startedAt = Date()
-    func emit(_ line: String) {
-      if line.hasPrefix("trace: ") {
-        let elapsed = Int(Date().timeIntervalSince(startedAt) * 1000)
-        print("trace: [+\(elapsed)ms] \(line.dropFirst("trace: ".count))")
-      } else {
-        print(line)
-      }
-    }
-    let trace: ((String) -> Void)? = options.trace ? { message in
-      emit("trace: \(message)")
+    let emitter = ProbeOutputEmitter()
+    let trace: (@Sendable (String) -> Void)? = options.trace ? { @Sendable message in
+      emitter.trace(message)
     } : nil
-    let transport = CoreBluetoothProbeTransport(
-      serviceUUIDString: options.serviceUUID,
-      preference: options.characteristic,
-      timeout: options.timeout,
-      trace: trace
-    )
+    let central = BmapBLECentral(serviceUUID: options.serviceUUID, trace: trace)
+    let preference =
+      BLECharacteristicPreference(rawValue: options.characteristic.rawValue) ?? .auto
     do {
-      let selection = try transport.connectAndPrepare()
-      emit("characteristic: \(selection.role) \(selection.uuid)")
+      let link = try await central.connect(
+        timeout: probeTimeoutDuration(options.timeout),
+        characteristicPreference: preference
+      )
+      emitter.emit(
+        "characteristic: \(link.info.characteristicRole.rawValue) \(link.info.characteristicUUID)"
+      )
       let runner = ProbeRunner(
-        transport: transport,
+        transport: link,
         timeout: options.timeout,
         traceEnabled: options.trace,
-        output: { emit($0) }
+        output: { emitter.emit($0) }
       )
-      let exitCode = runner.run()
-      transport.close()
+      let exitCode = await runner.run()
+      await link.close()
       exit(Int32(exitCode))
     } catch {
-      transport.close()
       FileHandle.standardError.write(Data("quietcontrol-probe: error: \(error)\n".utf8))
       exit(1)
     }

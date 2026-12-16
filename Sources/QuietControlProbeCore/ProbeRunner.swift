@@ -1,33 +1,6 @@
 import Foundation
 import BmapCore
 
-public enum ProbeTransportError: Error, Equatable, Sendable, CustomStringConvertible {
-  case notReady(String)
-  case timeout(String)
-  case bluetooth(String)
-  case writeFailed(String)
-
-  public var description: String {
-    switch self {
-    case .notReady(let message): message
-    case .timeout(let message): message
-    case .bluetooth(let message): message
-    case .writeFailed(let message): message
-    }
-  }
-}
-
-/// Minimal transport surface used by the probe. A future `BmapBLE` link and a
-/// fake/simulator can both implement this without pulling CoreBluetooth into
-/// the request/response logic.
-public protocol ProbeTransport: AnyObject {
-  /// Sends one already-framed BLE segment (`header + <=19 packet bytes`).
-  func send(_ segment: [UInt8]) throws
-  /// Waits up to `timeout` seconds for the next raw BLE notification segment.
-  /// Returns nil when no notification arrived before the deadline.
-  func receive(timeout: TimeInterval) throws -> [UInt8]?
-}
-
 public struct ProbeRead: Equatable, Sendable {
   public let block: UInt8
   public let function: UInt8
@@ -65,20 +38,128 @@ public enum ProbeRequestError: Error, Equatable, Sendable, CustomStringConvertib
   }
 }
 
-/// Runs the read-only GET sequence over a `ProbeTransport`.
+/// Thread-safe adapter that drains a `BmapTransport.notifications` stream into
+/// an inspectable buffer with optional per-wait deadlines. This keeps the
+/// probe's read loop free of polling and lets stale notifications be drained
+/// without blocking.
+final class ProbeNotificationInbox: @unchecked Sendable {
+  enum NextResult: Sendable {
+    case packet([UInt8])
+    case timeout
+    case finished
+  }
+
+  private let lock = NSLock()
+  private let timerQueue = DispatchQueue(
+    label: "io.github.narendran-kannan.quietcontrol.probe.inbox"
+  )
+  private let stream: AsyncStream<[UInt8]>
+  private var buffer: [[UInt8]] = []
+  private var finished = false
+  private var waiter: (id: UUID, continuation: CheckedContinuation<NextResult, Never>)?
+  private var readerTask: Task<Void, Never>?
+
+  init(stream: AsyncStream<[UInt8]>) {
+    self.stream = stream
+    self.readerTask = Task { [weak self] in
+      var iterator = stream.makeAsyncIterator()
+      while let element = await iterator.next() {
+        guard let self else { return }
+        self.deliver(element)
+      }
+      self?.finish()
+    }
+  }
+
+  deinit {
+    readerTask?.cancel()
+  }
+
+  private func deliver(_ element: [UInt8]) {
+    var continuation: CheckedContinuation<NextResult, Never>?
+    lock.lock()
+    if finished {
+      lock.unlock()
+      return
+    }
+    if let current = waiter {
+      waiter = nil
+      continuation = current.continuation
+    } else {
+      buffer.append(element)
+    }
+    lock.unlock()
+    continuation?.resume(returning: .packet(element))
+  }
+
+  private func finish() {
+    var continuation: CheckedContinuation<NextResult, Never>?
+    lock.lock()
+    finished = true
+    if let current = waiter {
+      waiter = nil
+      continuation = current.continuation
+    }
+    lock.unlock()
+    continuation?.resume(returning: .finished)
+  }
+
+  private func timeoutWaiter(_ id: UUID) {
+    var continuation: CheckedContinuation<NextResult, Never>?
+    lock.lock()
+    if let current = waiter, current.id == id {
+      waiter = nil
+      continuation = current.continuation
+    }
+    lock.unlock()
+    continuation?.resume(returning: .timeout)
+  }
+
+  func next(timeout: TimeInterval) async -> NextResult {
+    await withCheckedContinuation { (continuation: CheckedContinuation<NextResult, Never>) in
+      lock.lock()
+      if !buffer.isEmpty {
+        let element = buffer.removeFirst()
+        lock.unlock()
+        continuation.resume(returning: .packet(element))
+        return
+      }
+      if finished {
+        lock.unlock()
+        continuation.resume(returning: .finished)
+        return
+      }
+      let id = UUID()
+      waiter = (id, continuation)
+      lock.unlock()
+
+      let delay =
+        timeout.isFinite && timeout > 0 ? min(timeout, Double(Int64.max) / 2000.0) : 0
+      timerQueue.asyncAfter(
+        deadline: .now() + .milliseconds(Int(delay * 1000))
+      ) { [weak self] in
+        self?.timeoutWaiter(id)
+      }
+    }
+  }
+
+}
+
+/// Runs the read-only GET sequence over a `BmapTransport`.
 ///
-/// The request loop tolerates unrelated packets and notifications, reassembles
-/// multi-segment notifications, drains stale notifications before each request,
-/// and bounds every wait with the configured timeout.
+/// The transport delivers complete reassembled BMAP packet bytes. The request
+/// loop tolerates unrelated packets and notifications, drains stale
+/// notifications before each request, and bounds every wait with the configured
+/// timeout.
 public final class ProbeRunner {
-  private let transport: ProbeTransport
+  private let transport: any BmapTransport
   private let timeout: TimeInterval
   private let traceEnabled: Bool
   private let output: (String) -> Void
-  private var reassembler = LESegmentReassembler()
+  private let inbox: ProbeNotificationInbox
 
   public init(
-    transport: ProbeTransport,
+    transport: any BmapTransport,
     timeout: TimeInterval,
     traceEnabled: Bool,
     output: @escaping (String) -> Void
@@ -87,15 +168,16 @@ public final class ProbeRunner {
     self.timeout = timeout
     self.traceEnabled = traceEnabled
     self.output = output
+    self.inbox = ProbeNotificationInbox(stream: transport.notifications)
   }
 
   /// Executes all probe reads and returns a process-style exit code.
   /// Firmware `0.5` being absent/unsupported is treated as informational.
-  public func run() -> Int {
+  public func run() async -> Int {
     var failures = 0
     for read in ProbeRead.all {
       let isOptional = read == .firmware
-      switch perform(read) {
+      switch await perform(read) {
       case .success(let packet):
         let failure = report(packet: packet, for: read)
         if failure && !isOptional {
@@ -116,10 +198,9 @@ public final class ProbeRunner {
     output("trace: \(message)")
   }
 
-  private func perform(_ read: ProbeRead) -> Result<BmapPacket, ProbeRequestError> {
-    reassembler.reset()
+  private func perform(_ read: ProbeRead) async -> Result<BmapPacket, ProbeRequestError> {
     do {
-      try drainStaleNotifications()
+      await drainStaleNotifications()
       let packet = BmapPacket(
         block: read.block,
         function: read.function,
@@ -132,28 +213,23 @@ public final class ProbeRunner {
       trace("[\(read.address)] \(read.name) packet bytes: \(hexString(packetBytes))")
       for segment in segments {
         trace("[\(read.address)] write segment: \(hexString(segment))")
-        try transport.send(segment)
       }
+      try await transport.send(packetBytes)
 
       let deadline = Date().addingTimeInterval(timeout)
       while true {
         let remaining = deadline.timeIntervalSinceNow
         guard remaining > 0 else {
-          reassembler.reset()
           return .failure(.timeout(address: read.address, seconds: timeout))
         }
-        guard let segment = try transport.receive(timeout: remaining) else {
-          reassembler.reset()
+        switch await inbox.next(timeout: remaining) {
+        case .timeout:
           return .failure(.timeout(address: read.address, seconds: timeout))
-        }
-        trace("[\(read.address)] notification segment: \(hexString(segment))")
-        switch reassembler.feed(segment) {
-        case .needMore:
-          continue
-        case .error(let error):
-          trace("[\(read.address)] reassembly error: \(error); ignoring")
-          continue
-        case .complete(let bytes):
+        case .finished:
+          return .failure(
+            .transport("BLE notification stream ended (peripheral disconnected or link closed)")
+          )
+        case .packet(let bytes):
           trace("[\(read.address)] reassembled packet bytes: \(hexString(bytes))")
           if let reply = matchingReply(in: bytes, for: read) {
             return .success(reply)
@@ -163,24 +239,26 @@ public final class ProbeRunner {
           continue
         }
       }
-    } catch let error as ProbeTransportError {
-      reassembler.reset()
-      return .failure(.transport(error.description))
     } catch let error as BmapPacketError {
-      reassembler.reset()
       return .failure(.transport("failed to encode request: \(error)"))
     } catch {
-      reassembler.reset()
       return .failure(.transport("\(error)"))
     }
   }
 
-  private func drainStaleNotifications() throws {
+  private func drainStaleNotifications() async {
     var drained = 0
     while drained < 128 {
-      guard let stale = try transport.receive(timeout: 0) else { return }
-      drained += 1
-      trace("drained stale notification: \(hexString(stale))")
+      // A short bounded grace window lets the stream reader forward any stale
+      // notifications already queued by the transport without blocking for the
+      // full request timeout.
+      switch await inbox.next(timeout: 0.005) {
+      case .packet(let stale):
+        drained += 1
+        trace("drained stale notification: \(hexString(stale))")
+      case .timeout, .finished:
+        return
+      }
     }
   }
 
@@ -188,7 +266,9 @@ public final class ProbeRunner {
     var offset = 0
     while offset < bytes.count {
       guard let (packet, consumed) = BmapPacket.decodePrefix(Array(bytes[offset...])) else {
-        trace("[\(read.address)] ignoring trailing/incomplete bytes: \(hexString(Array(bytes[offset...])))")
+        trace(
+          "[\(read.address)] ignoring trailing/incomplete bytes: \(hexString(Array(bytes[offset...])))"
+        )
         return nil
       }
       offset += consumed

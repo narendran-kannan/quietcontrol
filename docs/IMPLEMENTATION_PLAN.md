@@ -50,7 +50,7 @@ BmapCore (pure Swift, no Bluetooth imports)
 | `BmapRFCOMM` (later) | IOBluetooth, `BmapCore` | Classic serial-port transport behind `BmapTransport` |
 | `MacAudio` | CoreAudio, Foundation | Output/input device discovery, default output switching, mic-in-use detection for rules |
 | `QuietControl` | SwiftUI, AppKit, all above | App UI, `AppModel`, `HeadphoneSession`, rules engine, presets, persistence, URL/CLI/Intents |
-| `QuietControlProbe` | CoreBluetooth, `BmapCore` | Read-only hardware probe CLI (QC-02) |
+| `QuietControlProbe` | `BmapBLE`, `BmapCore` | Read-only hardware probe CLI (QC-02), refactored onto `BmapBLELink` (QC-06) |
 
 No network client code is added unless an optional user-initiated feature is explicitly
 approved in a new ADR (none planned for v1).

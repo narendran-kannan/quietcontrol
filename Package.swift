@@ -51,7 +51,7 @@ let package = Package(
 
   .executableTarget(name: "QuietControl", dependencies: ["BmapCore", "BmapBLE", "MacAudio"]),
   .executableTarget(
-    name: "QuietControlProbe", dependencies: ["BmapCore", "QuietControlProbeCore"]),
+    name: "QuietControlProbe", dependencies: ["BmapCore", "BmapBLE", "QuietControlProbeCore"]),
 
   // ── test targets ───────────────────────────────────────────────────
 
@@ -59,7 +59,8 @@ let package = Package(
   .testTarget(
     name: "QuietControlProbeTests", dependencies: ["QuietControlProbeCore", "BmapCore"],
     swiftSettings: testSwiftSettings),
-  .testTarget(name: "BmapBLETests", dependencies: ["BmapBLE"], swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "BmapBLETests", dependencies: ["BmapBLE", "BmapCore"], swiftSettings: testSwiftSettings),
   .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlTests", dependencies: ["QuietControl"], swiftSettings: testSwiftSettings),

@@ -4,39 +4,52 @@ import Testing
 @testable import BmapCore
 @testable import QuietControlProbeCore
 
-private final class FakeTransport: ProbeTransport {
+private final class FakeTransport: BmapTransport, @unchecked Sendable {
   var sent: [[UInt8]] = []
-  var queued: [[UInt8]] = []
+  let notifications: AsyncStream<[UInt8]>
+  private let continuation: AsyncStream<[UInt8]>.Continuation
   var responseForRequest: (([UInt8]) -> [[UInt8]])?
 
   init(responseForRequest: (([UInt8]) -> [[UInt8]])? = nil) {
     self.responseForRequest = responseForRequest
+    let (stream, continuation) = AsyncStream<[UInt8]>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.notifications = stream
+    self.continuation = continuation
   }
 
-  func send(_ segment: [UInt8]) throws {
-    sent.append(segment)
-    if let responseForRequest {
-      queued.append(contentsOf: responseForRequest(segment))
+  func send(_ bytes: [UInt8]) async throws {
+    sent.append(bytes)
+    if let responses = responseForRequest?(bytes) {
+      for response in responses {
+        continuation.yield(response)
+      }
     }
   }
 
-  func receive(timeout: TimeInterval) throws -> [UInt8]? {
-    guard !queued.isEmpty else { return nil }
-    return queued.removeFirst()
+  func enqueue(_ packets: [[UInt8]]) {
+    for packet in packets {
+      continuation.yield(packet)
+    }
+  }
+
+  func close() async {
+    continuation.finish()
   }
 }
 
 private func responseNotifications(
-  for segment: [UInt8],
+  for packetBytes: [UInt8],
   table: [BmapAddress: [UInt8]]
 ) -> [[UInt8]] {
-  // GET requests in these tests are single-segment: [0x00, block, function, 0x01, 0x00].
-  guard segment.count >= 5, segment[0] == 0x00 else { return [] }
-  let address = BmapAddress(block: segment[1], function: segment[2])
+  // GET request packet bytes: [block, function, 0x01, 0x00].
+  guard packetBytes.count >= 4 else { return [] }
+  let address = BmapAddress(block: packetBytes[0], function: packetBytes[1])
   guard let payload = table[address] else { return [] }
   let packet = BmapPacket(block: address.block, function: address.function, operator: .status, payload: payload)
   guard let bytes = try? packet.encoded() else { return [] }
-  return LESegmenter.split(bytes)
+  return [bytes]
 }
 
 @Test func argumentParserDefaultsAndHelp() throws {
@@ -98,15 +111,15 @@ private func responseNotifications(
   }
 }
 
-@Test func runnerSendsReadOnlyGetsAndDecodesAllFields() {
+@Test func runnerSendsReadOnlyGetsAndDecodesAllFields() async {
   let table: [BmapAddress: [UInt8]] = [
     BmapAddress(block: 0, function: 3): [0x40, 0x66, 0x00],
     BmapAddress(block: 0, function: 5): Array("1.6.7".utf8),
     BmapAddress(block: 2, function: 2): [50, 0xFF, 0xFF, 0],
     BmapAddress(block: 31, function: 3): [0xFF],
   ]
-  let transport = FakeTransport { segment in
-    responseNotifications(for: segment, table: table)
+  let transport = FakeTransport { bytes in
+    responseNotifications(for: bytes, table: table)
   }
   var lines: [String] = []
   let runner = ProbeRunner(
@@ -116,15 +129,15 @@ private func responseNotifications(
     output: { lines.append($0) }
   )
 
-  let exitCode = runner.run()
+  let exitCode = await runner.run()
   let text = lines.joined(separator: "\n")
 
   #expect(exitCode == 0)
   #expect(transport.sent == [
-    [0x00, 0x00, 0x03, 0x01, 0x00],
-    [0x00, 0x00, 0x05, 0x01, 0x00],
-    [0x00, 0x02, 0x02, 0x01, 0x00],
-    [0x00, 0x1F, 0x03, 0x01, 0x00],
+    [0x00, 0x03, 0x01, 0x00],
+    [0x00, 0x05, 0x01, 0x00],
+    [0x02, 0x02, 0x01, 0x00],
+    [0x1F, 0x03, 0x01, 0x00],
   ])
   #expect(text.contains("product_id: 0x4066 (16486)"))
   #expect(text.contains("firmware: \"1.6.7\""))
@@ -134,17 +147,16 @@ private func responseNotifications(
   #expect(text.contains("trace: [2.2] write segment: 00 02 02 01 00"))
 }
 
-@Test func runnerReassemblesMultiSegmentResponse() throws {
+@Test func runnerDecodesReassembledMultiPacketResponse() async throws {
   let payload: [UInt8] = Array(repeating: [50, 0xFF, 0xFF, 0], count: 5).flatMap { $0 }
   #expect(payload.count == 20)
   let packet = try BmapPacket(block: 2, function: 2, operator: .status, payload: payload)
   let encoded = try packet.encoded()
-  let segments = LESegmenter.split(encoded)
-  #expect(segments.count == 2)
 
-  let transport = FakeTransport { segment in
-    guard segment == [0x00, 0x02, 0x02, 0x01, 0x00] else { return [] }
-    return segments
+  let transport = FakeTransport { bytes in
+    guard bytes == [0x02, 0x02, 0x01, 0x00] else { return [] }
+    // BmapTransport delivers complete reassembled packet bytes.
+    return [encoded]
   }
   var lines: [String] = []
   let runner = ProbeRunner(
@@ -154,14 +166,14 @@ private func responseNotifications(
     output: { lines.append($0) }
   )
 
-  _ = runner.run()
+  _ = await runner.run()
   let text = lines.joined(separator: "\n")
   #expect(text.contains("reassembled packet bytes: 02 02 03 14"))
   #expect(text.contains("battery[4]: 50%"))
   #expect(text.contains("reassembly") == false)
 }
 
-@Test func runnerToleratesUnrelatedPacketsAndDrainsStaleNotificationsBetweenRequests() throws {
+@Test func runnerToleratesUnrelatedPacketsAndDrainsStaleNotificationsBetweenRequests() async throws {
   let productPacket = try BmapPacket(
     block: 0, function: 3, operator: .status, payload: [0x40, 0x66, 0x00]
   ).encoded()
@@ -172,15 +184,15 @@ private func responseNotifications(
     block: 1, function: 7, operator: .status, payload: [0xAA, 0xBB]
   ).encoded()
 
-  let transport = FakeTransport { segment in
-    guard segment.count >= 5, segment[0] == 0x00 else { return [] }
-    let address = BmapAddress(block: segment[1], function: segment[2])
+  let transport = FakeTransport { bytes in
+    guard bytes.count >= 4 else { return [] }
+    let address = BmapAddress(block: bytes[0], function: bytes[1])
     switch address {
     case BmapAddress(block: 0, function: 3):
       // Unrelated packet before the matching reply.
-      return LESegmenter.split(unrelatedPacket) + LESegmenter.split(productPacket)
+      return [unrelatedPacket, productPacket]
     case BmapAddress(block: 2, function: 2):
-      return LESegmenter.split(batteryPacket)
+      return [batteryPacket]
     default:
       // Missing firmware and mode responses would time out; supply empty
       // status payloads so the test completes quickly.
@@ -189,7 +201,7 @@ private func responseNotifications(
   }
   // Stale notification already waiting before the first request.
   let stale = try BmapPacket(block: 9, function: 2, operator: .status, payload: [0x01]).encoded()
-  transport.queued = LESegmenter.split(stale)
+  transport.enqueue([stale])
 
   var lines: [String] = []
   let runner = ProbeRunner(
@@ -199,7 +211,7 @@ private func responseNotifications(
     output: { lines.append($0) }
   )
 
-  _ = runner.run()
+  _ = await runner.run()
   let text = lines.joined(separator: "\n")
   #expect(text.contains("drained stale notification"))
   #expect(text.contains("ignoring unrelated 1.7 STATUS"))
@@ -207,7 +219,7 @@ private func responseNotifications(
   #expect(text.contains("battery[0]: 75%"))
 }
 
-@Test func runnerHandlesTimeoutAndFirmwareErrorWithoutCrashing() throws {
+@Test func runnerHandlesTimeoutAndFirmwareErrorWithoutCrashing() async throws {
   let errorPacket = try BmapPacket(
     block: 0, function: 5, operator: .error, payload: [4]
   ).encoded()
@@ -215,14 +227,14 @@ private func responseNotifications(
     block: 0, function: 3, operator: .status, payload: [0x40, 0x66, 0x00]
   ).encoded()
 
-  let transport = FakeTransport { segment in
-    guard segment.count >= 5, segment[0] == 0x00 else { return [] }
-    let address = BmapAddress(block: segment[1], function: segment[2])
+  let transport = FakeTransport { bytes in
+    guard bytes.count >= 4 else { return [] }
+    let address = BmapAddress(block: bytes[0], function: bytes[1])
     if address == BmapAddress(block: 0, function: 3) {
-      return LESegmenter.split(productPacket)
+      return [productPacket]
     }
     if address == BmapAddress(block: 0, function: 5) {
-      return LESegmenter.split(errorPacket)
+      return [errorPacket]
     }
     return []
   }
@@ -234,7 +246,7 @@ private func responseNotifications(
     output: { lines.append($0) }
   )
 
-  let exitCode = runner.run()
+  let exitCode = await runner.run()
   let text = lines.joined(separator: "\n")
   #expect(exitCode == 1)  // battery and mode timed out
   #expect(text.contains("product_id: 0x4066"))
