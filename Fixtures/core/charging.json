@@ -1,0 +1,16 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3)",
+    "model": "QuietComfort Ultra Headphones",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic 2.5 charging state payload."
+  },
+  "address": "2.5",
+  "operator": "STATUS",
+  "payload_hex": "01",
+  "expected": {
+    "is_charging": true
+  }
+}

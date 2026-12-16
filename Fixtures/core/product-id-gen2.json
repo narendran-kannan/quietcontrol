@@ -1,0 +1,20 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3)",
+    "model": "QuietComfort Ultra Headphones (Gen 2)",
+    "product_id": "0x4082",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic payload; no hardware capture, MAC address, serial, or device name."
+  },
+  "address": "0.3",
+  "operator": "STATUS",
+  "payload_hex": "40 82 01",
+  "expected": {
+    "product_id": "0x4082",
+    "product_id_decimal": 16514,
+    "variant": 1,
+    "model": "qcUltraGen2"
+  }
+}

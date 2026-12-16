@@ -1,0 +1,18 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3)",
+    "model": "QuietComfort Ultra Headphones",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic 1.7 EQ profile with signed values (including negative current bytes)."
+  },
+  "address": "1.7",
+  "operator": "STATUS",
+  "payload_hex": "F6 0A FD 00 F6 0A 00 01 F6 0A 07 02",
+  "expected": {
+    "bass": {"min": -10, "max": 10, "current": -3},
+    "mid": {"min": -10, "max": 10, "current": 0},
+    "treble": {"min": -10, "max": 10, "current": 7}
+  }
+}

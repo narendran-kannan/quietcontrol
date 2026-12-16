@@ -1,0 +1,21 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3)",
+    "model": "QuietComfort Ultra Earbuds 2",
+    "product_id": "0x4062",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic multi-component battery payload; includes unknown minutes and unknown percent."
+  },
+  "address": "2.2",
+  "operator": "STATUS",
+  "payload_hex": "50 00 78 01 2D FF FF 02 FF FF FF 03",
+  "expected": {
+    "records": [
+      {"percent": 80, "minutes_remaining": 120, "component": 1},
+      {"percent": 45, "minutes_remaining": null, "component": 2},
+      {"percent": null, "minutes_remaining": null, "component": 3}
+    ]
+  }
+}

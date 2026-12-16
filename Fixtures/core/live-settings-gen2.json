@@ -1,0 +1,21 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3–§3.4)",
+    "model": "QuietComfort Ultra Headphones (Gen 2)",
+    "product_id": "0x4082",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic 31.10 read-only live-settings tuple for decoder tests; no write is implied."
+  },
+  "address": "31.10",
+  "operator": "STATUS",
+  "payload_hex": "03 00 02 00 01",
+  "expected": {
+    "cnc": 3,
+    "autoCNC": 0,
+    "spatial": 2,
+    "windBlock": 0,
+    "anc": 1
+  }
+}

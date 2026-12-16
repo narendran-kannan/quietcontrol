@@ -1,0 +1,18 @@
+{
+  "provenance": {
+    "source": "public docs (synthetic payload from docs/ANALYSIS_AND_PLAN.md §3.3)",
+    "model": "QuietComfort Ultra Headphones",
+    "firmware": "synthetic/unknown",
+    "date": "2026-12-17",
+    "sanitized": true,
+    "notes": "Synthetic 5.1 active-source payload; address is a synthetic locally administered MAC."
+  },
+  "address": "5.1",
+  "operator": "STATUS",
+  "payload_hex": "00 01 01 02 00 00 00 00 01",
+  "expected": {
+    "supported_mask": 1,
+    "type": 1,
+    "addresses": ["02:00:00:00:00:01"]
+  }
+}

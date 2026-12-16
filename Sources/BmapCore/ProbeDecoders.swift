@@ -5,6 +5,10 @@ public enum BmapDecodeError: Error, Equatable, Sendable, CustomStringConvertible
   case invalidLength(field: String, actual: Int, multipleOf: Int)
   case emptyPayload(field: String)
   case invalidUTF8(field: String)
+  case unexpectedLength(field: String, expected: Int, actual: Int)
+  case valueOutOfRange(field: String, value: Int, min: Int, max: Int)
+  case unsupportedValue(field: String, value: Int)
+  case malformed(field: String, reason: String)
 
   public var description: String {
     switch self {
@@ -16,6 +20,40 @@ public enum BmapDecodeError: Error, Equatable, Sendable, CustomStringConvertible
       "\(field): empty payload"
     case .invalidUTF8(let field):
       "\(field): payload is not valid UTF-8"
+    case .unexpectedLength(let field, let expected, let actual):
+      "\(field): unexpected payload length \(actual) (expected \(expected))"
+    case .valueOutOfRange(let field, let value, let min, let max):
+      "\(field): value \(value) out of range \(min)...\(max)"
+    case .unsupportedValue(let field, let value):
+      "\(field): unsupported value \(value)"
+    case .malformed(let field, let reason):
+      "\(field): malformed payload (\(reason))"
+    }
+  }
+}
+
+/// Known QuietComfort Ultra product identifiers returned by `0.3`.
+public enum ProductModel: Equatable, Hashable, Sendable, CustomStringConvertible {
+  case qcUltraGen1
+  case qcUltraGen2
+  case qcUltraEarbuds2
+  case unknown(UInt16)
+
+  public init(productID: UInt16) {
+    switch productID {
+    case 0x4066: self = .qcUltraGen1
+    case 0x4082: self = .qcUltraGen2
+    case 0x4062: self = .qcUltraEarbuds2
+    default: self = .unknown(productID)
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .qcUltraGen1: "QuietComfort Ultra Headphones (Gen 1)"
+    case .qcUltraGen2: "QuietComfort Ultra Headphones (Gen 2)"
+    case .qcUltraEarbuds2: "QuietComfort Ultra Earbuds 2"
+    case .unknown(let id): String(format: "unknown product 0x%04X", id)
     }
   }
 }
@@ -35,12 +73,20 @@ public struct ProductID: Equatable, Sendable {
       throw BmapDecodeError.malformedPayload(
         field: "product ID", expectedAtLeast: 3, actual: payload.count)
     }
+    guard payload.count == 3 else {
+      throw BmapDecodeError.unexpectedLength(
+        field: "product ID", expected: 3, actual: payload.count)
+    }
     self.value = (UInt16(payload[0]) << 8) | UInt16(payload[1])
     self.variant = payload[2]
   }
 
   public var hex: String {
     String(format: "0x%04X", value)
+  }
+
+  public var model: ProductModel {
+    ProductModel(productID: value)
   }
 }
 
@@ -51,9 +97,13 @@ public struct FirmwareVersion: Equatable, Sendable {
   public let string: String
 
   public init(payload: [UInt8]) throws {
-    var trimmed = payload
-    while trimmed.last == 0 {
-      trimmed.removeLast()
+    // Firmware strings are ASCII/UTF-8 and may be NUL-terminated. Ignore
+    // anything at or after the first NUL terminator.
+    let trimmed: [UInt8]
+    if let nulIndex = payload.firstIndex(of: 0) {
+      trimmed = Array(payload[..<nulIndex])
+    } else {
+      trimmed = payload
     }
     guard !trimmed.isEmpty else {
       throw BmapDecodeError.emptyPayload(field: "firmware")
@@ -91,21 +141,49 @@ public struct BatteryRecord: Equatable, Sendable {
     }
   }
 
+  /// `true` when the percentage byte is `0xFF` (percentage unknown).
+  public var isPercentUnknown: Bool {
+    percent == 0xFF
+  }
+
+  /// Decoded percentage, or `nil` when the device reports `0xFF`.
+  public var percentValue: UInt8? {
+    isPercentUnknown ? nil : percent
+  }
+
+  /// `true` when the minutes field is `0xFFFF` (`minutesRemaining == nil`).
+  public var isTimeUnknown: Bool {
+    minutesRemaining == nil
+  }
+
   public static func decode(_ payload: [UInt8]) throws -> [BatteryRecord] {
     guard !payload.isEmpty, payload.count % 4 == 0 else {
       throw BmapDecodeError.invalidLength(
         field: "battery", actual: payload.count, multipleOf: 4)
     }
-    return stride(from: 0, to: payload.count, by: 4).map { offset in
+    var records: [BatteryRecord] = []
+    records.reserveCapacity(payload.count / 4)
+    for offset in stride(from: 0, to: payload.count, by: 4) {
+      let percent = payload[offset]
+      if percent != 0xFF, percent > 100 {
+        throw BmapDecodeError.valueOutOfRange(
+          field: "battery percent", value: Int(percent), min: 0, max: 100)
+      }
       let rawMinutes = (UInt16(payload[offset + 1]) << 8) | UInt16(payload[offset + 2])
-      return BatteryRecord(
-        percent: payload[offset],
-        minutesRemaining: rawMinutes == 0xFFFF ? nil : rawMinutes,
-        component: payload[offset + 3]
+      records.append(
+        BatteryRecord(
+          percent: percent,
+          minutesRemaining: rawMinutes == 0xFFFF ? nil : rawMinutes,
+          component: payload[offset + 3]
+        )
       )
     }
+    return records
   }
 }
+
+/// Compatibility name for the typed `2.2` battery record list.
+public typealias BatteryReading = BatteryRecord
 
 /// `31.3` listening mode index.
 ///
@@ -151,6 +229,24 @@ public enum ListeningMode: Equatable, Sendable {
     }
   }
 
+  /// True only for the explicitly live-modified `0xFF` state.
+  public var isLiveModified: Bool {
+    if case .liveModified = self { return true }
+    return false
+  }
+
+  /// Saved preset index (`0...10`), or `nil` for modified/unknown states.
+  public var presetIndex: UInt8? {
+    switch self {
+    case .quiet: 0
+    case .aware: 1
+    case .immersion: 2
+    case .cinema: 3
+    case .custom(let value): value
+    case .liveModified, .unknown: nil
+    }
+  }
+
   public var label: String {
     switch self {
     case .quiet: "Quiet"
@@ -167,6 +263,14 @@ public enum ListeningMode: Equatable, Sendable {
     guard let first = payload.first else {
       throw BmapDecodeError.emptyPayload(field: "listening mode")
     }
+    guard payload.count == 1 else {
+      throw BmapDecodeError.unexpectedLength(
+        field: "listening mode", expected: 1, actual: payload.count)
+    }
     return ListeningMode(rawValue: first)
   }
 }
+
+/// Typed name used by QC-05 for the `31.3` mode state; `ListeningMode` remains
+/// available for the probe and existing callers.
+public typealias ListeningModeState = ListeningMode
