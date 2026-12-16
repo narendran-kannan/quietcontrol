@@ -46,6 +46,7 @@ BmapCore (pure Swift, no Bluetooth imports)
 | Module | May import | Owns |
 |---|---|---|
 | `BmapCore` | Foundation only | BMAP packet codec, stream parser, LE segment codec, typed decoders/builders, model profiles, pure validation/safety helpers |
+| `BmapLink` | Foundation, `BmapCore` (no Bluetooth imports) | Single-flight request broker, response expectations/matching, timeouts/quiet windows, unsolicited event stream, trace hook |
 | `BmapBLE` | CoreBluetooth, `BmapCore` | Central manager, discovery, characteristic selection, notify stream, write path |
 | `BmapRFCOMM` (later) | IOBluetooth, `BmapCore` | Classic serial-port transport behind `BmapTransport` |
 | `MacAudio` | CoreAudio, Foundation | Output/input device discovery, default output switching, mic-in-use detection for rules |

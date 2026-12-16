@@ -41,7 +41,7 @@ enough — full Xcode is not required. There are no third-party dependencies.
 
 ```sh
 swift build              # debug build of all modules and both executables
-swift test               # BmapCore / BmapBLE / MacAudio / QuietControl tests
+swift test               # BmapCore / BmapLink / BmapBLE / MacAudio / QuietControl tests
 swift build -c release   # release binaries under .build/release
 
 ./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
@@ -93,8 +93,8 @@ codesign --verify --deep --strict --verbose=2 build/QuietControl.app
 ```
 
 CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
-plist and signature checks on a GitHub-hosted macOS runner. A source guard test and a
-CI grep step keep `BmapCore` free of CoreBluetooth and IOBluetooth imports.
+plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and a
+CI grep step keep `BmapCore` and `BmapLink` free of CoreBluetooth and IOBluetooth imports.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)
 rather than XCTest: the Xcode Command Line Tools toolchain ships `Testing` but not
