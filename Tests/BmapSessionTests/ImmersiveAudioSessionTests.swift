@@ -500,7 +500,10 @@ private func modeStatus(_ payload: [UInt8]) -> BmapPacket {
   #expect(await headphone.sentPackets().filter { $0.operator == .setGet }.count == 1)
   await harness.stop()
 
-  // Mode unexpectedly changes after a preset Immersion write.
+  // Real Gen 1 hardware (firmware 1.6.7+g6ebabd2) detaches preset Immersion
+  // to 0xFF when 5.15 changes. With the verified Still read-back this is
+  // accepted as modified Immersion (UI merges the Modified — Immersive banner),
+  // not an error, and only one SETGET is sent.
   (harness, headphone) = immersiveHarness(state: gen1State(mode: 2, spatial: .off))
   await harness.session.activate()
   try await waitForReady(harness.session)
@@ -509,10 +512,28 @@ private func modeStatus(_ payload: [UInt8]) -> BmapPacket {
     for: BmapRequests.currentModeAddress, op: .get, packet: modeStatus([2]))
   await headphone.enqueueCustomResponse(
     for: BmapRequests.currentModeAddress, op: .get, packet: modeStatus([0xFF]))
+  let detached = try await harness.session.setImmersive(.still)
+  #expect(detached.modeAfter == .liveModified)
+  #expect(detached.startedFromLiveModified == false)
+  #expect(detached.confirmedSpatial == .still)
+  #expect(detached.readingAfter?.spatial == .still)
+  #expect(await headphone.sentPackets().filter { $0.operator == .setGet }.count == 1)
+  await harness.stop()
+
+  // A Gen 1 write that changes the mode away from Immersion/modified
+  // Immersion is still an error (e.g. detach to Quiet/Aware).
+  (harness, headphone) = immersiveHarness(state: gen1State(mode: 2, spatial: .off))
+  await harness.session.activate()
+  try await waitForReady(harness.session)
+  await headphone.clearWireLog()
+  await headphone.enqueueCustomResponse(
+    for: BmapRequests.currentModeAddress, op: .get, packet: modeStatus([2]))
+  await headphone.enqueueCustomResponse(
+    for: BmapRequests.currentModeAddress, op: .get, packet: modeStatus([1]))
   let modeChanged = await expectImmersiveFailure {
     try await harness.session.setImmersive(.still)
   }
-  #expect(modeChanged == .modeChangedUnexpectedly(expected: .immersion, actual: .liveModified))
+  #expect(modeChanged == .modeChangedUnexpectedly(expected: .immersion, actual: .aware))
   #expect(await headphone.sentPackets().filter { $0.operator == .setGet }.count == 1)
   await harness.stop()
 

@@ -53,11 +53,12 @@ struct PanelView: View {
       Divider()
       FooterView(model: model)
     }
-    // MenuBarExtra sizes its window from the root view's minimum height, so a
-    // flexible ScrollView collapses to a sliver at the 220pt minimum. A fixed
-    // height keeps the header, Listening Mode rows, and footer usable while
-    // longer content (Sound/Audio Sources) scrolls inside the remaining space.
-    .frame(width: 340, height: 500)
+    // AppKit popover/MenuBarExtra sizes its window from the root view's
+    // minimum height, so a flexible ScrollView collapses to a sliver. A fixed
+    // height keeps the header, Listening Mode rows + Immersive Audio control,
+    // and footer usable while longer content (Sound/Audio Sources) scrolls
+    // inside the remaining space.
+    .frame(width: 340, height: 620)
     .background(.regularMaterial)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(L10n.panelAccessibilityLabel))

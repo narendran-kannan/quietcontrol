@@ -538,9 +538,11 @@ public struct ImmersiveAudioController: Sendable {
   ///    sibling mutation), expecting exact echo.
   /// 4. Read back, verify target spatial and (Gen 2) every protected sibling
   ///    byte exactly equals the pre-write tuple (ANC unchanged, autoCNC still 0).
-  /// 5. Re-read `31.3` and verify Immersion stayed effective: preset 2 must
-  ///    remain 2; `0xFF` may remain `0xFF` or become 2 (read-back already
-  ///    confirmed target spatial).
+  /// 5. Re-read `31.3` and verify Immersion stayed effective: on Gen 2 preset
+  ///    2 must remain 2; on Gen 1 preset 2 may stay 2 or detach to `0xFF`
+  ///    (observed on hardware, read-back already confirmed Still/Motion so it
+  ///    resolves as modified Immersion); `0xFF` may remain `0xFF` or become 2.
+  ///    Any other mode change fails with no retry/fallback write.
   ///
   /// Any failure throws a typed `ImmersiveAudioFailure`; no fallback write is
   /// attempted.
@@ -663,7 +665,8 @@ public struct ImmersiveAudioController: Sendable {
     }
     try verifyPostWriteMode(
       startedFromLiveModified: startedFromLiveModified,
-      modeAfter: modeAfter
+      modeAfter: modeAfter,
+      allowPresetDetachToLiveModified: true
     )
 
     return ImmersiveAudioSetResult(
@@ -745,7 +748,8 @@ public struct ImmersiveAudioController: Sendable {
     }
     try verifyPostWriteMode(
       startedFromLiveModified: startedFromLiveModified,
-      modeAfter: modeAfter
+      modeAfter: modeAfter,
+      allowPresetDetachToLiveModified: false
     )
 
     return ImmersiveAudioSetResult(
@@ -784,7 +788,8 @@ public struct ImmersiveAudioController: Sendable {
 
   private func verifyPostWriteMode(
     startedFromLiveModified: Bool,
-    modeAfter: ListeningMode
+    modeAfter: ListeningMode,
+    allowPresetDetachToLiveModified: Bool
   ) throws {
     if startedFromLiveModified {
       // Starting from resolved 0xFF: staying 0xFF (still resolves via the
@@ -799,12 +804,20 @@ public struct ImmersiveAudioController: Sendable {
           expected: .liveModified, actual: modeAfter)
       }
     } else {
-      // Starting from preset Immersion (2): it must still be 2 afterwards; a
-      // detach to 0xFF/other is reported as an error (no retry/fallback).
-      guard modeAfter == .immersion else {
-        throw ImmersiveAudioFailure.modeChangedUnexpectedly(
-          expected: .immersion, actual: modeAfter)
+      // Starting from preset Immersion (2): staying 2 is the normal Gen 2
+      // expectation. On real Gen 1 hardware (firmware 1.6.7+g6ebabd2),
+      // changing 5.15 while Immersion is active detaches the saved preset to
+      // 0xFF; the verified read-back spatial (Still/Motion) still resolves as
+      // modified Immersion, so accept that documented Gen 1 transition. Any
+      // other mode change is an error (no retry/fallback).
+      if modeAfter == .immersion {
+        return
       }
+      if allowPresetDetachToLiveModified && modeAfter == .liveModified {
+        return
+      }
+      throw ImmersiveAudioFailure.modeChangedUnexpectedly(
+        expected: .immersion, actual: modeAfter)
     }
   }
 

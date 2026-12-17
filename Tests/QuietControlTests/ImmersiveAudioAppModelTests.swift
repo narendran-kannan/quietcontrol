@@ -1142,3 +1142,64 @@ private func waitForPendingImmersiveResolutions(_ fake: FakeSession, atLeast cou
   #expect(model.immersiveAudioStatus.isStale)
   await fake.finish()
 }
+
+@MainActor
+@Test func fakeGen1PresetDetachToLiveModifiedConfirmsAsModifiedImmersion() async throws {
+  // Real Gen 1 hardware (1.6.7+g6ebabd2) detaches preset Immersion (2) to
+  // 0xFF when 5.15 Still/Motion changes. The verified read-back resolves as
+  // modified Immersion: merged banner, Still/Motion confirmed, no preset row
+  // highlighted, and no error.
+  let fake = FakeSession()
+  await fake.setDefaultMode(.immersion)
+  let model = AppModel(
+    session: fake,
+    urlOpener: FakeURLOpener(),
+    version: .fallback,
+    about: .current(),
+    terminator: {},
+    now: { immersiveTestDate }
+  )
+  try await waitUntil("idle mirrored") { model.state == .idle }
+  await emitReady(fake)
+  try await waitUntil("immersion resolved") {
+    model.listeningModeStatus.mode == .immersion
+      && !model.isRefreshingMode
+      && model.immersiveAudioStatus.effectiveState == .presetImmersion(.still)
+      && !model.immersiveAudioStatus.isStale
+  }
+
+  let reading = ImmersiveAudioReadResult(
+    path: .spatialAudio5_15,
+    connectionGeneration: 1,
+    spatial: .motion,
+    rawPayload: [SpatialAudioSetting.motion.rawValue]
+  )
+  await fake.enqueueImmersiveSetOutcome(
+    .success(
+      ImmersiveAudioSetResult(
+        target: .motion,
+        path: .spatialAudio5_15,
+        connectionGeneration: 1,
+        initialMode: .immersion,
+        modeAfter: .liveModified,
+        startedFromLiveModified: false,
+        readingAfter: reading
+      )))
+  await model.setImmersive(.motion)
+  try await waitUntil("detached preset confirmed as modified immersion") {
+    model.listeningModeStatus.mode == .liveModified
+      && !model.listeningModeStatus.isStale
+      && model.immersiveAudioStatus.effectiveState == .modifiedImmersion(.motion)
+      && !model.immersiveAudioStatus.isSetting
+  }
+
+  let presentation = model.immersiveAudio
+  #expect(presentation.isModifiedImmersion)
+  #expect(presentation.motion.isConfirmed)
+  #expect(presentation.still.isConfirmed == false)
+  #expect(presentation.modifiedBanner?.text == "Modified — Immersive (Motion)")
+  #expect(presentation.error == nil)
+  #expect(model.listeningMode.rows.allSatisfy { !$0.isConfirmed })
+  #expect(model.listeningMode.banner?.text.contains("Modified — Immersive (Motion)") == true)
+  await fake.finish()
+}

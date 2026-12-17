@@ -83,7 +83,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     let pop = NSPopover()
     pop.behavior = .transient
     pop.animates = false
-    pop.contentSize = NSSize(width: 340, height: 500)
+    pop.contentSize = NSSize(width: 340, height: 620)
     pop.contentViewController = NSHostingController(rootView: PanelView(model: model))
     pop.delegate = self
     popover = pop

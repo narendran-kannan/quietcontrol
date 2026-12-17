@@ -90,7 +90,7 @@ product ID + `0.5` firmware capabilities snapshot:
 
 | Product | Path | Guarded write profile | Default writes |
 |---|---|---|---|
-| QC Ultra Headphones Gen 1 (`0x4066`) | `5.15` spatial | `.spatialAudio5_15` | **enabled** (guarded, hardware-verification pending) |
+| QC Ultra Headphones Gen 1 (`0x4066`) | `5.15` spatial | `.spatialAudio5_15` | **enabled** (guarded; hardware-verified on firmware `1.6.7+g6ebabd2` — see hardware notes) |
 | QC Ultra Headphones Gen 2 (`0x4082`) | `31.10` live settings | `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution still works) |
 | QC Ultra Earbuds 2 (`0x4062`) | `31.10` live settings | `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution still works) |
 | unknown product | `.none` | `.none` | disabled |
@@ -116,11 +116,13 @@ profiles show a disabled control with “Immersive Audio unavailable” and send
   five-byte tuple with `AudioModesSettingsWriteGuard` (Immersion active, `autoCNC == 0`,
   only spatial changes), preserves `cnc`/`autoCNC`/`windBlock`/`anc` exactly, and
   verifies the read-back has the target spatial and identical protected siblings. Gen 1
-  sends only validated five-byte `5.15` SETGET `[05 0F 02 01 spatial]`. Starting from
-  preset Immersion requires `31.3` to remain `2`; starting from resolved `0xFF` accepts
-  staying `0xFF` or becoming `2` only when Immersion remains effective with the verified
-  target. Any failure returns a typed error with no fallback/retry write; concurrent set
-  calls are rejected as busy.
+  sends only validated five-byte `5.15` SETGET `[05 0F 02 01 spatial]`. On real Gen 1
+  hardware (firmware `1.6.7+g6ebabd2`) changing Still/Motion detaches preset Immersion
+  (`2`) to `0xFF`; this is accepted only after the read-back confirms the target
+  Still/Motion, and the UI resolves it as modified Immersion. Gen 2 requires `31.3` to
+  remain `2`. Starting from resolved `0xFF` accepts staying `0xFF` or becoming `2` only
+  when Immersion remains effective with the verified target. Any failure returns a typed
+  error with no fallback/retry write; concurrent set calls are rejected as busy.
 - **App/UI:** `AppModel` maintains `ImmersiveAudioStatus` (confirmed setting, pending
   target, typed set failure/retry, freshness, capability path/write gate) and resolves
   on ready/reconnect/panel open/mode refresh/mode switch success/mode push. Taps show a

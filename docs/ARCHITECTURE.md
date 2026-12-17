@@ -133,11 +133,15 @@ APFS).
   exact five-byte echo, then verifies read-back spatial == target and
   `cnc`/`autoCNC`/`windBlock`/`anc` exactly equal the pre-write tuple. Gen 1
   uses validated `BmapRequests.setGetSpatialGen1` (five-byte wire tuple),
-  expects `[target]` echo, and verifies read-back `5.15 == target`. Starting from
-  preset Immersion requires `31.3` to remain `2` (detach to `0xFF`/other is an
-  error); starting from resolved `0xFF` accepts staying `0xFF` or becoming `2`
-  only when Immersion stays effective with the verified target. Failures are
-  typed with no fallback/retry write; concurrent set calls reject `.busy`.
+  expects `[target]` echo, and verifies read-back `5.15 == target`. On real Gen 1
+  hardware (firmware `1.6.7+g6ebabd2`), changing Still/Motion detaches preset
+  Immersion `2` to `0xFF`; Gen 1 accepts that transition after read-back confirms
+  Still/Motion (resolved as modified Immersion in the UI), while any other mode
+  change is an error. Gen 2 requires `31.3` to remain `2` (unexpected detach to
+  `0xFF`/other is an error). Starting from resolved `0xFF` accepts staying `0xFF`
+  or becoming `2` only when Immersion stays effective with the verified target.
+  Failures are typed with no fallback/retry write; concurrent set calls reject
+  `.busy`.
 - **App state/UI:** `AppModel.immersiveAudioStatus` mirrors path/writesEnabled,
   effective state (`.none`, `.presetImmersion(Off/Still/Motion)`,
   `.presetImmersionUnresolved`, `.modifiedImmersion(Still/Motion)`), freshness,
