@@ -49,17 +49,31 @@ cd quietcontrol
 swift build                  # debug build of all modules, app target, CLI, probe, widget
 swift test                   # Swift Testing suites (no Bluetooth/audio hardware needed)
 swift build -c release       # release binaries under .build/release
-./scripts/bundle.sh --no-sign # assemble build/QuietControl.app (ad-hoc signed)
+./scripts/bundle.sh --no-sign # assemble build/QuietControl.app (ad-hoc signed, native arch)
+./scripts/bundle.sh --no-sign --arch universal  # arm64+x86_64 bundle (lipo-verified)
 
 plutil -lint build/QuietControl.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+./scripts/check-imports.sh
 ./scripts/lint-no-proprietary.sh
 ./scripts/check-no-network.sh
-bash -n scripts/bundle.sh scripts/lint-no-proprietary.sh scripts/check-no-network.sh
+bash -n scripts/bundle.sh scripts/package-release.sh scripts/verify-release.sh \
+  scripts/check-imports.sh scripts/lint-no-proprietary.sh scripts/check-no-network.sh
+
+# Optional local release packaging/verification (artifacts under gitignored build/release):
+./scripts/package-release.sh --arch universal --no-sign
+./scripts/verify-release.sh --dir build/release --arch universal
 
 ./.build/debug/quietcontrol-probe --help
 ./.build/debug/quietcontrol --help
 ```
+
+Release preparation is documented separately: see [`CHANGELOG.md`](CHANGELOG.md),
+[`docs/RELEASING.md`](docs/RELEASING.md), [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md),
+[`packaging/homebrew/README.md`](packaging/homebrew/README.md), and
+[`docs/adr/0002-omit-sparkle-for-v1.md`](docs/adr/0002-omit-sparkle-for-v1.md). Never commit
+build artifacts (`build/`, `dist/`, `.dmg`, `.zip`), signing keys/certificates, or secrets;
+release workflow secrets are documented only by name in `docs/RELEASING.md`.
 
 Unit tests never touch live Bluetooth, real audio defaults, real hotkeys, or
 the user's `Application Support` files (production `AppModel()` uses file
@@ -98,9 +112,13 @@ as the evidence log.
    docs updates. Attach/describe sanitized evidence only; never paste real
    MACs/serials/device names/track metadata.
 6. **CI must be green:** debug build, `swift test`, release build, bundle,
-   plist/signature checks, module import guards, no-proprietary lint, and
-   no-network guard. Report any intentionally pending hardware/Xcode smoke
-   honestly in the PR/issue.
+   plist/signature checks, module import guards (`scripts/check-imports.sh`),
+   no-proprietary lint, no-network guard, and shell syntax checks. Report any
+   intentionally pending hardware/Xcode smoke honestly in the PR/issue. Release
+   tags/releases are only created through the checklist in
+   [`docs/RELEASING.md`](docs/RELEASING.md) and the manually approved release
+   workflow; do not create `v1.0.0`/release artifacts or claim signing/
+   notarization without the required credentials and clean-Mac verification.
 
 ### Hardware-needed issues
 
@@ -145,7 +163,13 @@ source-guard tests and CI greps):
   `scripts/check-no-network.sh` and source guards allow only the four static
   GitHub link constants in `AppPresentation.swift` (opened on user click).
   Add a dependency only with an ADR/issue and provenance review; current policy
-  is none.
+  is none (Sparkle is intentionally omitted for v1 per ADR 0002).
+- **Release/packaging scripts** (`scripts/bundle.sh`, `scripts/package-release.sh`,
+  `scripts/verify-release.sh`) are tracked; generated `build/`, `dist/`,
+  `.dmg`/`.zip`, keys/certificates, and temporary signing material must stay
+  untracked. Workflow secrets must never be echoed or committed; partial
+  signing/notary credential configuration must fail clearly rather than label an
+  ad-hoc/unsigned artifact as signed/notarized.
 
 ### Swift 6 and state
 

@@ -10,7 +10,7 @@ read-only probe, widget extension, bundled scripts, and repository contents.
 | Version | Supported? | Notes |
 |---|---|---|
 | `main` (pre-1.0) | **Yes** — best effort | Active development branch; fixes land on `main`. No tagged releases exist yet. |
-| v1.0 and later | Planned | Support policy will be documented with the first tagged release (#26). |
+| v1.0 and later | Planned | No v1.0.0 tag/artifact is published yet; release packaging/signing prep is tracked in #26 (see `docs/RELEASING.md`). Support policy will be documented with the first tagged release. |
 | Older commits/tags | No | No backports or security maintenance for historical commits/forks. |
 
 Always test against the latest `main` before reporting. Include the commit SHA
@@ -58,7 +58,8 @@ Bluetooth captures from other people's devices.
   endpoint, or unexpected data persistence/logging introduced in app code).
 - Provenance/licence violations (proprietary code/assets/strings, missing
   attribution).
-- Build/CI configuration in `.github/workflows/ci.yml` and `scripts/`.
+- Build/CI/release configuration in `.github/workflows/ci.yml`,
+  `.github/workflows/release.yml`, `scripts/`, and `packaging/`.
 
 ### Out of scope
 

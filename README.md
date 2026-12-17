@@ -3,16 +3,22 @@
 An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfort Ultra headphones and earbuds.
 
 > Status: **pre-release on `main`** — the app, CLI, probe, and widget targets
-> are implemented and covered by the Swift Testing suite, but no tagged
-> releases or packaged binaries exist yet (release packaging/signing/tagging is
-> tracked in #26). Only Gen 1 QC Ultra Headphones (`0x4066`, firmware
-> `1.6.7+g6ebabd2`) have live hardware evidence; Gen 2 and Earbuds 2 remain
-> hardware-unverified, and #22 (Shortcuts metadata/widget gallery) and #23
-> (real AVRCP `5.6` track metadata) have explicit pending verification items.
-> See [`docs/hardware-notes.md`](docs/hardware-notes.md) for the sanitized live
-> evidence log and [`docs/BMAP.md`](docs/BMAP.md) for protocol verification
-> status. No screenshots are included yet; release screenshots will be captured
-> from the real app during #26 and are not fabricated.
+> are implemented and covered by the Swift Testing suite. Release-engineering
+> tooling for #26 (universal bundle, DMG/ZIP/`SHA256SUMS` packaging, optional
+> signing/notarization path, release workflow, Homebrew Cask template, release
+> docs) is prepared locally, but **no v1.0.0 tag, GitHub Release, notarized
+> artifact, or Homebrew Cask has been published**: Developer ID/notarization
+> credentials, public artifact hosting/tap decision, clean-Mac verification,
+> and a second hardware-verified model are still pending. Only Gen 1 QC Ultra
+> Headphones (`0x4066`, variant `0x01`, firmware `1.6.7+g6ebabd2`) have live
+> hardware evidence; Gen 2 and Earbuds 2 remain hardware-unverified, and #22
+> (Shortcuts metadata/widget gallery) and #23 (real AVRCP `5.6` track metadata)
+> have explicit pending verification items. See
+> [`docs/hardware-notes.md`](docs/hardware-notes.md) for the sanitized live
+> evidence log, [`docs/BMAP.md`](docs/BMAP.md) for protocol verification status,
+> and [`docs/RELEASING.md`](docs/RELEASING.md) for the release gates. No
+> screenshots are included yet; release screenshots will be captured from the
+> real app when release is prepared and are not fabricated.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -28,9 +34,12 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 
 Features on `main` are organized by the original milestones. They are built
 and tested, but **no version tags or release artifacts have been published
-yet**; #26 covers packaging, Homebrew, signing/notarization, tagging, and
-release notes. Hardware status is tracked separately in
-[`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
+yet**; #26 has prepared packaging, universal DMG/ZIP/checksums, the optional
+signing/notarization path, release workflow, Homebrew Cask template, and
+release/verification docs locally, with publication blocked on credentials,
+public hosting/clean-Mac/second-model verification, and pending #22/#23 items
+(see [`docs/RELEASING.md`](docs/RELEASING.md)). Hardware status is tracked
+separately in [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
 [`docs/BMAP.md`](docs/BMAP.md).
 
 | Milestone / release | Highlights | Current status on `main` |
@@ -39,7 +48,7 @@ release notes. Hardware status is tracked separately in
 | M4 / v0.2 | Immersive Audio Still/Motion (`5.15` Gen 1, guarded `31.10` Gen 2/Earbuds), manual 3-band EQ with presets/custom presets | Implemented; Gen 1 Immersive/EQ live-verified (Gen 1 Still/Motion can detach `31.3` to `0xFF`); Gen 2/Earbuds Immersive writes disabled by default/unverified |
 | M5 / v0.3 | Audio Sources read model/switching, pairing, Mac audio recovery, earbuds battery/charging | Implemented; Gen 1 live probes found `5.1`/`4.9` work, `4.4`/`4.5` time out, `4.12` returns `FuncNotSupported`, pairing start/cancel/read-back works; switches/Mac audio Bose matching/earbuds components remain limited/unverified as noted below |
 | M6 / v0.4 | Context rules, App Intents/hotkeys/widget, local Smart EQ, opt-in RFCOMM fallback | Implemented; rules frontmost-app and RFCOMM explicit Classic/hotkeys live-verified on Gen 1. #22 remains open/blocked for Xcode `appintentsmetadataprocessor` (Shortcuts metadata/discovery) and widget-gallery verification; #23 remains open/blocked for real AVRCP `5.6` metadata (Gen 1 returns unavailable); RFCOMM automatic BLE-failure fallback/cross-host busy copy still need smoke |
-| M7 / v1.0 | Protocol/privacy/security/contributor/hardware docs, CI guards, release packaging | #25 docs/templates/guards implemented; #26 release packaging, signing/notarization, Homebrew, CHANGELOG, release tags/screenshots still pending |
+| M7 / v1.0 | Protocol/privacy/security/contributor/hardware docs, CI guards, release packaging | #25 docs/templates/guards implemented; #26 universal packaging, DMG/ZIP/checksums, release workflow, optional signing/notarization path, ADR 0002 (omit Sparkle), Homebrew template, `CHANGELOG.md`/`RELEASING`/`VERIFYING_RELEASES` prepared locally. No v1.0.0 tag/release/notarization/clean-Mac/second-model verification yet; #26 remains open/blocked |
 
 ## Documentation
 
@@ -56,7 +65,12 @@ release notes. Hardware status is tracked separately in
 - [Security policy](SECURITY.md) — supported versions, private vulnerability reporting via GitHub Security Advisories, scope, local-only network policy, trace redaction, provenance, no-warranty expectations.
 - [Contributing guide](CONTRIBUTING.md) — CLT-only setup/build/test/bundle workflow, issue/PR workflow, Swift Testing, coding conventions, fixture provenance, adding device profiles/rules/strings, provenance rules; [Code of Conduct](CODE_OF_CONDUCT.md).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
+- [Changelog](CHANGELOG.md) — Keep a Changelog/SemVer draft `1.0.0`, release-engineering prep, known limitations, and hardware verification matrix.
+- [Releasing guide](docs/RELEASING.md) — current v1.0.0 blockers, versioning, universal build/package, optional signing/notarization secrets, tag/release workflow, Homebrew and rollback/reproducibility.
+- [Verifying releases](docs/VERIFYING_RELEASES.md) — `SHA256SUMS`, `lipo`, `plutil`, `codesign`, `stapler`, `spctl`, Gatekeeper/Open Anyway, clean-Mac test, ad-hoc TCC reset, and reproducibility limits.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
+- [ADR 0002: omit Sparkle for v1](docs/adr/0002-omit-sparkle-for-v1.md) — no auto-update framework/feed/EdDSA key in v1; manual GitHub Releases/Homebrew path.
+- [Homebrew Cask template](packaging/homebrew/README.md) — placeholder-only example pending a published release; not a final cask.
 - [Third-party notices and provenance](THIRD_PARTY_NOTICES.md) — no third-party code copied; reference projects and excluded proprietary material.
 
 The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is also mirrored in `docs/issues/` so the plan is readable offline. The backlog can be re-synced idempotently with `python3 scripts/create_issues.py --repo narendran-kannan/quietcontrol`.
@@ -73,9 +87,18 @@ swift test               # all Swift Testing suites (no hardware/Bluetooth/audio
 swift build -c release   # release binaries under .build/release
 ./.build/debug/quietcontrol --help
 
-./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
+./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed, native arch)
+./scripts/bundle.sh --no-sign --arch universal  # arm64 + x86_64 bundle (lipo-verified)
+for bin in Contents/MacOS/QuietControl Contents/Helpers/quietcontrol \
+  Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget; do
+  lipo -archs "build/QuietControl.app/$bin"
+done
 plutil -lint build/QuietControl.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+
+./scripts/package-release.sh --arch universal --no-sign  # build/release DMG+ZIP+SHA256SUMS (gitignored)
+./scripts/verify-release.sh --dir build/release --arch universal  # checksums, ZIP, DMG mount, lipo, plist, codesign
+./scripts/check-imports.sh
 ./scripts/lint-no-proprietary.sh
 ./scripts/check-no-network.sh           # no network frameworks/APIs/endpoints in Sources
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
@@ -87,14 +110,82 @@ open build/QuietControl.app            # menu-bar item appears; no Dock icon, no
 - `Contents/Helpers/quietcontrol` — CLI (kept in a separate directory because APFS is case-insensitive: `quietcontrol` and `QuietControl` cannot coexist as files in `Contents/MacOS`).
 - `Contents/Resources/en.lproj/Localizable.strings` — localized string catalog (plus SwiftPM resource bundle).
 - `Contents/PlugIns/QuietControlWidget.appex` — WidgetKit extension (bundle id `io.github.narendran-kannan.quietcontrol.widget`), built/embedded/signed by `bundle.sh` when the toolchain supports it.
-- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings, `quietcontrol://` URL scheme. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)).
-- `bundle.sh` flags: default ad-hoc (or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions.
+- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings only (no unused capability/entitlement keys), `quietcontrol://` URL scheme, version/build, copyright/non-affiliation note, category/signature metadata. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)).
+- `bundle.sh` flags: `--arch native|arm64|x86_64|universal` (or `QUIETCONTROL_ARCH`; native default is fast for local/CI, universal is release-oriented), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp; default is ad-hoc or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions; otherwise a `vX.Y.Z` GitHub tag/exact git tag derives the version and `GITHUB_RUN_NUMBER` the build number. `SOURCE_DATE_EPOCH` normalizes bundled timestamps (default 2024-01-01Z) and `.DS_Store`/AppleDouble/xattrs are stripped best-effort.
+- `package-release.sh` supports ad-hoc (`--no-sign`), unsigned (`--unsigned`), and optional Developer ID signing/notarization when a complete notary credential scheme is configured; without credentials it skips notarization explicitly and never labels the artifact notarized. `verify-release.sh` automates checksum/ZIP/DMG/codesign/lipo/plist checks and `--expect-notarized` stapler/spctl checks.
 
-### Install notes
+### Installation, upgrade, and uninstall
 
-- For local use, copy the ad-hoc `build/QuietControl.app` to `/Applications` if you want macOS Launch at Login (`SMAppService.mainApp`) to register reliably; the Launch at Login smoke used a copy in `/Applications` and removed it afterward. Launch at Login status `.notFound` on a fresh packaged app is treated as Off (not an error).
-- There are no published DMG/ZIP/Homebrew artifacts yet (#26). An ad-hoc signed build is not notarized; if you copy/build it yourself, macOS Gatekeeper applies normal self-built/ad-hoc behavior. Do not expect Developer ID/notarized distribution until #26.
-- The CLI is not installed globally by default; symlink it from the bundle if wanted (see CLI section).
+**Current state (honest):** v1.0.0 has **not** been tagged or published. There is
+no GitHub Release artifact, notarized build, or Homebrew Cask yet; the blockers
+are Developer ID/notarization credentials, public artifact hosting/Homebrew tap
+decision, clean-Mac verification, a second hardware-verified model, and
+pending #22/#23 verification (see [`docs/RELEASING.md`](docs/RELEASING.md)).
+Do not expect a published download until those are resolved.
+
+**Install from a local build (works today):**
+
+1. Build `./scripts/bundle.sh --no-sign --arch universal` (app at
+   `build/QuietControl.app`) or package locally with
+   `./scripts/package-release.sh --arch universal --no-sign` (artifacts under
+   gitignored `build/release/`). The dev version defaults to `0.1.0 (1)` unless
+   `QUIETCONTROL_VERSION`/tag/env sets it.
+2. Copy/drag `QuietControl.app` to `/Applications` for reliable Launch at Login
+   (`SMAppService.mainApp`); the Launch at Login smoke used a copy in
+   `/Applications` and removed it afterward. Launch at Login status `.notFound`
+   on a fresh packaged app is treated as Off (not an error).
+3. An ad-hoc build is not notarized. Locally built apps normally launch; a
+   downloaded ad-hoc copy may be quarantined by Gatekeeper (verify checksums and
+   use Open Anyway; see [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md)).
+4. Optional CLI: symlink `Contents/Helpers/quietcontrol` from the bundle if
+   wanted (see [CLI](#cli)); it is not installed globally by default.
+
+**Once a release is published (planned):**
+
+- Download `QuietControl-<version>.dmg` (or `.zip`) and `SHA256SUMS` from the
+  GitHub Release, verify `shasum -a 256 -c SHA256SUMS`, open the DMG, and drag
+  `QuietControl.app` to `/Applications`. A notarized Developer ID release opens
+  normally; an ad-hoc release requires the documented Gatekeeper/Open Anyway
+  path.
+- Homebrew Cask, once a tap/cask is published:
+  `brew install --cask quietcontrol` (template and preconditions in
+  [`packaging/homebrew/README.md`](packaging/homebrew/README.md); placeholders
+  are not a final cask). Upgrade with `brew upgrade --cask quietcontrol`
+  (or replace the app); uninstall with `brew uninstall --cask quietcontrol` and
+  optional `brew uninstall --zap --cask quietcontrol`.
+
+**Upgrade:**
+
+- Quit QuietControl, replace `/Applications/QuietControl.app` with the newer
+  build (or `brew upgrade --cask quietcontrol` once published), verifying the
+  checksum first. Settings JSON under `~/Library/Application Support/QuietControl/`
+  is preserved across upgrades. Check About or the app bundle Info.plist for
+  the version (the unbundled CLI fallback reports the source
+  `QuietControlBuild` version, currently `0.1.0`, until bumped for a release).
+- Replacing/rebuilding an ad-hoc binary changes its code identity; Bluetooth
+  TCC permission or Launch at Login registration may need to be re-granted (see
+  [Troubleshooting](#troubleshooting)).
+
+**Uninstall:**
+
+1. Quit QuietControl from the footer or menu bar.
+2. Turn off Launch at Login in the footer if enabled, and remove QuietControl
+   from **System Settings → General → Login Items** if it is still listed
+   (`SMAppService.mainApp`; there is no custom login-item file).
+3. Remove the widget from Notification Center/Widget gallery if you added one.
+4. Delete `/Applications/QuietControl.app` (or run
+   `brew uninstall --cask quietcontrol` once published).
+5. Optional full data removal: quit the app and delete
+   `~/Library/Application Support/QuietControl/`, which contains
+   `rules.json`, `smart-eq.json`, `hotkeys.json`, `connection.json`,
+   `custom-eq-presets.json`, and `widget-snapshot.json`. If the App Group
+   container `~/Library/Group Containers/group.io.github.narendran-kannan.quietcontrol`
+   exists, delete it too (widget snapshot fallback). Homebrew `--zap` removes
+   these once a cask is published.
+6. Remove any CLI symlink such as `/usr/local/bin/quietcontrol`, and optionally
+   remove QuietControl from **System Settings → Privacy & Security → Bluetooth**.
+   The app creates no log files and stores no `UserDefaults`/Preferences plist
+   keys; unified logs are managed by macOS.
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
 listening modes, QC-13 Launch at Login / About / URL / CLI integration, QC-14
@@ -957,17 +1048,27 @@ characteristic is printed. Sanitized hardware notes live in
 `en.lproj/Localizable.strings` into `Contents/Resources`, embeds the widget appex at
 `Contents/PlugIns/QuietControlWidget.appex`, signs the app/CLI/appex, and writes
 `build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`,
-bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
-`quietcontrol://` URL scheme. If the widget target cannot build, the script warns and
-omits the appex rather than leaving a broken bundle. App Intents metadata
-(`Metadata.appintents`) is not generated by SwiftPM/CLT; see
-[docs/APP_INTENTS.md](docs/APP_INTENTS.md) for the Xcode build requirement.
+bundle id `io.github.narendran-kannan.quietcontrol`, version/build, copyright/
+non-affiliation note, category/signature metadata, Bluetooth usage strings only (no
+unused entitlement/usage keys), and the `quietcontrol://` URL scheme. If the widget
+target cannot build, the script warns and omits the appex rather than leaving a
+broken bundle. App Intents metadata (`Metadata.appintents`) is not generated by
+SwiftPM/CLT; see [docs/APP_INTENTS.md](docs/APP_INTENTS.md) for the Xcode build
+requirement.
 
 - default: ad-hoc signature; uses `DEVELOPMENT_TEAM` / `SIGNING_IDENTITY` when set
+- `--arch native|arm64|x86_64|universal` (or `QUIETCONTROL_ARCH`): native is the
+  fast default; universal compiles both architectures via SwiftPM `--triple`,
+  combines binaries with `lipo`, and verifies `lipo -archs` on app/CLI/widget
 - `--no-sign`: ad-hoc sign without looking for Developer ID credentials
 - `--unsigned`: skip `codesign` entirely
 - `--identity <name>`: sign with a specific identity (hardened runtime + timestamp)
-- `QUIETCONTROL_VERSION` / `QUIETCONTROL_BUILD_NUMBER` override the plist versions
+- `QUIETCONTROL_VERSION` / `QUIETCONTROL_BUILD_NUMBER` override the plist versions;
+  otherwise a `vX.Y.Z` GitHub tag/exact git tag derives the version and
+  `GITHUB_RUN_NUMBER` the build number
+- `SOURCE_DATE_EPOCH` (default `1704067200`) normalizes bundle timestamps; `.DS_Store`/
+  AppleDouble files and xattrs are stripped best-effort. DMG/ZIP artifacts are not
+  guaranteed bit-identical (see [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md)).
 
 ### Checks
 
@@ -978,12 +1079,19 @@ test -x build/QuietControl.app/Contents/MacOS/QuietControl
 test -x build/QuietControl.app/Contents/Helpers/quietcontrol
 test -x build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget
 build/QuietControl.app/Contents/Helpers/quietcontrol --version
+./scripts/check-imports.sh       # module import boundaries
 ./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
 ./scripts/check-no-network.sh      # no network frameworks/APIs/endpoints in Sources
+./scripts/verify-release.sh --dir build/release --arch universal  # after package-release.sh
 ```
 
 CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
-plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and
+plist and signature checks on a GitHub-hosted macOS runner, plus import/network/proprietary/
+shell guards. The release workflow (`.github/workflows/release.yml`, scheduled for `v*`
+tags and manual dispatch dry-runs; see [`docs/RELEASING.md`](docs/RELEASING.md)) builds
+and verifies universal DMG/ZIP/`SHA256SUMS` artifacts, optionally signs/notarizes when
+secrets are configured, and gates GitHub Release publication on the protected `release`
+environment. Source guard tests and
 CI grep steps keep `BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` free of
 CoreBluetooth and IOBluetooth imports; keep `CoreAudio`/`MacAudio`
 imports isolated to `Sources/MacAudio`; keep `MacAudio` free of Bluetooth/protocol/UI
@@ -1102,27 +1210,38 @@ widget boundaries, required docs/templates, and Smart EQ privacy.
 ## Troubleshooting
 
 - **Build/test on Command Line Tools only:** `swift build`, `swift test`,
-  `swift build -c release`, and `./scripts/bundle.sh --no-sign` need only Swift 6.4+
+  `swift build -c release`, `./scripts/bundle.sh --no-sign` (native or `--arch universal`),
+  and `./scripts/package-release.sh --no-sign --arch universal` need only Swift 6.4+
   CLT; do not run `xcodebuild`. `Package.swift` adds the CLT Swift Testing plugin path
   automatically. If a CLT command fails to find `Testing`, verify
   `/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` exists (the
-  `cltTestingPluginPath` in `Package.swift`).
+  `cltTestingPluginPath` in `Package.swift`). We sign/notarize only when credentials are
+  explicitly provided; without them artifacts are ad-hoc and not notarized.
 - **App Intents/Shortcuts metadata missing:** expected in CLT-only builds;
   `appintentsmetadataprocessor`/`ExtractAppIntentsMetadata` ships with full Xcode and is
   not run by SwiftPM. `bundle.sh` logs this instead of faking metadata. Follow
   [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md) for the Xcode build steps; do not expect
   Shortcuts action discovery from a `--no-sign` CLT bundle.
-- **Bluetooth TCC prompt / denied permission:** the first panel-open/connect or
-  `quietcontrol-probe` run prompts for Bluetooth. If manually denied, macOS may cache the
-  denial; quit and relaunch (or reset Bluetooth permission in System Settings/Privacy &
-  Security as needed) and use a generous first-run timeout (the probe used 10–15 s;
-  panel connect is 10 s). A pending prompt can time out gracefully into reconnect.
+- **Bluetooth TCC prompt / denied permission (and reset after rebuild):** the first
+  panel-open/connect or `quietcontrol-probe` run prompts for Bluetooth. If manually
+  denied, macOS may cache the denial; quit and relaunch (or reset Bluetooth permission in
+  System Settings → Privacy & Security → Bluetooth) and use a generous first-run timeout
+  (the probe used 10–15 s; panel connect is 10 s). A pending prompt can time out
+  gracefully into reconnect. Ad-hoc rebuilds/resigns change the code identity, so macOS
+  may treat the app as new: reset/re-grant Bluetooth permission via System Settings or
+  `tccutil reset Bluetooth io.github.narendran-kannan.quietcontrol` (where supported),
+  and re-toggle Launch at Login (remove/re-add in System Settings → General → Login
+  Items if needed, using a copy in `/Applications`).
 - **Ad-hoc signature / Gatekeeper:** `bundle.sh --no-sign` ad-hoc signs the app/CLI/
   widget; `codesign --verify --deep --strict --verbose=2 build/QuietControl.app` should
-  pass. There are no notarized binaries yet (#26); self-built/ad-hoc apps are not
-  notarized. Re-signing/rebuilding changes the app identity, so Bluetooth/Launch at
-  Login permissions or login-item registration may need to be re-granted; for Launch at
-  Login, use a copy in `/Applications` rather than running from `.build`.
+  pass. No signed/notarized release artifact has been published yet (#26); ad-hoc
+  builds are not notarized, so `spctl -a -vv` rejects them and browser-downloaded
+  copies are quarantined. Verify `SHA256SUMS` and use **System Settings → Privacy &
+  Security → Open Anyway** (or right-click → Open) if blocked; for Homebrew only use
+  `--no-quarantine` after verifying checksums and only if the cask ships an ad-hoc
+  build. A notarized Developer ID release (when credentials are available) passes
+  Gatekeeper normally. `stapler validate` fails for ad-hoc builds (no ticket) — never
+  treat that as notarized. See [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md).
 - **Headphones asleep / not found:** wake the headphones (or connect them once), check
   they are in range and not held by another host; the app shows unavailable/retrying
   states rather than pretending connected. Powering headphones off/on triggers
@@ -1134,10 +1253,18 @@ widget boundaries, required docs/templates, and Smart EQ privacy.
   attempt with no retry loop. `connection.json` corrupt/unsupported versions recover to
   off with an error.
 - **Mac audio false negative:** if macOS exposes a renamed Bose output whose UID/name
-  does not match the local-address/name heuristics, the app may show “Mac audio
-  unavailable” while the output is actually selected; it does not select a wrong device.
-  Use **Open Bluetooth Settings** to connect audio, or click **Use This Mac** when a
-  matched candidate appears. See `docs/hardware-notes.md` #19/#20.
+  does not match the local-address/name heuristics (for example a renamed output whose
+  UID uses the headphone Classic audio address rather than the Mac controller address),
+  the app may show “Mac audio unavailable” while the output is actually selected; it
+  does not select a wrong device. Use **Open Bluetooth Settings** to connect audio, or
+  click **Use This Mac** when a matched candidate appears. See `docs/hardware-notes.md`
+  #19/#20.
+- **Release verification / install problems:** see
+  [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md) for `SHA256SUMS`, `lipo`,
+  `plutil`, `codesign`, `stapler`/`spctl`, clean-Mac test steps, and quarantine/TCC
+  notes. `./scripts/verify-release.sh --dir build/release --arch universal` checks local
+  artifacts; no v1.0.0 tag/artifacts exist yet (release gates in
+  [`docs/RELEASING.md`](docs/RELEASING.md)).
 - **No remembered hosts / source switching unsupported on Gen 1:** live Gen 1
   firmware `1.6.7+g6ebabd2` times out `4.4`/`4.5` and returns `FuncNotSupported` for
   `4.12`; the panel shows partial-failure/unsupported copy without guessing hosts or
@@ -1162,7 +1289,10 @@ hardware. Use at your own risk; see [`LICENSE`](LICENSE).
 - Acknowledgements/provenance: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) (no
   third-party code copied; MIT reference projects consulted for protocol/design facts;
   no ANCBuddy/Bose code or assets).
-- ADR: [`docs/adr/0001-base-stack-and-licensing.md`](docs/adr/0001-base-stack-and-licensing.md).
+- ADRs: [`docs/adr/0001-base-stack-and-licensing.md`](docs/adr/0001-base-stack-and-licensing.md),
+  [`docs/adr/0002-omit-sparkle-for-v1.md`](docs/adr/0002-omit-sparkle-for-v1.md).
+- Release docs: [`CHANGELOG.md`](CHANGELOG.md), [`docs/RELEASING.md`](docs/RELEASING.md),
+  [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md).
 - The app's About sheet includes repository, documentation, issues, MIT/disclaimer copy,
   and an Acknowledgements link to `THIRD_PARTY_NOTICES.md`.
 

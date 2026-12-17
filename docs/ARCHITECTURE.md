@@ -11,6 +11,11 @@
 - [`../PRIVACY.md`](../PRIVACY.md), [`../SECURITY.md`](../SECURITY.md), and
   [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — local storage inventory,
   vulnerability reporting/local-only network policy, and contributor workflow.
+- [`RELEASING.md`](RELEASING.md), [`VERIFYING_RELEASES.md`](VERIFYING_RELEASES.md),
+  [`../CHANGELOG.md`](../CHANGELOG.md), and
+  [`adr/0002-omit-sparkle-for-v1.md`](adr/0002-omit-sparkle-for-v1.md) — release
+  checklist/packaging/signing-credential rules, artifact verification, draft
+  changelog/hardware limitations, and the v1 Sparkle-omission decision.
 
 ## Module boundaries
 
@@ -1619,6 +1624,39 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   effects are **not yet hardware-verified**; issue #24 remains open for
   orchestrator smoke. RFCOMM is intentionally opt-in; BLE remains the default
   and nothing is opened just to poll.
+
+## Release packaging and verification (QC-26)
+
+The release pipeline is intentionally layered around the existing SwiftPM/CLT
+bundle, with no Xcode project, third-party dependencies, network code in the
+app, or Sparkle:
+
+- `scripts/bundle.sh` builds release products for the requested architecture
+  (`native`, `arm64`, `x86_64`, or `universal` using per-arch `--triple` builds
+  plus `lipo`), assembles the app/CLI/widget bundle layout, writes version/build
+  and Info.plist metadata, strips Finder/AppleDouble copy leftovers, normalizes
+  timestamps (`SOURCE_DATE_EPOCH`), signs ad-hoc or Developer ID with hardened
+  runtime + timestamp, and verifies layout, architectures, and signature.
+- `scripts/package-release.sh` verifies the bundle, creates the DMG (with
+  `Applications` symlink, `LICENSE`, notices), ZIP (`ditto`), and
+  `SHA256SUMS`; with a complete Developer ID + notary credential configuration
+  it submits/staples via `notarytool`/`stapler` and checks `spctl`. Partial
+  credential configuration fails; absent credentials skip notarization with an
+  explicit non-misleading message.
+- `scripts/verify-release.sh` verifies an artifact directory offline (checksum,
+  ZIP extraction, read-only DMG mount/detach, plist, lipo, codesign, optional
+  stapler/spctl).
+- `.github/workflows/release.yml` builds/tests/packages on `v*` tags or
+  `workflow_dispatch` dry-run, imports an optional temporary keychain/notary key
+  from GitHub encrypted secrets (cleaned up with `always()`), and uses a
+  separate `contents: write` publish job gated by the `release` environment.
+- `.github/workflows/ci.yml` remains the fast native CLT build/test/bundle plus
+  guard workflow and calls `scripts/check-imports.sh`, `scripts/check-no-network.sh`,
+  and `scripts/lint-no-proprietary.sh`.
+- Source-guard tests in `DocsAndNetworkGuardTests` also check that the release
+  docs/scripts/workflow exist and retain the no-secret/no-network guardrails.
+  The Homebrew Cask template lives under `packaging/homebrew/` and is
+  placeholder-only until a real release is published.
 
 ## Adding a scenario or test
 

@@ -1,0 +1,286 @@
+# Releasing QuietControl
+
+This checklist covers versioning, verification, universal packaging, optional
+Developer ID signing/notarization, GitHub Release publication, Homebrew Cask
+updates, and rollback. It describes the release-engineering tooling in this
+repository; it is **not** a claim that v1.0.0 has been tagged or published.
+
+## Current v1.0.0 blockers (as of the #26 release-engineering preparation)
+
+Do not push a `v1.0.0` tag or publish a release until the maintainer/orchestrator
+has resolved these prerequisites honestly:
+
+- **No public distribution/hosting decision yet.** The repository is private and
+  no Homebrew tap or public release hosting has been configured; publishing a
+  release or cask requires the visibility/artifact-hosting decision.
+- **No paid Apple Developer credentials are assumed.** Developer ID signing and
+  notarization secrets are not present. Artifacts built without them are ad-hoc
+  signed and explicitly NOT notarized.
+- **No clean-Mac / clean-user-account install test** has been performed for the
+  packaged DMG/ZIP (and #22 Shortcuts/widget-gallery verification still needs
+  full Xcode/GUI).
+- **Release hardware gate not met:** only QC Ultra Headphones Gen 1 (`0x4066`,
+  variant `0x01`, firmware `1.6.7+g6ebabd2`) is live hardware-verified. Gen 2
+  (`0x4082`) and Earbuds 2 (`0x4062`) remain hardware-unverified, and #22/#23
+  still have pending items (see `CHANGELOG.md`, `docs/BMAP.md`,
+  `docs/hardware-notes.md`). The implementation plan's v1.0 gate calls for at
+  least two supported models hardware-verified; leave unverified paths
+  documented/`hardware-needed` or defer explicitly.
+- **GitHub `release` environment protection** must be configured with required
+  reviewers (and tag restrictions) before tags rely on the manual approval gate.
+- **Sparkle is omitted for v1** by decision (`docs/adr/0002-omit-sparkle-for-v1.md`);
+  no appcast/EdDSA feed exists.
+
+Universal arm64 + x86_64 ad-hoc builds, DMG/ZIP/SHA256SUMS packaging, and
+checksum/DMG verification work locally with Command Line Tools only. Signed or
+notarized paths are implemented but unverified without credentials.
+
+## Versioning and metadata
+
+- QuietControl uses [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`,
+  optional pre-release/build suffix) and git tags of the form `vX.Y.Z`.
+- `CHANGELOG.md` follows Keep a Changelog. Move `[Unreleased]` entries into
+  `[X.Y.Z] - YYYY-MM-DD` when the release date is real (do not fabricate dates
+  for draft/unreleased versions).
+- `scripts/bundle.sh` resolves `CFBundleShortVersionString` in this order:
+  1. `QUIETCONTROL_VERSION`
+  2. `GITHUB_REF_NAME` stripped of `v` when `GITHUB_REF_TYPE=tag` and it is SemVer
+  3. exact local git tag `v*` (SemVer)
+  4. fallback `0.1.0`
+  `CFBundleVersion` resolves from `QUIETCONTROL_BUILD_NUMBER`, then numeric
+  `GITHUB_RUN_NUMBER`, then `1`.
+- Before a real release, also update the source fallback
+  `QuietControlBuild.version`/`buildNumber` in
+  `Sources/QuietControlAutomation/QuietControlBuild.swift` if you want the
+  unbundled/CLI fallback (`quietcontrol --version`) to report the release
+  version. The released app's About/Info.plist version comes from the tag/env.
+- `SOURCE_DATE_EPOCH` (default `1704067200`, i.e. 2024-01-01T00:00:00Z) normalizes
+  bundle timestamps in `bundle.sh`. This improves determinism but does not make
+  DMG/ZIP artifacts byte-for-byte reproducible (see limitations below).
+
+## One-time maintainer/CI setup (only if signing/notarization is desired)
+
+Store secrets only in GitHub encrypted secrets or the local environment; never
+commit `.p12`, `.p8`, passwords, keychains, or tokens. The release workflow
+never prints secret values and removes temporary keychain/key files in an
+`always()` cleanup step.
+
+Required GitHub Secrets for Developer ID signed releases:
+
+| Secret | Purpose |
+|---|---|
+| `MACOS_CERTIFICATE_P12_BASE64` | Base64 of a Developer ID Application certificate + private key exported as `.p12` |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for the `.p12` |
+| `MACOS_KEYCHAIN_PASSWORD` | Ephemeral CI keychain password |
+| `SIGNING_IDENTITY` (optional) | Exact identity name; if absent the workflow picks the first Developer ID Application identity from the imported keychain |
+
+Notary credentials (configure exactly one complete scheme; the workflow and
+`package-release.sh` fail clearly on partial or multiple configurations):
+
+- **App Store Connect API key (recommended for CI):**
+  `NOTARYTOOL_KEY_ID`, `NOTARYTOOL_ISSUER_ID`, `NOTARYTOOL_KEY_P8_BASE64`
+  (workflow decodes the `.p8` to a temporary file and passes
+  `NOTARYTOOL_KEY_PATH` to `package-release.sh`).
+- **Apple ID:** `NOTARYTOOL_APPLE_ID`, `NOTARYTOOL_TEAM_ID`,
+  `NOTARYTOOL_PASSWORD` (app-specific password).
+- **Keychain profile:** `NOTARYTOOL_KEYCHAIN_PROFILE` (local use; a pre-created
+  `notarytool store-credentials` profile is normally not present on a fresh
+  hosted runner).
+
+Without the `.p12` trio the workflow packages ad-hoc signed artifacts
+(`--no-sign`) and reports them as NOT notarized. Setting only some credential
+variables is a hard error rather than a silent fallback.
+
+Also configure the repository's `release` GitHub Environment with required
+reviewers (and restrict deployment branches/tags to `v*`). The publish job uses
+`environment: release`; this is the manual approval gate before `gh release
+create`.
+
+## Release checklist
+
+### 1. Pre-release audit and version bump
+
+1. Verify `git status` is clean and `main` CI is green.
+2. Run the local checks:
+   ```sh
+   swift build
+   swift test
+   swift build -c release
+   ./scripts/check-imports.sh
+   ./scripts/lint-no-proprietary.sh
+   ./scripts/check-no-network.sh
+   bash -n scripts/*.sh
+   git diff --check
+   ```
+3. Audit the hardware matrix in `docs/BMAP.md`, `docs/hardware-notes.md`,
+   `docs/HARDWARE_TESTING.md`, and `CHANGELOG.md`. Only claim hardware
+   verification for models/firmware with sanitized evidence; leave Gen 2
+   (`0x4082`) and Earbuds 2 (`0x4062`) unverified, and keep #22 (Xcode App
+   Intents metadata/widget gallery) and #23 (real AVRCP `5.6` metadata) caveats
+   accurate.
+4. Review licence/provenance: `LICENSE`, `THIRD_PARTY_NOTICES.md`, no
+   proprietary assets/strings, no new third-party dependencies, no network code
+   or endpoints, no secrets/keys committed.
+5. Update `CHANGELOG.md` with the release date and move entries out of
+   `[Unreleased]`. Create/update `docs/release-notes/vX.Y.Z.md` (the workflows
+   use it if present; remove any draft banner once vetted). Remove the draft/
+   not-released wording from README/SECURITY as appropriate **only after** the
+   release is actually published.
+6. Update the version fallback in `QuietControlBuild.swift` if desired (see
+   Versioning above), and commit the release prep.
+
+### 2. Build and verify universal artifacts locally
+
+```sh
+# Fast native bundle (CI-style):
+./scripts/bundle.sh --no-sign
+
+# Universal release bundle (arm64 + x86_64, ad-hoc signed):
+./scripts/bundle.sh --no-sign --arch universal
+plutil -lint build/QuietControl.app/Contents/Info.plist
+codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+for bin in Contents/MacOS/QuietControl Contents/Helpers/quietcontrol \
+  Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget; do
+  lipo -archs "build/QuietControl.app/$bin"
+done
+```
+
+`bundle.sh --arch universal` compiles each architecture with
+`swift build --triple <arch>-apple-macosx14.0` in `.build/arch/<arch>`, combines
+the app, CLI, and widget binaries with `lipo`, and fails if any embedded
+executable lacks arm64 or x86_64. A missing/unbuildable widget across both
+architectures is omitted with a warning rather than fake-embedded.
+
+Package the artifacts (outputs are gitignored under `build/release/`):
+
+```sh
+# Unsigned/ad-hoc local packaging (no notarization):
+./scripts/package-release.sh --arch universal --no-sign
+# or unsigned (no codesign at all):
+./scripts/package-release.sh --arch universal --unsigned
+
+# Verify checksums, ZIP extraction, DMG mount/contents, lipo, plist, codesign:
+(cd build/release && shasum -a 256 -c SHA256SUMS)
+./scripts/verify-release.sh --dir build/release --arch universal
+# For unsigned artifacts add --unsigned to verify-release.sh.
+```
+
+With notary credentials present (and a Developer ID Application identity
+available via `--identity`, `SIGNING_IDENTITY`, or a matching
+`DEVELOPMENT_TEAM`), `package-release.sh` submits a temporary app ZIP to
+`xcrun notarytool submit --wait`, runs `xcrun stapler staple`/`stapler validate`
+on the app, creates the DMG, submits/staples/validates the DMG with `stapler`,
+runs `spctl -a -vv` checks, then creates the
+final ZIP and `SHA256SUMS`. A partial or incompatible credential/signing setup
+fails before producing mislabeled artifacts. Never describe an unsigned/ad-hoc
+artifact as signed or notarized.
+
+Do not commit `build/`, `dist/`, `.dmg`, `.zip`, `.p12`, `.p8`, or keychain
+files.
+
+### 3. Clean-Mac verification
+
+Before publishing, perform the manual clean-Mac/clean-user test in
+`docs/VERIFYING_RELEASES.md`: verify SHA256SUMS, mount DMG, drag to
+`/Applications`, pass Gatekeeper (or document the Open Anyway path for an
+ad-hoc release), grant Bluetooth, smoke Gen 1 features, test Launch at Login,
+URL scheme/CLI, widget, upgrade, and uninstall. Record what was actually tested;
+do not fabricate screenshots or hardware results.
+
+### 4. Tag and publish via the release workflow
+
+1. Push the release commit to `main` and confirm CI is green.
+2. Dry-run the release workflow without publishing: Actions → **Release** →
+   **Run workflow** on `main`, set `version` to `X.Y.Z` (or leave blank for
+   `0.0.0-dev`), leave `publish` **false**. It runs debug/release builds, tests,
+   import/network/proprietary/shell guards, optional signing preflight, universal
+   packaging, and artifact verification, then uploads workflow artifacts.
+3. Create and push the tag only after review:
+   ```sh
+   git tag -a vX.Y.Z -m "QuietControl X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+   The tag push triggers `.github/workflows/release.yml`. The
+   `build-package` job runs tests/guards, builds/signs/notarizes when secrets
+   are configured (otherwise ad-hoc and clearly not notarized), packages
+   `QuietControl-X.Y.Z.dmg`, `QuietControl-X.Y.Z.zip`, and `SHA256SUMS`,
+   verifies them, and uploads the workflow artifact.
+4. The `publish-release` job (permissions `contents: write`, the only job with
+   write access) waits on the `release` environment for manual approval, then
+   verifies checksums on the downloaded artifact, prepares notes from
+   `docs/release-notes/vX.Y.Z.md` (or a fallback hardware-matrix note), and runs
+   `gh release create vX.Y.Z ...`. It will not overwrite an existing release.
+   For a manual `workflow_dispatch` publish, set `version` and `publish: true`;
+   the same environment gate applies and the tag is created at the workflow
+   commit. Do not bypass the approval gate or publish from an unreviewed branch.
+5. Check the GitHub Release: assets attached, SHA256SUMS matches local
+   artifacts, release notes list verified/unverified hardware and known
+   limitations, and the notarization status is stated accurately.
+
+### 5. Homebrew Cask (only after a published release/decision)
+
+Do not create or push a public tap without the maintainer decision and
+credentials. The prepared template is `packaging/homebrew/quietcontrol.rb`
+(with `packaging/homebrew/README.md`).
+
+1. Copy the template to the chosen `homebrew-quietcontrol` tap (or open a
+   `homebrew/cask` PR only after the project is public/eligible).
+2. Set `version` to `X.Y.Z` and `sha256` to the `.dmg` hash from the published
+   `SHA256SUMS` (never commit placeholder checksums as if final).
+3. Validate against the real release:
+   ```sh
+   brew audit --cask --strict ./quietcontrol.rb
+   brew style ./quietcontrol.rb
+   brew install --cask ./quietcontrol.rb
+   ```
+4. Document `brew install --cask quietcontrol`, uninstall `brew uninstall --cask
+   quietcontrol`, and `brew uninstall --zap --cask quietcontrol` (removes
+   `~/Library/Application Support/QuietControl`; Launch at Login must be turned
+   off before uninstall). Note the Gatekeeper/quarantine caveats accurately for
+   ad-hoc vs notarized builds; use `--no-quarantine` only as a documented
+   opt-in after checksum verification, never as a silent default claim.
+5. On each future release update the tap version/sha256 (and livecheck), and
+   open a PR rather than force-pushing if the tap is shared.
+
+### 6. Sparkle/appcast (not part of v1)
+
+Per `docs/adr/0002-omit-sparkle-for-v1.md`, v1.0 ships without Sparkle/appcast.
+Only revisit with a new ADR, maintainer-owned EdDSA keypair (private key in the
+maintainer keychain and a protected CI secret), a feed under project control,
+no reuse of any other project's key/feed/bundle id, privacy/no-network policy
+review/guard updates, and an end-to-end update test from a prior notarized build.
+
+## Rebuild, rollback, and reproducibility
+
+- **Rollback/yank a bad release:** do not silently replace an attached asset
+  under the same version (checksums would become ambiguous). Mark the GitHub
+  Release as pre-release/draft or delete the release/tag per GitHub UI only if
+  no users depend on it, and publish a new patch version (`X.Y.(Z+1)`) with
+  fixed notes. Revert/update the Homebrew Cask to the previous version/sha256
+  or the fixed release; keep `CHANGELOG.md` and `docs/hardware-notes.md`
+  accurate.
+- **Rebuild a tag/tagless dispatch:** the release workflow only uses
+  `GITHUB_RUN_NUMBER` for `CFBundleVersion` when `QUIETCONTROL_BUILD_NUMBER` is
+  unset; for a tagged release pass/record the build number if determinism
+  matters. Tag pushes build from the tagged commit.
+- **Reproducibility limitations:** `bundle.sh` normalizes bundle timestamps
+  (`SOURCE_DATE_EPOCH`), strips `.DS_Store`/AppleDouble/extended attributes, and
+  uses stable plist keys, but artifacts are better-effort reproducible rather
+  than bit-identical: Swift compiler/toolchain/SDK versions, linker UUIDs,
+  code-signing timestamps/TeamIdentifier, `hdiutil` DMG metadata/compression,
+  `ditto` ZIP metadata, and ad-hoc CodeResources can change hashes. Always
+  verify the published checksum/signature and tag commit; see
+  `docs/VERIFYING_RELEASES.md`.
+
+## Related documents
+
+- [`VERIFYING_RELEASES.md`](VERIFYING_RELEASES.md) — checksum, plist, lipo,
+  codesign/notarization, Gatekeeper, and clean-Mac verification steps.
+- [`../CHANGELOG.md`](../CHANGELOG.md) — draft `1.0.0` and known limitations.
+- [`release-notes/v1.0.0.md`](release-notes/v1.0.0.md) — draft release notes.
+- [`adr/0002-omit-sparkle-for-v1.md`](adr/0002-omit-sparkle-for-v1.md) —
+  Sparkle omission decision.
+- [`../packaging/homebrew/README.md`](../packaging/homebrew/README.md) — Cask
+  template instructions.
+- [`../README.md`](../README.md) — user installation/upgrade/uninstall and
+  troubleshooting.
