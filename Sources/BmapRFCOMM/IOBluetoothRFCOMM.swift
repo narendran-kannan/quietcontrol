@@ -341,8 +341,13 @@ private final class IOBluetoothChannel: NSObject, RFCOMMChannel, IOBluetoothRFCO
   func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
     let elapsed = Date().timeIntervalSince(openStartedDate())
     if error == kIOReturnSuccess {
+      // The channel was opened with `delegate: self`, so it already points at
+      // this object. Do NOT call `setDelegate(self)` here: IOBluetooth treats
+      // a delegate assignment on an open RFCOMM channel as a new open
+      // completion and re-enters this callback recursively, which floods the
+      // run loop and closes the channel from the re-entrant callbacks (QC-24
+      // live Gen 1 finding). Only adopt the channel object.
       if let rfcommChannel {
-        _ = rfcommChannel.setDelegate(self)
         lock.lock()
         if channel == nil {
           channel = rfcommChannel

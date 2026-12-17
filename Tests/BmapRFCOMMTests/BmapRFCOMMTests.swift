@@ -814,3 +814,28 @@ private struct VirtualRFCOMMFactory: HeadphoneConnectionFactory {
   #expect(info.redactedDescription.contains("channel=2"))
   #expect(info.description == info.redactedDescription)
 }
+
+@Test func ioBluetoothChannelNeverReassignsDelegateToSelfFromOpenCallback() throws {
+  // Live Gen 1 finding (QC-24): calling `rfcommChannel.setDelegate(self)`
+  // inside `rfcommChannelOpenComplete` makes IOBluetooth treat the assignment
+  // as another open completion, recursively re-entering the callback, flooding
+  // the run loop, and closing the channel from the re-entrant `won == false`
+  // branch. The channel is already opened with `delegate: self`; only teardown
+  // paths may clear the delegate. Guard against reintroducing that call.
+  let repoRoot = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let sourceURL = repoRoot.appendingPathComponent("Sources/BmapRFCOMM/IOBluetoothRFCOMM.swift")
+  let source = try String(contentsOf: sourceURL, encoding: .utf8)
+  let codeWithoutLineComments = source
+    .split(separator: "\n", omittingEmptySubsequences: false)
+    .map { line -> Substring in
+      if let range = line.range(of: "//") {
+        return line[..<range.lowerBound]
+      }
+      return line
+    }
+    .joined(separator: "\n")
+  #expect(!codeWithoutLineComments.contains(".setDelegate(self)"))
+}
