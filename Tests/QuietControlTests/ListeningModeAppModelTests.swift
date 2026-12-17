@@ -927,8 +927,12 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
 }
 
 
+/// Read-only background refreshes (battery, charging, audio sources) are
+/// unrelated to mode-switch wire assertions.
 private func isAudioSourcesReadAddress(_ address: BmapAddress) -> Bool {
-  address == BmapRequests.hostListAddress
+  address == BmapRequests.batteryAddress
+    || address == BmapRequests.chargingAddress
+    || address == BmapRequests.hostListAddress
     || address == BmapRequests.hostInfoAddress
     || address == BmapRequests.localAddressAddress
     || address == BmapRequests.activeSourceAddress
