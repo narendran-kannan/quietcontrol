@@ -322,14 +322,18 @@ public actor BmapLink {
         )
       }
     } else if packet.operator == .setGet {
-      guard case .setGet(let echo) = expectation else {
+      switch expectation {
+      case .setGet(let echo):
+        guard echo == packet.payload else {
+          throw BmapLinkError.invalidRequest(
+            "SETGET echo [\(hexString(echo))] must exactly equal request payload [\(hexString(packet.payload))]"
+          )
+        }
+      case .setGetStatus:
+        break
+      default:
         throw BmapLinkError.invalidRequest(
-          "SETGET requires .setGet(echo:) expectation (got \(expectation))"
-        )
-      }
-      guard echo == packet.payload else {
-        throw BmapLinkError.invalidRequest(
-          "SETGET echo [\(hexString(echo))] must exactly equal request payload [\(hexString(packet.payload))]"
+          "SETGET requires .setGet(echo:) or .setGetStatus expectation (got \(expectation))"
         )
       }
     } else if packet.operator == .start {
@@ -685,6 +689,13 @@ public actor BmapLink {
             )
           )
         )
+        return
+      }
+      finishActive(id: spec.id, result: .success([response]))
+
+    case .setGetStatus:
+      guard packet.operator == .status else {
+        finishActive(id: spec.id, result: .failure(.unexpectedResponse(response)))
         return
       }
       finishActive(id: spec.id, result: .success([response]))

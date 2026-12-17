@@ -203,7 +203,7 @@ public struct EQReadResult: Equatable, Sendable {
   }
 }
 
-/// Confirmed result of a single-band `1.7` SETGET + echo/read-back check.
+/// Confirmed result of a single-band `1.7` SETGET + reply/read-back check.
 public struct EQBandWriteResult: Equatable, Sendable {
   public let band: EQBand
   public let requestedValue: Int
@@ -266,12 +266,14 @@ public struct EQApplyResult: Equatable, Sendable {
 /// Pure EQ protocol helper over a single `BmapLink`.
 ///
 /// Every write performs a fresh `1.7` GET, validates the target against the
-/// device-reported `min...max` (and protocol −10…+10), sends one `1.7` SETGET
-/// expecting the exact two-byte echo `[signed_value, band]`, then reads back
-/// `1.7` and verifies the target band equals the requested value and every
-/// sibling band is unchanged. Preset/multi-band apply diffs the fresh profile
-/// and writes only differing bands sequentially in Bass → Mid → Treble order,
-/// stopping on the first failure with no retry/fallback write.
+/// device-reported `min...max` (and protocol −10…+10), sends one `1.7` SETGET,
+/// validates the reply (either the two-byte echo `[signed_value, band]` or the
+/// updated 12-byte EQ profile returned by Gen 1 hardware, which must report
+/// the requested target with unchanged siblings), then reads back `1.7` and
+/// verifies the target band equals the requested value and every sibling band
+/// is unchanged. Preset/multi-band apply diffs the fresh profile and writes
+/// only differing bands sequentially in Bass → Mid → Treble order, stopping on
+/// the first failure with no retry/fallback write.
 public struct EQController: Sendable {
   public let connectionGeneration: UInt64
   public let readTimeout: Duration
@@ -315,10 +317,11 @@ public struct EQController: Sendable {
 
   // MARK: - Single band
 
-  /// Sets one band with fresh read, device-range validation, exact SETGET echo
-  /// verification, and read-back sibling verification. Rejects invalid/out of
-  /// range values before any SETGET is sent; returns a zero-write no-op when
-  /// the freshly read current value already equals `value`.
+  /// Sets one band with fresh read, device-range validation, SETGET reply
+  /// verification (echo or updated profile), and read-back sibling
+  /// verification. Rejects invalid/out of range values before any SETGET is
+  /// sent; returns a zero-write no-op when the freshly read current value
+  /// already equals `value`.
   public func setBand(
     _ band: EQBand,
     to value: Int,
@@ -450,8 +453,9 @@ public struct EQController: Sendable {
     }
   }
 
-  /// Sends one validated `1.7` SETGET expecting the exact two-byte echo, then
-  /// reads back a fresh profile and verifies the target band and siblings.
+  /// Sends one validated `1.7` SETGET, validates the reply payload (exact
+  /// two-byte echo or updated 12-byte profile), then reads back a fresh profile
+  /// and verifies the target band and siblings.
   private func writeAndVerify(
     band: EQBand,
     value: Int,
@@ -468,13 +472,12 @@ public struct EQController: Sendable {
     do {
       let response = try await link.request(
         packet,
-        expecting: .setGet(echo: echo),
+        expecting: .setGetStatus,
         timeout: writeTimeout,
         tag: "session.eq.set.\(band.description)"
       )
-      guard response.payload == echo else {
-        throw EQFailure.echoMismatch(expected: echo, actual: response.payload)
-      }
+      try validateSetGetReply(
+        response.payload, expectedEcho: echo, band: band, value: value, before: before)
     } catch {
       throw EQFailure.map(error)
     }
@@ -507,5 +510,44 @@ public struct EQController: Sendable {
       }
     }
     return after
+  }
+
+  /// Validates the STATUS payload returned for a `1.7` SETGET. Real Gen 1
+  /// hardware answers with the updated 12-byte EQ profile (`[min, max,
+  /// current, band] × 3`); some firmware/simulators echo the two request bytes
+  /// `[value, band]`. Both are accepted only when the requested target is
+  /// confirmed and sibling bands are unchanged; anything else is a typed
+  /// failure (never a silent success).
+  private func validateSetGetReply(
+    _ payload: [UInt8],
+    expectedEcho: [UInt8],
+    band: EQBand,
+    value: Int,
+    before: EQProfile
+  ) throws {
+    if payload == expectedEcho {
+      return
+    }
+    guard let replyProfile = try? EQProfile(payload: payload) else {
+      throw EQFailure.echoMismatch(expected: expectedEcho, actual: payload)
+    }
+    guard let target = replyProfile[band] else {
+      throw EQFailure.malformedResponse
+    }
+    guard Int(target.current) == value else {
+      throw EQFailure.echoMismatch(expected: expectedEcho, actual: payload)
+    }
+    for sibling in EQBand.allCases where sibling != band {
+      guard let expected = before[sibling], let actual = replyProfile[sibling] else {
+        throw EQFailure.malformedResponse
+      }
+      guard actual.current == expected.current else {
+        throw EQFailure.siblingBandChanged(
+          band: sibling,
+          expected: Int(expected.current),
+          actual: Int(actual.current)
+        )
+      }
+    }
   }
 }

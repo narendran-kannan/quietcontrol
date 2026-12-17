@@ -153,12 +153,15 @@ write verified:
   signed value against both the protocol −10…+10 range and the device-reported
   `min...max`, rejects out-of-range/invalid inputs before any SETGET (no implicit
   clamping at the session layer), and returns a zero-write no-op when the freshly read
-  current value already equals the target. Otherwise it sends one SETGET expecting the
-  exact two-byte echo, then reads back `1.7` and requires the target band's current value
-  to match and every sibling band to be unchanged, all inside one serialized `withLink`
-  closure. Echo mismatch/ignored writes, read-back mismatch, sibling changes, device
-  errors, timeouts, disconnects, and not-ready states map to typed `EQFailure` with no
-  fallback/retry write.
+  current value already equals the target. Otherwise it sends one SETGET
+  (`BmapLink` `.setGetStatus`) and validates the STATUS reply: real Gen 1 hardware returns
+  the updated 12-byte EQ profile (which must confirm the requested target with unchanged
+  siblings), while some firmware/simulators echo the exact two-byte `[value, band]`;
+  either form is accepted only when it confirms the change. It then reads back `1.7` and
+  requires the target band's current value to match and every sibling band to be
+  unchanged, all inside one serialized `withLink` closure. Reply/echo mismatch/ignored
+  writes, read-back mismatch, sibling changes, device errors, timeouts, disconnects, and
+  not-ready states map to typed `EQFailure` with no fallback/retry write.
 - **Preset/preset apply:** `applyEQ(targets:)` runs in one serialized `withLink` closure:
   fresh read, upfront validation of all targets against the device range, diff against
   the confirmed current values (matching bands are skipped), then sequential verified
@@ -361,7 +364,8 @@ timeout allows exactly one bounded read-back GET; ERROR/mismatched results fail 
 confirmation), and a validated `modeUpdates` stream for unsolicited `31.3` STATUS pushes.
 QC-15 adds `readEQ()`, verified single-band `setEQBand(_:value:)`, and serialized
 preset/multi-band `applyEQ(_:)` over `EQController` (fresh read, device-range validation,
-exact SETGET echo, read-back/sibling verification, diffing in Bass → Mid → Treble order,
+SETGET reply validation (echo or updated profile) plus read-back/sibling verification,
+diffing in Bass → Mid → Treble order,
 stop-on-first-failure `.partialApply`, single-flight `.busy` write token, bounded
 `eqReadTimeout`/`eqWriteTimeout`). All mode/EQ results/pushes carry the connection
 generation. Transports are injected through

@@ -33,6 +33,17 @@ public enum ResponseExpectation: Equatable, Sendable {
   /// was written.
   case setGet(echo: [UInt8])
 
+  /// `SETGET → STATUS` accepting the matching-address `STATUS` payload as-is
+  /// for caller validation.
+  ///
+  /// Some settings functions return the updated record instead of echoing the
+  /// request bytes; for example `1.7` EQ SETGET returns the full 12-byte EQ
+  /// profile on Gen 1 hardware. The caller must validate the returned payload
+  /// (echo or updated record) and read back separately when required. A
+  /// matching-address `ERROR` still fails with `.protocolError`, and an
+  /// unexpected non-`STATUS` operator fails with `.unexpectedResponse`.
+  case setGetStatus
+
   /// `START → RESULT`, optionally preceded by one or more `PROCESSING` packets.
   ///
   /// `PROCESSING` for the request address is accepted as an interim packet and

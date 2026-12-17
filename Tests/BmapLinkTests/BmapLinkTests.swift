@@ -167,6 +167,49 @@ private func responsePacket(
   }
 }
 
+@Test func setGetStatusReturnsUpdatedProfileReplyForCallerValidation() async throws {
+  let harness = await TestHarness.make()
+  let request = try BmapRequests.setGetEQ(value: 4, band: .bass)
+  let task = Task {
+    try await harness.link.request(
+      request, expecting: .setGetStatus, timeout: .seconds(1))
+  }
+  try await waitUntil("setget request sent") {
+    await harness.transport.sentCount == 1
+  }
+  let updatedProfile: [UInt8] = [
+    0xF6, 0x0A, 0x04, 0x00,
+    0xF6, 0x0A, 0x00, 0x01,
+    0xF6, 0x0A, 0x00, 0x02,
+  ]
+  let reply = responsePacket(request.address, .status, updatedProfile)
+  try await harness.transport.emit(reply)
+  let response = try await task.value
+  #expect(response == BmapResponse(packet: reply))
+  #expect(response.payload == updatedProfile)
+
+  // A matching-address ERROR still fails the request (no silent success).
+  let errorTask = Task {
+    try await harness.link.request(
+      request, expecting: .setGetStatus, timeout: .seconds(1))
+  }
+  try await waitUntil("second setget request sent") {
+    await harness.transport.sentCount == 2
+  }
+  try await harness.transport.emit(
+    responsePacket(request.address, .error, [BmapErrorCode.funcNotSupported.rawValue]))
+  do {
+    _ = try await errorTask.value
+    Issue.record("expected protocolError")
+  } catch let error as BmapLinkError {
+    guard case .protocolError(let detail) = error else {
+      Issue.record("unexpected error \(error)")
+      return
+    }
+    #expect(detail.code == .funcNotSupported)
+  }
+}
+
 // MARK: - START expectations
 
 @Test func resultAcceptsOptionalProcessingThenReturnsResult() async throws {

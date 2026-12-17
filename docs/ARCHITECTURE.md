@@ -200,14 +200,18 @@ APFS).
   device-reported `min...max`, rejects out-of-range values before any SETGET,
   and returns a zero-write no-op when current already equals the target. Else it
   sends `BmapRequests.setGetEQ(value:band:)` (`01 07 02 02 <signed> <band>`)
-  expecting `.setGet(echo: [signed, band])`, then reads back `1.7` and requires
-  the target band's `current` to equal the requested value and every sibling
-  band's `current` unchanged. Any failure is typed with no fallback/retry write.
+  and validates the STATUS reply: Gen 1 hardware returns the updated 12-byte EQ
+  profile (which must confirm the target band and unchanged siblings), while
+  some firmware/simulators echo the exact two-byte `[signed, band]`. Both are
+  accepted only when they confirm the change. It then reads back `1.7` and
+  requires the target band's `current` to equal the requested value and every
+  sibling band's `current` unchanged. Any failure is typed with no
+  fallback/retry write.
 - **Preset/multi-band apply:** `applyEQ(targets:)` runs in one `withLink`
   closure: fresh read, upfront validation of every target against the device
   range, diff against confirmed current values, then sequential verified writes
-  in Bass → Mid → Treble order only for differing bands (each with exact echo
-  and read-back sibling verification). The first failure stops immediately and
+  in Bass → Mid → Treble order only for differing bands (each with SETGET
+  reply validation and read-back sibling verification). The first failure stops immediately and
   throws `.partialApply(failedBand:applied:failure:)` with the failed band and
   already-confirmed applied bands; remaining bands are never written.
 - **Presets/persistence:** `QuietControl/EQPresets.swift` holds the single
@@ -256,12 +260,14 @@ APFS).
   `eq.presetNameField`, `eq.saveCustomPresetConfirm`, `eq.cancelCustomPreset`),
   and error row (`eq.error`, `eq.retryButton`, `eq.cancelButton`). Only the
   Audio Sources placeholder remains in `PlaceholderSection.defaults()`.
-- **Tests:** `EQSessionTests` (17 tests) cover signed read/device range,
+- **Tests:** `EQSessionTests` (19 tests) cover signed read/device range,
   malformed payload matrix, unsupported error 4/5/3 mapping, timeout/
   disconnect/shutdown/reconnect generation guards, exact signed SETGET wire
   bytes, device-range/protocol rejection with zero writes, no-op, ignored
-  writes/echo override (one SETGET, no fallback), read-back mismatch/sibling
-  change scripts, device error/timeout, single-flight busy, preset diffing/
+  writes/echo override (one SETGET, no fallback), Gen 1 12-byte updated-profile
+  SETGET replies accepted for signed values and rejected on wrong value/
+  sibling change, read-back mismatch/sibling change scripts, device
+  error/timeout, single-flight busy, preset diffing/
   order/wire count/all-matching zero writes, clamping/range rejection, and
   partial failure stopping remaining writes with context. `EQAppModelTests`
   (11 tests) cover ready/panel debounce, refresh/read failure/Retry/unsupported
@@ -478,7 +484,7 @@ Every operation in the simulator parses incoming bytes with
 | Address | Behavior |
 |---|---|
 | `0.3`, `0.5` | GET → STATUS product ID `[hi, lo, variant]` / firmware UTF-8 |
-| `1.7` | GET → 12-byte signed EQ profile; SETGET `[signed, band]` applies and echoes `[signed, band]`; ignored/out-of-range writes echo old value or ERROR InvalidData |
+| `1.7` | GET → 12-byte signed EQ profile; SETGET `[signed, band]` applies and echoes updated profile in simulators (`[signed, band]` or full 12-byte profile are both accepted by the controller; Gen 1 hardware returns the full profile); ignored/out-of-range writes echo old value or ERROR InvalidData |
 | `2.2`, `2.5` | GET → multi-component battery / charging byte |
 | `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
 | `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address |

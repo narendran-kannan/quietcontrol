@@ -366,6 +366,85 @@ private func sentEQPackets(_ headphone: VirtualHeadphone) async -> [BmapPacket] 
   await scriptedHarness.stop()
 }
 
+@Test func sessionSetEQBandAcceptsUpdatedProfileSetGetReplyFromHardware() async throws {
+  // Real Gen 1 hardware answers 1.7 SETGET with the updated 12-byte EQ profile
+  // (not the two-byte echo). Negative values use signed two's complement.
+  let harness = eqHarness(state: eqState(levels: [0, 0, 0]))
+  await harness.session.activate()
+  try await waitForReady(harness.session)
+  await harness.headphone.clearWireLog()
+  await harness.headphone.enqueueScript(
+    [.packet(eqStatus(eqPayload(levels: [0, 0, 0])))],
+    for: BmapRequests.eqAddress, op: .get)
+  await harness.headphone.enqueueCustomResponse(
+    for: BmapRequests.eqAddress,
+    op: .setGet,
+    packet: eqStatus(eqPayload(levels: [-4, 0, 0]))
+  )
+  await harness.headphone.enqueueScript(
+    [.packet(eqStatus(eqPayload(levels: [-4, 0, 0])))],
+    for: BmapRequests.eqAddress, op: .get)
+
+  let result = try await harness.session.setEQBand(.bass, value: -4)
+  #expect(result.didWrite)
+  #expect(result.requestedValue == -4)
+  #expect(result.profileBefore[.bass]?.current == 0)
+  #expect(result.profileAfter[.bass]?.current == -4)
+  #expect(result.profileAfter[.mid]?.current == 0)
+  #expect(result.profileAfter[.treble]?.current == 0)
+  let sent = await sentEQPackets(harness.headphone)
+  #expect(sent.map(\.operator) == [.get, .setGet, .get])
+  let setGet = try #require(sent.first { $0.operator == .setGet })
+  #expect(setGet.payload == [0xFC, 0x00])
+  await harness.stop()
+}
+
+@Test func sessionSetEQBandRejectsMismatchedUpdatedProfileReplyWithoutReadBack() async throws {
+  // Updated-profile reply that does not confirm the target: one SETGET, no
+  // retry, no read-back, typed echo mismatch.
+  let mismatchHarness = eqHarness(state: eqState(levels: [0, 0, 0]))
+  await mismatchHarness.session.activate()
+  try await waitForReady(mismatchHarness.session)
+  await mismatchHarness.headphone.clearWireLog()
+  let unchanged = eqStatus(eqPayload(levels: [0, 0, 0]))
+  await mismatchHarness.headphone.enqueueScript(
+    [.packet(eqStatus(eqPayload(levels: [0, 0, 0])))],
+    for: BmapRequests.eqAddress, op: .get)
+  await mismatchHarness.headphone.enqueueCustomResponse(
+    for: BmapRequests.eqAddress, op: .setGet, packet: unchanged)
+  let mismatch = await expectEQFailure {
+    try await mismatchHarness.session.setEQBand(.bass, value: 5)
+  }
+  #expect(
+    mismatch
+      == .echoMismatch(
+        expected: [0x05, 0x00], actual: eqPayload(levels: [0, 0, 0])))
+  let mismatchSent = await sentEQPackets(mismatchHarness.headphone)
+  #expect(mismatchSent.map(\.operator) == [.get, .setGet])
+  await mismatchHarness.stop()
+
+  // Updated-profile reply that confirms the target but mutates a sibling.
+  let siblingHarness = eqHarness(state: eqState(levels: [0, 0, 0]))
+  await siblingHarness.session.activate()
+  try await waitForReady(siblingHarness.session)
+  await siblingHarness.headphone.clearWireLog()
+  await siblingHarness.headphone.enqueueScript(
+    [.packet(eqStatus(eqPayload(levels: [0, 0, 0])))],
+    for: BmapRequests.eqAddress, op: .get)
+  await siblingHarness.headphone.enqueueCustomResponse(
+    for: BmapRequests.eqAddress,
+    op: .setGet,
+    packet: eqStatus(eqPayload(levels: [5, 2, 0]))
+  )
+  let sibling = await expectEQFailure {
+    try await siblingHarness.session.setEQBand(.bass, value: 5)
+  }
+  #expect(sibling == .siblingBandChanged(band: .mid, expected: 0, actual: 2))
+  let siblingSent = await sentEQPackets(siblingHarness.headphone)
+  #expect(siblingSent.map(\.operator) == [.get, .setGet])
+  await siblingHarness.stop()
+}
+
 @Test func sessionSetEQBandReadBackMismatchAndSiblingChangeAreTypedErrors() async throws {
   // Read-back mismatch: initial GET and read-back GET both report bass 0.
   let mismatchHarness = eqHarness(state: eqState(levels: [0, 0, 0]))
