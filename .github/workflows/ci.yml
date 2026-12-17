@@ -129,7 +129,11 @@ jobs:
       - name: Lint for proprietary markers
         run: ./scripts/lint-no-proprietary.sh
 
+      - name: Enforce local-only network policy
+        run: ./scripts/check-no-network.sh
+
       - name: Shell syntax check
         run: |
           bash -n scripts/bundle.sh
           bash -n scripts/lint-no-proprietary.sh
+          bash -n scripts/check-no-network.sh

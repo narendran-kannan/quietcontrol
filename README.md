@@ -2,8 +2,17 @@
 
 An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfort Ultra headphones and earbuds.
 
-> Status: **early scaffold / private**. The buildable skeleton exists (QC-01); no
-> releases and no hardware features yet.
+> Status: **pre-release on `main`** — the app, CLI, probe, and widget targets
+> are implemented and covered by the Swift Testing suite, but no tagged
+> releases or packaged binaries exist yet (release packaging/signing/tagging is
+> tracked in #26). Only Gen 1 QC Ultra Headphones (`0x4066`, firmware
+> `1.6.7+g6ebabd2`) have live hardware evidence; Gen 2 and Earbuds 2 remain
+> hardware-unverified, and #22 (Shortcuts metadata/widget gallery) and #23
+> (real AVRCP `5.6` track metadata) have explicit pending verification items.
+> See [`docs/hardware-notes.md`](docs/hardware-notes.md) for the sanitized live
+> evidence log and [`docs/BMAP.md`](docs/BMAP.md) for protocol verification
+> status. No screenshots are included yet; release screenshots will be captured
+> from the real app during #26 and are not fabricated.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -15,51 +24,77 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 - **Native macOS automation.** Shortcuts / App Intents, URL scheme, CLI, hotkeys, and a widget.
 - **No licence, account, telemetry, or trial.** MIT licensed.
 
-## Planned scope
+## Release status and scope
 
-| Release | Theme | Highlights |
+Features on `main` are organized by the original milestones. They are built
+and tested, but **no version tags or release artifacts have been published
+yet**; #26 covers packaging, Homebrew, signing/notarization, tagging, and
+release notes. Hardware status is tracked separately in
+[`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
+[`docs/BMAP.md`](docs/BMAP.md).
+
+| Milestone / release | Highlights | Current status on `main` |
 |---|---|---|
-| v0.1 | Modes MVP | BLE connection, battery, Quiet / Aware / Immersion, reconnect, launch at login |
-| v0.2 | Sound | Immersive Audio Still / Motion, 3-band EQ with presets |
-| v0.3 | Sources | Active / connected / remembered audio sources, switching, pairing, Mac audio recovery |
-| v0.4 / v1.0 | Automation | Context rules, Shortcuts actions, hotkeys, widget, local Smart EQ, optional RFCOMM fallback |
+| M0–M3 / v0.1 | BLE probe + BmapCore/BmapLink/BmapSession, menu-bar app shell, header/battery, Quiet/Aware/Immersion, Launch at Login, URL scheme/CLI, bundle script | Implemented; live-verified on Gen 1 (modes, reconnect, TCC-pending timeout, quit, URL/CLI, Launch at Login registration) |
+| M4 / v0.2 | Immersive Audio Still/Motion (`5.15` Gen 1, guarded `31.10` Gen 2/Earbuds), manual 3-band EQ with presets/custom presets | Implemented; Gen 1 Immersive/EQ live-verified (Gen 1 Still/Motion can detach `31.3` to `0xFF`); Gen 2/Earbuds Immersive writes disabled by default/unverified |
+| M5 / v0.3 | Audio Sources read model/switching, pairing, Mac audio recovery, earbuds battery/charging | Implemented; Gen 1 live probes found `5.1`/`4.9` work, `4.4`/`4.5` time out, `4.12` returns `FuncNotSupported`, pairing start/cancel/read-back works; switches/Mac audio Bose matching/earbuds components remain limited/unverified as noted below |
+| M6 / v0.4 | Context rules, App Intents/hotkeys/widget, local Smart EQ, opt-in RFCOMM fallback | Implemented; rules frontmost-app and RFCOMM explicit Classic/hotkeys live-verified on Gen 1. #22 remains open/blocked for Xcode `appintentsmetadataprocessor` (Shortcuts metadata/discovery) and widget-gallery verification; #23 remains open/blocked for real AVRCP `5.6` metadata (Gen 1 returns unavailable); RFCOMM automatic BLE-failure fallback/cross-host busy copy still need smoke |
+| M7 / v1.0 | Protocol/privacy/security/contributor/hardware docs, CI guards, release packaging | #25 docs/templates/guards implemented; #26 release packaging, signing/notarization, Homebrew, CHANGELOG, release tags/screenshots still pending |
 
 ## Documentation
 
-- [Analysis and reverse-engineering notes](docs/ANALYSIS_AND_PLAN.md) — what ANCBuddy does, how BMAP works, competitive landscape, risks.
+- [Analysis and reverse-engineering notes](docs/ANALYSIS_AND_PLAN.md) — research snapshot: ANCBuddy study, BMAP background, community project landscape, open questions.
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture, ordered backlog, release gates, definition of done.
-- [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, `VirtualHeadphone` test harness, fault injection, and how to add a scenario.
+- [BMAP protocol reference](docs/BMAP.md) — maintained packet/transport/operation reference, verification status/evidence, capability matrix per model, safe/unsafe paths, sanitized examples (QC-25).
+- [Hardware testing guide](docs/HARDWARE_TESTING.md) — per-model/firmware test matrix/checklist, safe testing rules, log collection, sanitization, filling hardware reports; evidence log in [hardware-notes.md](docs/hardware-notes.md).
+- [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, data flow, concurrency/session lifecycle, request expectations, rules/Smart EQ/RFCOMM details, and `VirtualHeadphone` test harness.
 - [Context rules engine](docs/RULES.md) — rule model, triggers/debounce, priority, restore/manual-override semantics, providers, persistence, UI, and limitations (QC-21).
 - [Native automation surface](docs/APP_INTENTS.md) — App Intents/App Shortcuts actions, metadata/Xcode build limitation, global hotkeys, widget snapshot/extension, deep links, and verification status (QC-22).
 - [Local Smart EQ](docs/SMART_EQ.md) — local now-playing reader (`5.6`), mapping model/precedence, confirmed-EQ apply/fallback/manual/rules semantics, privacy, persistence, limitations, and hardware-smoke status (QC-23).
+- [Cookbook](docs/COOKBOOK.md) — Shortcuts/CLI/URL/Raycast/Alfred/Stream Deck/rule/Smart EQ recipes using implemented surfaces.
+- [Privacy policy](PRIVACY.md) — exact local JSON storage inventory, what is never collected, Smart EQ/now-playing handling, logging/redaction, and no-network stance.
+- [Security policy](SECURITY.md) — supported versions, private vulnerability reporting via GitHub Security Advisories, scope, local-only network policy, trace redaction, provenance, no-warranty expectations.
+- [Contributing guide](CONTRIBUTING.md) — CLT-only setup/build/test/bundle workflow, issue/PR workflow, Swift Testing, coding conventions, fixture provenance, adding device profiles/rules/strings, provenance rules; [Code of Conduct](CODE_OF_CONDUCT.md).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Third-party notices and provenance](THIRD_PARTY_NOTICES.md) — no third-party code copied; reference projects and excluded proprietary material.
 
 The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is also mirrored in `docs/issues/` so the plan is readable offline. The backlog can be re-synced idempotently with `python3 scripts/create_issues.py --repo narendran-kannan/quietcontrol`.
 
-## Build
+## Build, bundle, and install
 
-Requirements: macOS 14 or later and a Swift 6 toolchain. Xcode Command Line Tools are
-enough — full Xcode is not required. There are no third-party dependencies.
+Requirements: macOS 14 or later and a Swift 6 toolchain. Development/live
+testing used Swift 6.4 with **Command Line Tools only** (no Xcode or
+`xcodebuild`) on macOS 27 arm64. There are no third-party dependencies.
 
 ```sh
-swift build              # debug build of all modules and executables (app, CLI, probe)
-swift test               # all test targets (includes QuietControlAutomationTests)
+swift build              # debug build of all modules and executables (app, CLI, probe, widget)
+swift test               # all Swift Testing suites (no hardware/Bluetooth/audio needed)
 swift build -c release   # release binaries under .build/release
 ./.build/debug/quietcontrol --help
 
 ./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
+plutil -lint build/QuietControl.app/Contents/Info.plist
+codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+./scripts/lint-no-proprietary.sh
+./scripts/check-no-network.sh           # no network frameworks/APIs/endpoints in Sources
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
 ```
 
-The app's SwiftPM executable product is named `QuietControlApp` (target/module remains
-`QuietControl`) because macOS APFS is case-insensitive and SwiftPM cannot keep both
-`QuietControl` and the lowercase `quietcontrol` CLI product in one build directory. The
-bundle script installs the app binary as `QuietControl.app/Contents/MacOS/QuietControl`
-and copies the CLI to `Contents/Helpers/quietcontrol` (a separate directory: on
-case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two files in
-`Contents/MacOS`).
+### Bundle layout
+
+- `build/QuietControl.app/Contents/MacOS/QuietControl` — app executable (SwiftPM product `QuietControlApp`; target/module remains `QuietControl`).
+- `Contents/Helpers/quietcontrol` — CLI (kept in a separate directory because APFS is case-insensitive: `quietcontrol` and `QuietControl` cannot coexist as files in `Contents/MacOS`).
+- `Contents/Resources/en.lproj/Localizable.strings` — localized string catalog (plus SwiftPM resource bundle).
+- `Contents/PlugIns/QuietControlWidget.appex` — WidgetKit extension (bundle id `io.github.narendran-kannan.quietcontrol.widget`), built/embedded/signed by `bundle.sh` when the toolchain supports it.
+- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings, `quietcontrol://` URL scheme. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)).
+- `bundle.sh` flags: default ad-hoc (or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions.
+
+### Install notes
+
+- For local use, copy the ad-hoc `build/QuietControl.app` to `/Applications` if you want macOS Launch at Login (`SMAppService.mainApp`) to register reliably; the Launch at Login smoke used a copy in `/Applications` and removed it afterward. Launch at Login status `.notFound` on a fresh packaged app is treated as Off (not an error).
+- There are no published DMG/ZIP/Homebrew artifacts yet (#26). An ad-hoc signed build is not notarized; if you copy/build it yourself, macOS Gatekeeper applies normal self-built/ad-hoc behavior. Do not expect Developer ID/notarized distribution until #26.
+- The CLI is not installed globally by default; symlink it from the bundle if wanted (see CLI section).
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
 listening modes, QC-13 Launch at Login / About / URL / CLI integration, QC-14
@@ -133,8 +168,12 @@ and phone-held busy/refused paths remain unit-test/policy covered pending
 cross-host smoke (issue #24). CLT-only builds compile/test the
 intent types and widget extension but cannot run Xcode's
 `appintentsmetadataprocessor`, so Shortcuts metadata/discovery requires a full
-Xcode build (documented in `docs/APP_INTENTS.md`); live hotkey/Shortcuts/widget
-smoke is still pending. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
+Xcode build (documented in `docs/APP_INTENTS.md`); global hotkeys, rules
+frontmost-app triggers, pairing, Mac audio enumeration/default switching, Local
+Smart EQ's unavailable path, and explicit RFCOMM fallback were live-smoked on
+Gen 1 (`docs/hardware-notes.md`), while Shortcuts discovery, widget
+gallery/timeline, and real AVRCP track metadata remain unverified (#22/#23
+open/blocked). No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version,
 Connection (off-by-default Classic RFCOMM fallback toggle, trade-off copy,
 transport/last-fallback diagnostics, explicit Connect via Classic), Rules, Hotkeys,
@@ -205,7 +244,7 @@ write verified:
   complement, e.g. `−10` = `0xF6`). Reads strictly decode the 12-byte profile
   `[min, max, current, band] × 3` via `EQProfile(payload:)` and preserve device-reported
   signed min/max/current values. Device `FuncNotSupported`/`OpNotSupported`/
-  `FBlockNotSupported` errors (BMAP codes 4/5/3) map to a typed `.unsupported` failure;
+  `FBlockNotSupported` errors (BMAP codes 3/4/5) map to a typed `.unsupported` failure;
   malformed/empty/short/duplicate-band/out-of-range payloads map to
   `.malformedResponse` (never guessed). `SessionConfiguration.eqReadTimeout` and
   `eqWriteTimeout` default to 4 s; timeout/error leaves the session ready.
@@ -381,16 +420,17 @@ consent, read-only confirmation, and no optimistic state:
   change/shutdown cancel it. Accessibility identifiers cover row actions,
   pending spinners, progress, prompts, errors, retry/cancel/stop, and routing
   note. Pairing is covered by QC-18 below; Mac audio output remains out of scope.
-- **Known Gen 1 limitation:** on QC Ultra Headphones Gen 1 `0x4066` firmware
-  `1.6.7+g6ebabd2`, `5.1`/`4.9` GETs work while `4.4`/`4.5` GETs timed out during
-  the QC-16 smoke. The switcher treats a failed host list/active source as a
-  typed failure with no STARTs and the UI keeps painting the active summary
-  plus partial failure copy, so no hosts are guessed. `4.12` returned `ERROR 04`
-  (`FuncNotSupported`) during the QC-17 controlled probe and the source stayed
-  unchanged. Whether `4.12` works on other firmware and end-to-end switching
-  with a second host still require orchestrator hardware smoke (this
-  implementation was verified with VirtualHeadphone and unit tests only, not
-  live Bluetooth).
+- **Known Gen 1 limitation / hardware status:** on QC Ultra Headphones Gen 1
+  `0x4066` firmware `1.6.7+g6ebabd2`, live probes verified `5.1` active source
+  and `4.9` local address, while `4.4`/`4.5` GETs timed out (with empty/`[00]`
+  probes) and `4.12` returned `ERROR 04` (`FuncNotSupported`) while the active
+  source stayed unchanged (`4.14` returned informational `[00]`). The UI paints
+  the active summary plus partial-failure copy and guesses no hosts or switch
+  targets. Remembered-host switching, the `4.12` success path, `4.1`/`4.2`
+  consent fallback, two-host warning, and Stop Waiting/cancellation were not
+  live-exercised (no remembered host target) and remain covered by
+  VirtualHeadphone/unit tests; see `docs/hardware-notes.md` #16/#17 and
+  [`docs/BMAP.md`](docs/BMAP.md).
 
 ### Pairing mode (QC-18)
 
@@ -468,12 +508,16 @@ and `HeadphoneSession`) and a `pairingEvents` stream:
   Panel close/reopen keeps the live stage. SF Symbols only; all copy is
   localized; no CoreBluetooth/BmapBLE imports were added outside the adapter.
 - **Known Gen 1 limitation / hardware status:** on QC Ultra Headphones Gen 1
-  `0x4066` firmware `1.6.7+g6ebabd2`, `4.8` pairing has not yet been probed
-  live; `4.4`/`4.5` GETs timed out and `4.12` returned FuncNotSupported, so
-  pairing-triggered source refreshes may show partial-failure copy rather than
-  a host list on that firmware. This implementation was verified with
-  VirtualHeadphone and unit tests only; entering/canceling pairing and whether
-  `4.8` works while hosts are linked remain for orchestrator hardware smoke.
+  `0x4066` firmware `1.6.7+g6ebabd2`, live smoke verified `4.8` GET idle
+  `[00]`, start `PROCESSING` → `RESULT [01 01]` with GET read-back `[01]`, and
+  cancel `PROCESSING` → `RESULT [00 07]` (vendor confirmation byte 7) confirmed
+  via GET read-back `[00]`; the cancel-while-idle response was `RESULT [00 01]`.
+  A transient BLE drop while entering pairing showed honest disconnected state
+  and recovered. `31.6`/custom modes are not used. Completing pairing with a
+  new device from the other device's Bluetooth settings, pairing while two
+  hosts are linked, error paths, and post-pairing new-source discovery
+  (`4.4`/`4.5` timeouts and `4.12` unsupported on Gen 1) remain unverified live
+  and covered by VirtualHeadphone/unit tests; see `docs/hardware-notes.md` #18.
 
 ### Mac audio output monitor and recovery (QC-19)
 
@@ -553,12 +597,19 @@ integrates it into `AppModel` and the Audio Sources section:
   `macAudio.note`, and `macAudio.recoveryStatus`. SF Symbols only; all copy is
   localized; views/AppModel use the `MacAudio` abstraction only (no CoreAudio
   imports in `QuietControl`).
-- **Hardware status:** module/AppModel/presentation behavior is verified with
-  unit tests and fake providers only in this implementation. Real CoreAudio
-  output enumeration, the actual Bose Bluetooth output UID/name pattern on
-  this Mac, default-output switching/read-back, missing-output recovery/Open
-  Bluetooth Settings, and absence of false “active audio” claims remain for
-  orchestrator hardware smoke; issue #19 stays open until then.
+- **Hardware status:** live CoreAudio smoke on macOS 27 verified real output
+  enumeration, missing-output guidance, temporary default-output switching to
+  another device and back with read-back, and **Open Bluetooth Settings**
+  opening the Bluetooth pane. No Bose Bluetooth output device was exposed
+  during that smoke, so a real Bose UID/name match and the Use this Mac/
+  automatic post-switch recovery path were not live-exercised (covered by
+  MacAudio/AppModel fake-provider tests). Hardware-notes #20 also recorded a
+  safe false negative: with the headphones connected for Classic audio, macOS
+  exposed a renamed default output with UID `<headphone-Bluetooth-address>:output`
+  (matching the headphones' Classic address, not the Mac controller address
+  from BMAP `4.9`), and the conservative name heuristic did not match, so the
+  app showed “Mac audio unavailable” without selecting a wrong device. See
+  `docs/hardware-notes.md` #19/#20 for details.
 
 ### Earbuds battery components and charging status (QC-20)
 
@@ -634,14 +685,13 @@ state without changing headphones' single battery display:
   unknown/case-only/legacy payloads, charging 0/1/malformed/unsupported,
   VirtualHeadphone responders/pushes/faults/scripts, session timeouts/
   generation/disconnect/shutdown guards and read-only wire assertions, and
-  AppModel/presentation refresh/staleness/low-threshold/UI-copy states.
-  **Hardware verification is pending:** no QC Ultra Earbuds 2 hardware was
-  available for this implementation, so per-bud/case/combined values, `2.5`
-  charging-cable behavior, and the component UI are verified only with
-  fixtures from public protocol notes and VirtualHeadphone. Orchestrator
-  smoke should also confirm Gen 1 headphones (`0x4066` firmware
-  `1.6.7+g6ebabd2`) battery/push behavior remains unchanged and record `2.5`
-  GET behavior (known vs unsupported) on headphones.
+  AppModel/presentation refresh/staleness/low-threshold/UI-copy states. Live Gen 1
+  headphone smoke verified single-record `2.2` battery (50%), `2.5` `[00]`
+  on-battery, unchanged single battery pill/menu bar, and no battery writes
+  (`docs/hardware-notes.md` #20). **QC Ultra Earbuds 2 hardware is unverified:**
+  per-bud/case/combined values, `2.5` `[01]` charging-cable state, and the
+  component/charging UI are checked only with synthetic fixtures and
+  VirtualHeadphone; issue #20 retains `hardware-needed`.
 
 ### Context rules engine (QC-21)
 
@@ -694,8 +744,11 @@ Focus status:
   Symbols only and keep the 340×620 panel/footer unchanged. Deterministic fake
   clock/provider/FakeSession tests cover model/store recovery, engine
   priority/restore/manual-override/failure paths, mic debounce, AppModel CRUD
-  persistence, presentation/strings identifiers. **Hardware/GUI smoke remains for
-  the orchestrator**; no live mic/app/headphone verification is claimed here.
+  persistence, presentation/strings identifiers. Live Gen 1 smoke verified
+  frontmost-app rule apply/restore/manual override and dry-run logging
+  (`docs/hardware-notes.md` #21); microphone/meeting, Focus (gated off), and
+  audio-route triggers were not live-exercised and remain fake-provider/
+  VirtualHeadphone-covered. Cleanup removed all test rules.
 
 ### Launch at Login
 
@@ -808,7 +861,9 @@ app must be available to LaunchServices (`open` launches it if not running).
   `Application Support/QuietControl/hotkeys.json` (corrupt/version mismatch recovers to
   disabled defaults with an error). Triggered hotkeys use the same confirmed automation
   path and unregister cleanly on disable/quit. Explicit test initializers use a no-op
-  registrar and in-memory store; live hotkey smoke remains pending.
+  registrar and in-memory store. Live Gen 1 smoke verified enabling all four hotkeys,
+  triggering Quiet/Aware/Cycle from another app, disabling/unregistering, and removing
+  temporary `hotkeys.json` (`docs/hardware-notes.md` #22).
 - **Widget:** Foundation-only `WidgetSnapshot` (schema v1: device name, aggregate battery
   or unknown, confirmed mode including non-preset/`0xFF`/unknown, connected flag,
   timestamp) is written atomically to
@@ -818,8 +873,12 @@ app must be available to LaunchServices (`open` launches it if not running).
   `QuietControlWidget` SwiftPM executable target (WidgetKit + SwiftUI, small/medium
   layouts, not-connected state, `quietcontrol://status` deep link, no widget buttons)
   builds with CLT and `bundle.sh` embeds/signs it at
-  `Contents/PlugIns/QuietControlWidget.appex`. Sandbox/App Group entitlement limits and
-  live widget-gallery smoke remain documented in [docs/APP_INTENTS.md](docs/APP_INTENTS.md).
+  `Contents/PlugIns/QuietControlWidget.appex`. Smoke found unentitled ad-hoc builds
+  could not write the non-nil App Group container path; `defaultURL` now falls back
+  to Application Support when the group container is not writable/creatable (unit
+  test added), and a disconnected snapshot wrote successfully. Live widget-gallery/
+  timeline verification remains pending GUI/Xcode smoke (see
+  [docs/APP_INTENTS.md](docs/APP_INTENTS.md)).
 
 ### Local Smart EQ (QC-23)
 
@@ -857,9 +916,15 @@ app must be available to LaunchServices (`open` launches it if not running).
   guards/wire policy, mapping precedence/store recovery, controller/AppModel
   flows (including real `HeadphoneSession` + `VirtualHeadphone` end-to-end and
   rules precedence), presentation/localized keys, privacy/no-network guards.
-  Live Gen 1 `5.6` format/latency/AVRCP metadata, audible/read-back Smart EQ
-  apply, and disable fallback restore remain for orchestrator hardware smoke; no
-  hardware verification is claimed here.
+  Live Gen 1 `5.6` probe/smoke verified the unavailable path: GET returned
+  `ERROR [05]` (`OpNotSupported`) and START `[00]`/`[]`/`[01]` returned
+  `PROCESSING` then `ERROR [06]` (`InvalidData`) with no `STATUS` attribute
+  records, so the panel showed “Now playing unavailable” with confirmed EQ
+  unchanged and no retries/writes; mappings/settings persistence and disable
+  state worked (`docs/hardware-notes.md` #23). Real AVRCP metadata decode,
+  track-change debounce, mapped-preset apply, fallback/manual-pause/rules
+  precedence on hardware remain unverified; issue #23 retains
+  `blocked`/`hardware-needed`.
 
 ### Read-only BLE probe
 
@@ -914,17 +979,24 @@ test -x build/QuietControl.app/Contents/Helpers/quietcontrol
 test -x build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget
 build/QuietControl.app/Contents/Helpers/quietcontrol --version
 ./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
+./scripts/check-no-network.sh      # no network frameworks/APIs/endpoints in Sources
 ```
 
 CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
-plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and a
-CI grep step keep `BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` free of
-CoreBluetooth and IOBluetooth imports; source guards also keep `CoreAudio`/`MacAudio`
-imports isolated to `Sources/MacAudio`, and `MacAudio` free of Bluetooth/protocol/UI
-imports. `MacAudioTests`, `MacAudioAppModelTests`, and `MacAudioPresentationTests`
+plist and signature checks on a GitHub-hosted macOS runner. Source guard tests and
+CI grep steps keep `BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` free of
+CoreBluetooth and IOBluetooth imports; keep `CoreAudio`/`MacAudio`
+imports isolated to `Sources/MacAudio`; keep `MacAudio` free of Bluetooth/protocol/UI
+imports; enforce no network frameworks/APIs/endpoints (only the static GitHub
+repo/docs/issues/notices link constants in `AppPresentation.swift` are allowed and
+opened in the browser on user click); and keep required docs/templates present via a
+Swift Testing docs guard. `MacAudioTests`, `MacAudioAppModelTests`, and `MacAudioPresentationTests`
 cover UID/name matching, HAL-provider abstraction/default switching/read-back,
 polling/cancellation, source-switch integration, UI states, and localized copy with
-fake providers (no real audio defaults are changed by tests).
+fake providers (no real audio defaults are changed by tests). See
+[`docs/BMAP.md`](docs/BMAP.md), [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md),
+[`CONTRIBUTING.md`](CONTRIBUTING.md), and [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md)
+for detailed protocol/privacy/testing/contributor documentation.
 
 Tests can import the Foundation-only `VirtualHeadphone` library: a deterministic
 in-memory BMAP headphone implementing `BmapTransport` with default responders for
@@ -962,7 +1034,7 @@ for unknown products) and the guarded write profile/write gate are exposed throu
 `DeviceCapabilities` (`immersivePath`, `immersiveWriteProfile`, `immersiveWritesEnabled`,
 `supportsImmersiveWrites`). QC-14 adds `ImmersiveAudioController` plus
 `readImmersive()`, `resolveImmersiveMode()`, and guarded `setImmersive(_:)`: Gen 1 `5.15`
-writes are enabled by default pending hardware verification; Gen 2/Earbuds 2 `31.10`
+writes are enabled by default and live-verified on firmware `1.6.7+g6ebabd2`; Gen 2/Earbuds 2 `31.10`
 writes are gated off by default (read-only resolution still allowed) and can only be
 enabled through the documented per-product capability override. Whole `withLink`
 operations are serialized so guarded read/resolve/write sequences cannot interleave.
@@ -1005,8 +1077,94 @@ connection generation. Transports are injected through
 `HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)
-rather than XCTest: the Xcode Command Line Tools toolchain ships `Testing` but not
-`XCTest`, and XCTest is not needed for these pure logic tests.
+rather than XCTest: the Command Line Tools toolchain ships `Testing` but not
+`XCTest`, and XCTest is not needed for these pure logic tests. The test suite includes
+source guards for module imports, no-network/no-MediaRemote/no-AppleScript tokens,
+widget boundaries, required docs/templates, and Smart EQ privacy.
+
+## Privacy and security
+
+- **No network, telemetry, analytics, accounts, or third-party dependencies.**
+  QuietControl stores only local JSON settings under
+  `~/Library/Application Support/QuietControl/` (`rules.json`, `smart-eq.json`,
+  `hotkeys.json`, `connection.json`, `custom-eq-presets.json`,
+  `widget-snapshot.json`) and uses macOS unified logging under subsystem
+  `io.github.narendran-kannan.quietcontrol`. Smart EQ track metadata stays in memory
+  only and is never persisted/logged. Static GitHub repo/docs/issues/notices links are
+  opened in the browser only when you click them. See [`PRIVACY.md`](PRIVACY.md) for the
+  exact storage inventory and what is never collected.
+- **Reporting security issues:** use GitHub Security Advisories on the repository
+  (`https://github.com/narendran-kannan/quietcontrol/security/advisories/new`); do not
+  post sensitive captures in public issues. See [`SECURITY.md`](SECURITY.md) for scope,
+  supported versions (pre-1.0 `main` only; v1 planned), local-only network policy, and
+  trace/fixture redaction rules.
+
+## Troubleshooting
+
+- **Build/test on Command Line Tools only:** `swift build`, `swift test`,
+  `swift build -c release`, and `./scripts/bundle.sh --no-sign` need only Swift 6.4+
+  CLT; do not run `xcodebuild`. `Package.swift` adds the CLT Swift Testing plugin path
+  automatically. If a CLT command fails to find `Testing`, verify
+  `/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` exists (the
+  `cltTestingPluginPath` in `Package.swift`).
+- **App Intents/Shortcuts metadata missing:** expected in CLT-only builds;
+  `appintentsmetadataprocessor`/`ExtractAppIntentsMetadata` ships with full Xcode and is
+  not run by SwiftPM. `bundle.sh` logs this instead of faking metadata. Follow
+  [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md) for the Xcode build steps; do not expect
+  Shortcuts action discovery from a `--no-sign` CLT bundle.
+- **Bluetooth TCC prompt / denied permission:** the first panel-open/connect or
+  `quietcontrol-probe` run prompts for Bluetooth. If manually denied, macOS may cache the
+  denial; quit and relaunch (or reset Bluetooth permission in System Settings/Privacy &
+  Security as needed) and use a generous first-run timeout (the probe used 10–15 s;
+  panel connect is 10 s). A pending prompt can time out gracefully into reconnect.
+- **Ad-hoc signature / Gatekeeper:** `bundle.sh --no-sign` ad-hoc signs the app/CLI/
+  widget; `codesign --verify --deep --strict --verbose=2 build/QuietControl.app` should
+  pass. There are no notarized binaries yet (#26); self-built/ad-hoc apps are not
+  notarized. Re-signing/rebuilding changes the app identity, so Bluetooth/Launch at
+  Login permissions or login-item registration may need to be re-granted; for Launch at
+  Login, use a copy in `/Applications` rather than running from `.build`.
+- **Headphones asleep / not found:** wake the headphones (or connect them once), check
+  they are in range and not held by another host; the app shows unavailable/retrying
+  states rather than pretending connected. Powering headphones off/on triggers
+  reconnect when active; closing the panel releases the link after the 45 s idle
+  timeout.
+- **Classic RFCOMM busy/refused:** opening RFCOMM can wake headphones/bring up Classic
+  audio, and only one RFCOMM client can hold the channel. Quit the Bose phone app/other
+  control tool or use BLE; fallback is off by default and failures are terminal for that
+  attempt with no retry loop. `connection.json` corrupt/unsupported versions recover to
+  off with an error.
+- **Mac audio false negative:** if macOS exposes a renamed Bose output whose UID/name
+  does not match the local-address/name heuristics, the app may show “Mac audio
+  unavailable” while the output is actually selected; it does not select a wrong device.
+  Use **Open Bluetooth Settings** to connect audio, or click **Use This Mac** when a
+  matched candidate appears. See `docs/hardware-notes.md` #19/#20.
+- **No remembered hosts / source switching unsupported on Gen 1:** live Gen 1
+  firmware `1.6.7+g6ebabd2` times out `4.4`/`4.5` and returns `FuncNotSupported` for
+  `4.12`; the panel shows partial-failure/unsupported copy without guessing hosts or
+  sending unsafe disconnects. This is a firmware limitation documented in
+  [`docs/BMAP.md`](docs/BMAP.md), not a silent failure.
+- **Corrupt local settings:** each JSON store recovers to safe defaults and surfaces an
+  error in its sheet/section (rules, Smart EQ, hotkeys, connection, custom EQ presets);
+  delete the relevant file under `Application Support/QuietControl/` to reset it.
+- **Logs for a report:** use `log show --last 15m --info --debug --style compact
+  --predicate 'subsystem == "io.github.narendran-kannan.quietcontrol"'` and sanitize
+  MACs/serials/device names/UUIDs/track metadata before posting; see
+  [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md).
+
+## Disclaimer, licence and acknowledgements
+
+QuietControl is an independent, unofficial open-source project. It is **not affiliated
+with, endorsed by, or sponsored by Bose Corporation.** Bose, QuietComfort, QC Ultra, and
+related marks are trademarks of Bose Corporation, used only to describe compatible
+hardware. Use at your own risk; see [`LICENSE`](LICENSE).
+
+- Licence: MIT (`LICENSE`).
+- Acknowledgements/provenance: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) (no
+  third-party code copied; MIT reference projects consulted for protocol/design facts;
+  no ANCBuddy/Bose code or assets).
+- ADR: [`docs/adr/0001-base-stack-and-licensing.md`](docs/adr/0001-base-stack-and-licensing.md).
+- The app's About sheet includes repository, documentation, issues, MIT/disclaimer copy,
+  and an Acknowledgements link to `THIRD_PARTY_NOTICES.md`.
 
 ## Licence
 

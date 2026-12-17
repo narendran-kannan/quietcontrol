@@ -1,5 +1,17 @@
 # Architecture and test harness
 
+## Documentation map
+
+- [`BMAP.md`](BMAP.md) — maintained BMAP packet/transport/operation reference,
+  verification status/evidence, capability matrix, and safety caveats.
+- [`HARDWARE_TESTING.md`](HARDWARE_TESTING.md) and
+  [`hardware-notes.md`](hardware-notes.md) — test matrix/checklist, safe
+  testing rules, log collection/sanitization, and the sanitized live evidence
+  log.
+- [`../PRIVACY.md`](../PRIVACY.md), [`../SECURITY.md`](../SECURITY.md), and
+  [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — local storage inventory,
+  vulnerability reporting/local-only network policy, and contributor workflow.
+
 ## Module boundaries
 
 ```
