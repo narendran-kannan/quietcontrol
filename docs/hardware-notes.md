@@ -469,7 +469,7 @@ never recorded here.
 
 ## 2026-12-17 — Smart EQ / now-playing Gen 1 probe + GUI smoke (#23)
 
-- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, fvariant
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant
   `0x01`, firmware `1.6.7+g6ebabd2`; macOS 27.
 - **BMAP `5.6` raw probe (read-only enumeration; no EQ/settings writes):**
   - `5.6` GET returned `ERROR [05]` (`OpNotSupported`).
