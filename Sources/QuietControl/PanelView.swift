@@ -80,6 +80,21 @@ struct PanelView: View {
             },
             onDismissPairingError: {
               model.dismissPairingError()
+            },
+            onMacAudioRefresh: {
+              Task { await model.refreshMacAudio() }
+            },
+            onMacAudioUseThisMac: {
+              Task { await model.useThisMac() }
+            },
+            onMacAudioCancel: {
+              Task { await model.cancelMacAudioRecovery() }
+            },
+            onMacAudioRetry: {
+              Task { await model.retryMacAudio() }
+            },
+            onMacAudioOpenBluetoothSettings: {
+              model.openBluetoothSettings()
             }
           )
           ForEach(model.placeholders, id: \.id) { section in
@@ -1101,6 +1116,11 @@ struct AudioSourcesSectionView: View {
   let onCancelPairing: () -> Void
   let onRetryPairing: () -> Void
   let onDismissPairingError: () -> Void
+  let onMacAudioRefresh: () -> Void
+  let onMacAudioUseThisMac: () -> Void
+  let onMacAudioCancel: () -> Void
+  let onMacAudioRetry: () -> Void
+  let onMacAudioOpenBluetoothSettings: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -1398,6 +1418,17 @@ struct AudioSourcesSectionView: View {
         }
       }
 
+      if let macAudio = presentation.macAudio {
+        MacAudioRowView(
+          presentation: macAudio,
+          onRefresh: onMacAudioRefresh,
+          onUseThisMac: onMacAudioUseThisMac,
+          onCancel: onMacAudioCancel,
+          onRetry: onMacAudioRetry,
+          onOpenBluetoothSettings: onMacAudioOpenBluetoothSettings
+        )
+      }
+
       Divider().opacity(0.5)
 
       VStack(alignment: .leading, spacing: 6) {
@@ -1570,6 +1601,228 @@ struct AudioSourcesSectionView: View {
     .accessibilityLabel(Text(presentation.accessibilityLabel))
     .accessibilityValue(Text(presentation.sectionAccessibilityValue))
     .accessibilityIdentifier(presentation.accessibilityIdentifier)
+  }
+}
+
+/// Compact Mac audio row inside the Audio Sources section (QC-19). Shows the
+/// observed macOS default output, Bose candidate/confidence, Use This Mac,
+/// missing guidance with Open Bluetooth Settings/Retry, recovery polling with
+/// Stop, errors, and the active-source note. SF Symbols only; no CoreAudio
+/// imports in views.
+private struct MacAudioRowView: View {
+  let presentation: MacAudioPresentation
+  let onRefresh: () -> Void
+  let onUseThisMac: () -> Void
+  let onCancel: () -> Void
+  let onRetry: () -> Void
+  let onOpenBluetoothSettings: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Image(systemName: "hifispeaker")
+          .font(.caption)
+          .accessibilityHidden(true)
+        Text(presentation.defaultOutputText ?? presentation.title)
+          .font(.callout.weight(.medium))
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(
+            presentation.defaultOutputIdentifier ?? "macAudio.defaultOutput")
+        Spacer(minLength: 4)
+        Button(action: onRefresh) {
+          HStack(spacing: 4) {
+            if presentation.refreshAction.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+            } else {
+              Image(systemName: presentation.refreshAction.systemImage)
+                .accessibilityHidden(true)
+            }
+            Text(presentation.refreshAction.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.refreshAction.isEnabled)
+        .help(presentation.refreshAction.help)
+        .accessibilityLabel(Text(presentation.refreshAction.title))
+        .accessibilityHint(Text(presentation.refreshAction.help))
+        .accessibilityIdentifier(presentation.refreshAction.accessibilityIdentifier)
+      }
+
+      if let stateText = presentation.stateText,
+        let stateIdentifier = presentation.stateIdentifier
+      {
+        HStack(spacing: 6) {
+          Image(systemName: iconName(for: stateIdentifier))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          Text(stateText)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(stateIdentifier)
+      }
+
+      if let confidenceText = presentation.matchConfidenceText,
+        let confidenceIdentifier = presentation.matchConfidenceIdentifier
+      {
+        Text(confidenceText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(confidenceIdentifier)
+      }
+
+      if let recoveryText = presentation.recoveryStatusText,
+        let recoveryIdentifier = presentation.recoveryStatusIdentifier
+      {
+        HStack(alignment: .top, spacing: 6) {
+          if presentation.showsProgress {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityLabel(Text(recoveryText))
+              .accessibilityIdentifier("macAudio.spinner")
+          }
+          Text(recoveryText)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 4)
+          if let stop = presentation.stopAction {
+            Button(action: onCancel) {
+              Label(stop.title, systemImage: stop.systemImage)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!stop.isEnabled)
+            .help(stop.help)
+            .accessibilityLabel(Text(stop.title))
+            .accessibilityHint(Text(stop.help))
+            .accessibilityIdentifier(stop.accessibilityIdentifier)
+          }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(recoveryIdentifier)
+      }
+
+      if presentation.hasBoseCandidate, !presentation.isUsingThisMac,
+        let useAction = presentation.useThisMacAction
+      {
+        Button(action: onUseThisMac) {
+          Label(useAction.title, systemImage: useAction.systemImage)
+            .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!useAction.isEnabled)
+        .help(useAction.help)
+        .accessibilityLabel(Text(useAction.title))
+        .accessibilityHint(Text(useAction.help))
+        .accessibilityIdentifier(useAction.accessibilityIdentifier)
+      }
+
+      if let guidance = presentation.guidanceText,
+        let guidanceIdentifier = presentation.guidanceIdentifier
+      {
+        Text(guidance)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(guidanceIdentifier)
+      }
+
+      if let errorText = presentation.errorText,
+        let errorIdentifier = presentation.errorIdentifier
+      {
+        HStack(alignment: .top, spacing: 6) {
+          Image(systemName: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          Text(errorText)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(errorIdentifier)
+      }
+
+      if presentation.openBluetoothSettingsAction != nil || presentation.retryAction != nil {
+        HStack(spacing: 8) {
+          if let open = presentation.openBluetoothSettingsAction {
+            Button(action: onOpenBluetoothSettings) {
+              Label(open.title, systemImage: open.systemImage)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!open.isEnabled)
+            .help(open.help)
+            .accessibilityLabel(Text(open.title))
+            .accessibilityHint(Text(open.help))
+            .accessibilityIdentifier(open.accessibilityIdentifier)
+          }
+          if let retry = presentation.retryAction {
+            Button(action: onRetry) {
+              Label(retry.title, systemImage: retry.systemImage)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!retry.isEnabled)
+            .help(retry.help)
+            .accessibilityLabel(Text(retry.title))
+            .accessibilityHint(Text(retry.help))
+            .accessibilityIdentifier(retry.accessibilityIdentifier)
+          }
+        }
+      }
+
+      if let noteText = presentation.noteText,
+        let noteIdentifier = presentation.noteIdentifier
+      {
+        HStack(alignment: .top, spacing: 6) {
+          Image(systemName: "info.circle")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          Text(noteText)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(noteIdentifier)
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.05),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityValue(Text(presentation.accessibilityValue))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
+  }
+
+  private func iconName(for stateIdentifier: String) -> String {
+    switch stateIdentifier {
+    case "macAudio.usingThisMac": "checkmark.circle"
+    case "macAudio.unavailable": "exclamationmark.triangle"
+    default: "hifispeaker.2"
+    }
   }
 }
 

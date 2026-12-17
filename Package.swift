@@ -10,7 +10,8 @@
 //   VirtualHeadphone Foundation + BmapCore/BmapLink (no Bluetooth imports);
 //                deterministic in-memory BMAP headphone simulator for tests.
 //   BmapBLE      CoreBluetooth + BmapCore.
-//   MacAudio     CoreAudio + BmapCore.
+//   MacAudio     CoreAudio + Foundation + BmapCore (no Bluetooth/CoreBluetooth/
+//                IOBluetooth/BmapLink/BmapSession/SwiftUI imports).
 //   QuietControlAutomation Foundation only; shared URL grammar, CLI parser/driver,
 //                and build identity used by both the app and the CLI.
 //   QuietControl menu-bar app.
@@ -103,7 +104,8 @@ let package = Package(
   .testTarget(
     name: "BmapBLETests", dependencies: ["BmapBLE", "BmapCore", "BmapLink", "VirtualHeadphone"],
     swiftSettings: testSwiftSettings),
-  .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
+  .testTarget(
+    name: "MacAudioTests", dependencies: ["MacAudio", "BmapCore"], swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlAutomationTests", dependencies: ["QuietControlAutomation"],
     swiftSettings: testSwiftSettings),
@@ -111,7 +113,7 @@ let package = Package(
     name: "QuietControlTests",
     dependencies: [
       "QuietControl", "QuietControlAutomation", "BmapCore", "BmapLink", "BmapSession", "BmapBLE",
-      "VirtualHeadphone",
+      "MacAudio", "VirtualHeadphone",
     ],
     swiftSettings: testSwiftSettings),
   ],

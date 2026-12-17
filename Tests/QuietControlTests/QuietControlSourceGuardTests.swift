@@ -39,7 +39,7 @@ import Testing
       }
       .joined(separator: "\n")
     let source = code.lowercased()
-    for framework in ["corebluetooth", "iobluetooth", "bmapble"] {
+    for framework in ["corebluetooth", "iobluetooth", "bmapble", "coreaudio"] {
       #expect(
         !source.contains("import \(framework)"),
         "\(file.lastPathComponent) must not import \(framework)"
@@ -52,6 +52,33 @@ import Testing
     scanned += 1
   }
   #expect(scanned > 0, "Expected QuietControl Swift sources to be scanned")
+}
+
+/// Foundation-only modules must not import CoreAudio/MacAudio; CoreAudio stays
+/// isolated to the MacAudio module.
+@Test func coreAudioImportsStayIsolatedToMacAudioModule() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let sources = repositoryRoot.appending(path: "Sources")
+  let foundationModules = [
+    "BmapCore", "BmapLink", "BmapSession", "VirtualHeadphone",
+    "QuietControlAutomation", "QuietControlCLI",
+  ]
+  for module in foundationModules {
+    let directory = sources.appending(path: module)
+    let files = try FileManager.default.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: nil)
+    for file in files where file.pathExtension == "swift" {
+      let contents = try String(contentsOf: file, encoding: .utf8)
+      for framework in ["CoreAudio", "MacAudio"] {
+        #expect(
+          !contents.contains("import \(framework)"),
+          "\(module)/\(file.lastPathComponent) must not import \(framework)")
+      }
+    }
+  }
 }
 
 /// ServiceManagement stays isolated to the Launch at Login production adapter.

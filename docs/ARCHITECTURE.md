@@ -6,11 +6,13 @@
 QuietControl (SwiftUI views + AppModel + AppKit status item/popover)
   ├── QuietControlAutomation (Foundation-only URL grammar, CLI parser/driver, build identity)
   │     └── QuietControlCLI executable (`quietcontrol` product) → /usr/bin/open -g
-  └── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
-        └── BmapLink (single-flight request broker, events, timeouts)
-              └── BmapTransport (raw BMAP packet bytes in both directions)
-                    ├── BmapBLE (CoreBluetooth, FEBE service)
-                    └── VirtualHeadphone (Foundation-only in-memory simulator)
+  ├── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
+  │     └── BmapLink (single-flight request broker, events, timeouts)
+  │           └── BmapTransport (raw BMAP packet bytes in both directions)
+  │                 ├── BmapBLE (CoreBluetooth, FEBE service)
+  │                 └── VirtualHeadphone (Foundation-only in-memory simulator)
+  └── MacAudio (CoreAudio HAL outputs, Bose matching, default switch, recovery)
+        └── BmapCore (DeviceAddress only; no Bluetooth APIs)
 BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
 ```
 
@@ -18,8 +20,12 @@ BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
 `QuietControlAutomation`, and `QuietControlCLI` must not import CoreBluetooth or
 IOBluetooth; `QuietControlAutomation`/`QuietControlCLI` are Foundation-only (no
 SwiftUI/AppKit/ServiceManagement). `ServiceManagement` is imported only by
-`Sources/QuietControl/LaunchAtLogin.swift`. Source guard tests and the CI grep
-enforce these boundaries. `VirtualHeadphone` is a **library target/product** (not
+`Sources/QuietControl/LaunchAtLogin.swift`. `MacAudio` is CoreAudio + Foundation +
+`BmapCore` only; it must not import CoreBluetooth/IOBluetooth/BmapBLE/BmapLink/
+BmapSession/SwiftUI/AppKit, and Foundation-only modules must not import
+CoreAudio/MacAudio. `QuietControl` views/AppModel use the `MacAudio` abstraction
+without importing CoreAudio directly. Source guard tests and the CI grep enforce
+these boundaries. `VirtualHeadphone` is a **library target/product** (not
 test code) so `BmapLinkTests`, `BmapSessionTests`, `BmapBLETests`, and app/UI
 model tests can import it.
 
@@ -681,6 +687,116 @@ APFS).
   post-pairing source refreshes may show partial-failure copy. Hardware smoke
   (enter pairing mode, observe RESULT/GET state, cancel, linked-host behavior)
   remains for the orchestrator; no live Bluetooth verification is claimed.
+
+## Mac audio output monitor and recovery (QC-19)
+
+- **Module/models:** `Sources/MacAudio/` defines `MacAudio.version = "0.2.0"`,
+  `AudioOutputDeviceID` (wrapper over CoreAudio device id), `AudioDeviceDescriptor`
+  (id/name/uid/input+output channel counts; `isOutput` is output channels > 0),
+  `BoseMatchKind` (`.uidExact` high confidence / `.nameHeuristic` low confidence),
+  `BoseOutputMatch`, `AudioOutputDevice` (id, name, uid, isOutput,
+  isBoseCandidate, boseMatchKind, isDefault), `MacAudioOutputSnapshot` (sorted
+  outputs, defaultOutputID/defaultOutput, deterministic boseCandidates/preferred
+  match, timestamp, `isUsingBoseOutput` only when CoreAudio says the default is
+  a matched Bose candidate), `MacAudioFailure` (typed enumeration/read/switch
+  OSStatus failures, deviceNotFound, notOutputDevice, readBackMismatch,
+  missingBoseOutput, cancelled, busy, failed), and
+  `AudioDeviceProviding`/`NoopAudioDeviceProvider`.
+- **CoreAudio provider/monitor:** `CoreAudioDeviceProvider` enumerates via
+  `kAudioHardwarePropertyDevices`, filters output-capable devices via output-scope
+  `kAudioDevicePropertyStreamConfiguration` channels, reads CFString name
+  (`kAudioObjectPropertyName` fallback `kAudioDevicePropertyDeviceNameCFString`)
+  and UID (`kAudioDevicePropertyDeviceUID`) defensively with no force unwraps,
+  and reads/sets the default output via
+  `kAudioHardwarePropertyDefaultOutputDevice` with
+  `AudioObjectGetPropertyData`/`AudioObjectSetPropertyData`.
+  `kAudioHardwarePropertyDefaultSystemOutputDevice` is intentionally not written
+  (alert/system-sound routing stays under the user's separate preference). No
+  audio capture/microphone recording or special permissions; provider init is
+  inert and no CoreAudio calls happen at app launch. Change observation uses
+  CoreAudio property listener blocks on the system object for devices + default
+  output on a private serial queue, with token-based removal and `deinit`
+  cleanup; `MacAudioMonitor` wraps enumeration/snapshot/default get/set with
+  read-back verification and starts/stops a single listener registration.
+- **UID/name matching:** `BoseAudioOutputUID` formats/compares
+  `<ADDR-WITH-HYPHENS-UPPERCASED>:output` from a BmapCore `DeviceAddress`, raw
+  six bytes, or colon/hyphen/space/compact address strings (case-insensitive,
+  leading zeros preserved, invalid inputs -> nil). `MacAudioOutputMatcher`:
+  when a local Bluetooth address is known (cached from `4.9` `thisMacAddress`
+  for the launch), only exact UID matches are Bose candidates (high confidence;
+  renamed devices still match; no name fallback and no guessing). When unknown,
+  only conservative Bose name terms (`bose`, `quietcomfort`, `quiet comfort`,
+  `qc ultra`, `qc35`, `qc45`, `qc earbuds`, `soundlink`) on output-capable,
+  non-built-in, non-`:input` descriptors are low-confidence candidates; a
+  renamed device yields no candidate. Built-in speakers/mics and input-only
+  devices are never matched; outputs are sorted by name/id and multiple
+  candidates deterministically prefer confidence, then current default, then
+  name/id.
+- **Recovery:** `MacAudioRecoveryController` (`MacAudioClock` injectable
+  monotonic clock; default poll 500 ms, timeout 8 s) polls for a candidate,
+  checks Task cancellation before every enumeration/set/sleep, and invokes
+  `setDefaultOutputDevice` only for a matched Bose candidate. Results are
+  `.alreadyUsingBose` (zero writes), `.switched` (read-back verified),
+  `.missingOutput` (bounded window expired), `.requiresConfirmation` (automatic
+  trigger found only a low-confidence name match, zero writes), `.cancelled`,
+  or `.failed(MacAudioFailure)` (enumeration/set/read-back mismatch typed).
+  Explicit user action may switch the deterministic preferred low-confidence
+  name candidate because its name is shown; automatic recovery switches only
+  high-confidence `.uidExact` matches. Non-Bose outputs are never selected.
+- **App state/actions:** `MacAudioStatus.swift` holds snapshot/timestamp/
+  isRefreshing/isRecovering/trigger/recoveryResult/failure; `BmapMacAudioClock`
+  adapts the existing injectable `BmapClock`. `AppModel` exposes
+  `refreshMacAudio()`, `useThisMac()`, `recoverMacAudio()`, `retryMacAudio()`,
+  and `cancelMacAudioRecovery()`. Explicit test initializers default to
+  `NoopAudioDeviceProvider` + zero-wait recovery so existing/new tests never
+  touch real CoreAudio or leave polling tasks; production `AppModel()` injects
+  `CoreAudioDeviceProvider` + the 8 s default. Local address is cached from
+  `AudioSourcesSnapshot.thisMacAddress` (and switch completion snapshots) for
+  the launch. Mac audio refreshes on panel open and shared debounced panel
+  refresh, URL `status`, app activation, after source-switch completion, after
+  pairing source refreshes, and when the cached local address changes. Change
+  observation starts on first use and stops on panel close/shutdown/quit;
+  disconnect/reconnect/product change/shutdown/quit cancel in-flight recovery
+  with token/serial guards, while panel close keeps the bounded recovery task
+  alive (shown on reopen). Automatic recovery is started only in
+  `handleAudioSourceSwitchResult(.completed)` when `target` equals this Mac's
+  local address (from completion snapshot or cached `4.9`), runs in the
+  background so switch completion is not delayed, and never runs on launch,
+  connect/ready, panel open, other-host switches, or failed/declined/unsupported
+  switches. `AppModel` exposes `macAudioStatus` and `audioSources.macAudio`.
+- **UI:** `MacAudioPresentation` + `MacAudioRowView` inside
+  `AudioSourcesSectionView` (340×620 scrollable panel unchanged) show observed
+  default output (“Mac audio: `<name>`” / no output), Bose candidate/confidence
+  (Matched by device ID/name), Use This Mac/Using This Mac, Mac audio
+  unavailable + guidance + Open Bluetooth Settings (existing injectable
+  `URLOpening` opening `x-apple.systempreferences:com.apple.BluetoothSettings`)
+  + Retry + Refresh, recovery polling (“Looking for Mac audio…”) with Stop,
+  stopped/name-confirmation/checking status, errors, and active-source note
+  (not This Mac / active source unreported). All copy is localized in
+  `en.lproj/Localizable.strings` via `L10n`; SF Symbols only; identifiers include
+  `macAudio.row`, `macAudio.defaultOutput`, `macAudio.candidate`,
+  `macAudio.matchConfidence`, `macAudio.useThisMacButton`,
+  `macAudio.usingThisMac`, `macAudio.unavailable`, `macAudio.guidance`,
+  `macAudio.openBluetoothSettingsButton`, `macAudio.refreshButton`,
+  `macAudio.retryButton`, `macAudio.stopButton`, `macAudio.error`,
+  `macAudio.note`, `macAudio.recoveryStatus`.
+- **Tests/limits:** `MacAudioTests` cover address/UID formatting and matching
+  confidence, renamed/built-in/non-output/multiple-candidate cases, monitor
+  enumeration/default switching/read-back/errors/listener cleanup, bounded
+  polling success/timeout/cancellation and never switching non-Bose, plus a safe
+  read-only CoreAudio provider smoke and import-boundary guard. Shared
+  `FakeAudioDeviceProvider` lives in `TestSupport.swift`; `MacAudioAppModelTests`
+  cover refresh/useThisMac/missing/Retry/Open Bluetooth Settings, polling/
+  cancellation, source-switch auto-recovery (only for This Mac; not other host/
+  launch/failed/declined/unsupported), unknown-address name fallback requiring
+  confirmation, provider/read-back errors, panel-close/disconnect/shutdown and
+  product-change lifecycle guards, observation refresh/cleanup, and pairing
+  source refresh. `MacAudioPresentationTests` + `AppStringsTests` cover all row
+  states/identifiers/notes/localized keys; source guard tests keep CoreAudio
+  isolated to `Sources/MacAudio`. No hardware verification is claimed: real
+  CoreAudio output enumeration, actual Bose UID/name patterns/Classic audio
+  profile availability, default switching/read-back, and GUI recovery behavior
+  remain for orchestrator hardware smoke; issue #19 stays open.
 
 ## Listening modes (QC-12)
 

@@ -983,6 +983,60 @@ enum L10n {
   static var sectionAudioSourcesDetail: String { string("section.audioSources.detail") }
   static var sectionPlaceholderBadge: String { string("section.placeholderBadge") }
 
+  // MARK: Mac audio (QC-19)
+
+  static var sectionMacAudioTitle: String { string("section.macAudio.title") }
+  static var macAudioAccessibilityLabel: String { string("macAudio.accessibility.label") }
+  static var macAudioUsingThisMac: String { string("macAudio.usingThisMac") }
+  static var macAudioRefreshButton: String { string("macAudio.refreshButton") }
+  static var macAudioRefreshHelp: String { string("macAudio.refreshHelp") }
+  static var macAudioUseThisMacButton: String { string("macAudio.useThisMacButton") }
+  static var macAudioUnavailable: String { string("macAudio.unavailable") }
+  static var macAudioGuidanceMissing: String { string("macAudio.guidance.missing") }
+  static var macAudioOpenBluetoothSettingsButton: String {
+    string("macAudio.openBluetoothSettingsButton")
+  }
+  static var macAudioOpenBluetoothSettingsHelp: String {
+    string("macAudio.openBluetoothSettingsHelp")
+  }
+  static var macAudioRetryButton: String { string("macAudio.retryButton") }
+  static var macAudioRetryHelp: String { string("macAudio.retryHelp") }
+  static var macAudioStopButton: String { string("macAudio.stopButton") }
+  static var macAudioStopHelp: String { string("macAudio.stopHelp") }
+  static var macAudioLookingForOutput: String { string("macAudio.lookingForOutput") }
+  static var macAudioChecking: String { string("macAudio.checking") }
+  static var macAudioStoppedLooking: String { string("macAudio.stoppedLooking") }
+  static var macAudioDefaultOutputNone: String { string("macAudio.defaultOutput.none") }
+  static var macAudioMatchUID: String { string("macAudio.match.uid") }
+  static var macAudioMatchName: String { string("macAudio.match.name") }
+  static var macAudioNoteOtherSource: String { string("macAudio.note.otherSource") }
+  static var macAudioNoteUnreported: String { string("macAudio.note.unreported") }
+  static var macAudioErrorEnumeration: String { string("macAudio.error.enumeration") }
+  static var macAudioErrorDefaultOutputRead: String { string("macAudio.error.defaultOutputRead") }
+  static var macAudioErrorSwitch: String { string("macAudio.error.switch") }
+  static var macAudioErrorDeviceNotFound: String { string("macAudio.error.deviceNotFound") }
+  static var macAudioErrorNotOutput: String { string("macAudio.error.notOutput") }
+  static var macAudioErrorMissing: String { string("macAudio.error.missing") }
+  static var macAudioErrorCancelled: String { string("macAudio.error.cancelled") }
+  static var macAudioErrorBusy: String { string("macAudio.error.busy") }
+  static var macAudioErrorGeneric: String { string("macAudio.error.generic") }
+
+  static func macAudioDefaultOutput(_ name: String) -> String {
+    format("macAudio.defaultOutputFormat", name)
+  }
+
+  static func macAudioCandidate(_ name: String) -> String {
+    format("macAudio.candidateFormat", name)
+  }
+
+  static func macAudioUseThisMacHelp(_ name: String) -> String {
+    format("macAudio.useThisMacHelpFormat", name)
+  }
+
+  static func macAudioConfirmByName(_ name: String) -> String {
+    format("macAudio.confirmByNameFormat", name)
+  }
+
   // MARK: Footer
 
   static var footerLaunchAtLogin: String { string("footer.launchAtLogin") }

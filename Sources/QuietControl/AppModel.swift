@@ -3,6 +3,7 @@ import BmapCore
 import BmapLink
 import BmapSession
 import Foundation
+import MacAudio
 import Observation
 import QuietControlAutomation
 
@@ -213,6 +214,7 @@ final class AppModel {
   private(set) var audioSourcesStatus: AudioSourcesStatus = .empty
   private(set) var audioSourceSwitchStatus: AudioSourceSwitchStatus = .empty
   private(set) var pairingStatus: PairingStatus = .initial
+  private(set) var macAudioStatus: MacAudioStatus = .empty
   private(set) var isRefreshingAudioSources = false
   private(set) var eqDraftValues: [EQBand: Int] = [:]
   private(set) var customEQPresets: [CustomEQPreset] = []
@@ -279,6 +281,13 @@ final class AppModel {
   @ObservationIgnored private var pairingRefreshTask: Task<PairingReadResult, Error>?
   @ObservationIgnored private var pairingOperationToken: UUID?
   @ObservationIgnored private var pairingSourceRefreshPending = false
+  @ObservationIgnored private let macAudioMonitor: MacAudioMonitor
+  @ObservationIgnored private let macAudioRecoveryController: MacAudioRecoveryController
+  @ObservationIgnored private var macAudioLocalAddress: DeviceAddress?
+  @ObservationIgnored private var macAudioUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var macAudioRecoveryTask: Task<Void, Never>?
+  @ObservationIgnored private var macAudioRecoveryToken: UUID?
+  @ObservationIgnored private var macAudioObserving = false
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
@@ -346,8 +355,13 @@ final class AppModel {
       isReady: isReady,
       isRefreshing: isRefreshingAudioSources,
       switchStatus: audioSourceSwitchStatus,
-      pairingStatus: pairingStatus
+      pairingStatus: pairingStatus,
+      macAudioStatus: macAudioStatus
     )
+  }
+
+  var macAudio: MacAudioPresentation? {
+    audioSources.macAudio
   }
 
   /// Alias for `sound` matching the EQ naming used by `EQStatus`.
@@ -426,6 +440,10 @@ final class AppModel {
     panelPresenter: (@MainActor @Sendable () -> Void)? = nil,
     terminator: @escaping @MainActor @Sendable () -> Void = { NSApp.terminate(nil) },
     clock: any BmapClock = BmapSystemClock(),
+    macAudioProvider: any AudioDeviceProviding = NoopAudioDeviceProvider(),
+    macAudioConfiguration: MacAudioRecoveryConfiguration = MacAudioRecoveryConfiguration(
+      pollInterval: .milliseconds(500), timeout: .zero),
+    macAudioClock: (any MacAudioClock)? = nil,
     batteryDebounce: Duration = .milliseconds(200),
     now: @escaping @Sendable () -> Date = { Date() },
     log: @escaping @Sendable (String) -> Void = { _ in }
@@ -446,6 +464,17 @@ final class AppModel {
     self.clock = clock
     self.batteryDebounce = batteryDebounce
     self.now = now
+    // Explicit initializers also default to a no-op CoreAudio provider and a
+    // zero-wait recovery window so tests never enumerate/change real macOS
+    // audio outputs or leave background polling tasks running. Production
+    // `AppModel()` injects `CoreAudioDeviceProvider` and the 8 s default.
+    let macAudioMonitor = MacAudioMonitor(provider: macAudioProvider, now: now)
+    self.macAudioMonitor = macAudioMonitor
+    self.macAudioRecoveryController = MacAudioRecoveryController(
+      monitor: macAudioMonitor,
+      clock: macAudioClock ?? BmapMacAudioClock(clock: clock),
+      configuration: macAudioConfiguration
+    )
     let loadedPresets = customPresetStore.load()
     self.customEQPresets = loadedPresets.presets
     self.customPresetStoreError = loadedPresets.error
@@ -467,6 +496,8 @@ final class AppModel {
       session: LiveHeadphoneSession(session: session),
       launchAtLogin: launchAtLogin,
       customPresetStore: FileCustomEQPresetStore.defaultStore(),
+      macAudioProvider: CoreAudioDeviceProvider(),
+      macAudioConfiguration: MacAudioRecoveryConfiguration(),
       log: { message in
         QuietControlLog.url.notice("\(message, privacy: .public)")
       }
@@ -543,6 +574,7 @@ final class AppModel {
           routingCapability: snapshot.audioSourceRoutingCapability
         )
         cancelPairingWork()
+        cancelMacAudioRecoveryWork()
         if productChanged {
           battery = .empty
           self.batteryProductID = nil
@@ -665,6 +697,7 @@ final class AppModel {
       cancelAudioSourceSwitchWork()
       audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: .unknown)
       cancelPairingWork()
+      cancelMacAudioRecoveryWork()
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
       // while idle/connecting/reconnecting (launch-by-URL) survives until the
@@ -1360,12 +1393,16 @@ final class AppModel {
         )
         audioSourcesProductID = current.productID
         audioSourcesUpdateSerial &+= 1
+        let localAddressChanged = cacheMacAudioLocalAddress(from: result.snapshot)
         startAudioSourcesMetadataPass(
           addresses: result.snapshot.remembered.map(\.address),
           generation: expectedGeneration,
           productID: current.productID,
           epoch: epoch
         )
+        if localAddressChanged, panelOpen {
+          await refreshMacAudio()
+        }
       } catch {
         guard !isQuitting, case .ready(let current) = state,
           current.productID == expectedProductID,
@@ -1595,7 +1632,19 @@ final class AppModel {
       )
       audioSourceSwitchStatus = AudioSourceSwitchStatus(
         routingCapability: completion.routingCapability)
+      _ = cacheMacAudioLocalAddress(from: completion.snapshot)
       await refreshAudioSources()
+      let localAddress = completion.snapshot.thisMacAddress ?? macAudioLocalAddress
+      if localAddress == target {
+        // Only an explicit successful switch whose target is This Mac
+        // (matched by 4.9 thisMacAddress, cached for this launch) triggers the
+        // bounded automatic recovery check. Never on launch/connect/other-host
+        // switches; it runs in the background so switch completion is not
+        // held up by the macOS device polling window.
+        _ = startMacAudioRecovery(trigger: .automaticSourceSwitch)
+      } else {
+        await refreshMacAudio()
+      }
     case .requiresConsent(let prompt, let capability, let resultGeneration):
       guard resultGeneration == generation else { return }
       audioSourceSwitchStatus = AudioSourceSwitchStatus(
@@ -1762,6 +1811,8 @@ final class AppModel {
     Task { [weak self] in
       guard let self, !self.isQuitting, case .ready = self.state else { return }
       await self.refreshAudioSources()
+      guard !self.isQuitting else { return }
+      await self.refreshMacAudio()
     }
   }
 
@@ -1773,6 +1824,8 @@ final class AppModel {
     guard force || pending else { return }
     guard !isQuitting, case .ready = state else { return }
     await refreshAudioSources()
+    guard !isQuitting else { return }
+    await refreshMacAudio()
   }
 
   /// Starts pairing mode (`4.8` START `[0x01]`). Double starts while an
@@ -2839,6 +2892,8 @@ final class AppModel {
     await refreshMode()
     await refreshEQ()
     await refreshAudioSources()
+    guard !isQuitting else { return }
+    await refreshMacAudio()
   }
 
   // MARK: Lifecycle hooks
@@ -2858,6 +2913,7 @@ final class AppModel {
     if case .ready = state {
       scheduleDebouncedPanelRefresh()
     }
+    await refreshMacAudio()
   }
 
   /// Closing the panel cancels the background metadata pass but deliberately
@@ -2869,6 +2925,9 @@ final class AppModel {
     panelOpen = false
     cancelDebouncedPanelRefresh()
     cancelAudioSourcesMetadataPass()
+    // Stop CoreAudio change observation while closed; a bounded Mac audio
+    // recovery check may continue and is shown when the panel reopens.
+    stopObservingMacAudio()
     await session.panelDidClose()
   }
 
@@ -2906,6 +2965,7 @@ final class AppModel {
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
     pairingStatus = .initial
+    cancelMacAudioRecoveryWork()
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2932,6 +2992,7 @@ final class AppModel {
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
     pairingStatus = .initial
+    cancelMacAudioRecoveryWork()
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2962,6 +3023,9 @@ final class AppModel {
     case .connecting, .reconnecting, .ready:
       break
     }
+    if panelOpen, !isQuitting {
+      await refreshMacAudio()
+    }
   }
 
   /// Clean terminal shutdown used by the app delegate's terminate-later path.
@@ -2973,6 +3037,8 @@ final class AppModel {
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelPairingWork()
     pairingStatus = .initial
+    cancelMacAudioRecoveryWork()
+    stopObservingMacAudio()
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
@@ -2993,6 +3059,8 @@ final class AppModel {
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelPairingWork()
     pairingStatus = .initial
+    cancelMacAudioRecoveryWork()
+    stopObservingMacAudio()
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
@@ -3194,14 +3262,185 @@ final class AppModel {
   }
 
   private func refreshAfterStatusURL() async {
-    guard !isQuitting, case .ready = state else { return }
-    await refreshBattery()
-    guard !isQuitting, case .ready = state else { return }
-    await refreshMode()
-    guard !isQuitting, case .ready = state else { return }
-    await refreshEQ()
-    guard !isQuitting, case .ready = state else { return }
-    await refreshAudioSources()
+    guard !isQuitting else { return }
+    if case .ready = state {
+      await refreshBattery()
+      guard !isQuitting, case .ready = state else { return }
+      await refreshMode()
+      guard !isQuitting, case .ready = state else { return }
+      await refreshEQ()
+      guard !isQuitting, case .ready = state else { return }
+      await refreshAudioSources()
+    }
+    guard !isQuitting else { return }
+    await refreshMacAudio()
+  }
+
+  // MARK: Mac audio (QC-19)
+
+  private func currentMacAudioLocalAddress() -> DeviceAddress? {
+    macAudioLocalAddress ?? audioSourcesStatus.snapshot?.thisMacAddress
+  }
+
+  @discardableResult
+  private func cacheMacAudioLocalAddress(from snapshot: AudioSourcesSnapshot) -> Bool {
+    guard let address = snapshot.thisMacAddress else { return false }
+    let changed = macAudioLocalAddress != address
+    macAudioLocalAddress = address
+    return changed
+  }
+
+  /// Read-only CoreAudio output enumeration + Bose matching using the cached
+  /// local Bluetooth address when known. Does not change the macOS default
+  /// output and is safe to call from panel open/refresh, after source/pairing
+  /// updates, and from the explicit Refresh/Retry actions. Preserves any
+  /// in-flight recovery state and ignores stale results.
+  func refreshMacAudio() async {
+    guard !isQuitting, !macAudioStatus.isRecovering else { return }
+    startObservingMacAudioIfNeeded()
+    macAudioStatus.isRefreshing = true
+    macAudioUpdateSerial &+= 1
+    let serial = macAudioUpdateSerial
+    let localAddress = currentMacAudioLocalAddress()
+    let monitor = macAudioMonitor
+    do {
+      let snapshot = try monitor.currentSnapshot(localAddress: localAddress)
+      guard !isQuitting, macAudioUpdateSerial == serial else { return }
+      macAudioStatus.snapshot = snapshot
+      macAudioStatus.lastUpdated = now()
+      macAudioStatus.isRefreshing = false
+      macAudioStatus.failure = nil
+    } catch {
+      guard !isQuitting, macAudioUpdateSerial == serial else { return }
+      macAudioStatus.isRefreshing = false
+      macAudioStatus.failure = MacAudioFailure.map(error)
+    }
+  }
+
+  /// Explicit "Use This Mac": bounded polling for a matched Bose output,
+  /// default-output switch + read-back verification. Allows the deterministic
+  /// preferred candidate even when it was matched by the low-confidence name
+  /// heuristic because the user explicitly chose this device and sees its name.
+  func useThisMac() async {
+    await performMacAudioRecovery(trigger: .explicitUserAction)
+  }
+
+  /// Retry action after missing/error state: same explicit bounded recovery.
+  func retryMacAudio() async {
+    await performMacAudioRecovery(trigger: .explicitUserAction)
+  }
+
+  /// Automatic post-source-switch recovery: high-confidence exact UID matches
+  /// only; a name-only candidate returns requiresConfirmation with zero writes.
+  func recoverMacAudio() async {
+    await performMacAudioRecovery(trigger: .automaticSourceSwitch)
+  }
+
+  private func performMacAudioRecovery(trigger: MacAudioRecoveryTrigger) async {
+    guard !isQuitting, macAudioRecoveryToken == nil else { return }
+    guard let task = startMacAudioRecovery(trigger: trigger) else { return }
+    await task.value
+  }
+
+  @discardableResult
+  private func startMacAudioRecovery(
+    trigger: MacAudioRecoveryTrigger
+  ) -> Task<Void, Never>? {
+    guard !isQuitting, macAudioRecoveryToken == nil else { return nil }
+    let token = UUID()
+    macAudioRecoveryToken = token
+    macAudioUpdateSerial &+= 1
+    let localAddress = currentMacAudioLocalAddress()
+    macAudioStatus.isRecovering = true
+    macAudioStatus.isRefreshing = false
+    macAudioStatus.recoveryTrigger = trigger
+    macAudioStatus.recoveryResult = nil
+    macAudioStatus.failure = nil
+    startObservingMacAudioIfNeeded()
+    let controller = macAudioRecoveryController
+    let task = Task { [weak self] in
+      let result = await controller.recover(localAddress: localAddress, trigger: trigger)
+      guard let self else { return }
+      await self.finishMacAudioRecovery(result, token: token)
+    }
+    macAudioRecoveryTask = task
+    return task
+  }
+
+  private func finishMacAudioRecovery(
+    _ result: MacAudioRecoveryResult,
+    token: UUID
+  ) async {
+    guard macAudioRecoveryToken == token else { return }
+    macAudioRecoveryToken = nil
+    macAudioRecoveryTask = nil
+    guard !isQuitting else { return }
+    macAudioUpdateSerial &+= 1
+    macAudioStatus.isRecovering = false
+    macAudioStatus.isRefreshing = false
+    macAudioStatus.recoveryTrigger = nil
+    macAudioStatus.recoveryResult = result
+    switch result {
+    case .alreadyUsingBose(let snapshot, _),
+      .switched(let snapshot, _),
+      .missingOutput(let snapshot),
+      .requiresConfirmation(let snapshot, _):
+      macAudioStatus.snapshot = snapshot
+      macAudioStatus.lastUpdated = now()
+      macAudioStatus.failure = nil
+    case .cancelled:
+      break
+    case .failed(let failure):
+      macAudioStatus.failure = failure
+    }
+  }
+
+  /// Cancels the active bounded recovery polling task. The controller checks
+  /// Task cancellation before every enumeration/set/sleep so no further
+  /// default-output writes occur after cancellation.
+  func cancelMacAudioRecovery() async {
+    guard let task = macAudioRecoveryTask else { return }
+    task.cancel()
+    await task.value
+  }
+
+  /// Lifecycle cleanup for disconnect/reconnect/product change/shutdown/quit.
+  /// Invalidates the active recovery token so a cancelled result is dropped.
+  private func cancelMacAudioRecoveryWork() {
+    let hadWork =
+      macAudioRecoveryTask != nil || macAudioRecoveryToken != nil
+      || macAudioStatus.isRecovering
+    macAudioRecoveryTask?.cancel()
+    macAudioRecoveryTask = nil
+    macAudioRecoveryToken = nil
+    guard hadWork else { return }
+    macAudioStatus.isRecovering = false
+    macAudioStatus.recoveryTrigger = nil
+    macAudioStatus.recoveryResult = nil
+  }
+
+  private func startObservingMacAudioIfNeeded() {
+    guard !macAudioObserving else { return }
+    macAudioObserving = true
+    macAudioMonitor.startObserving { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        await self.handleMacAudioDevicesChanged()
+      }
+    }
+  }
+
+  private func stopObservingMacAudio() {
+    guard macAudioObserving else { return }
+    macAudioObserving = false
+    macAudioMonitor.stopObserving()
+  }
+
+  private func handleMacAudioDevicesChanged() async {
+    guard !isQuitting, panelOpen, !macAudioStatus.isRecovering,
+      !macAudioStatus.isRefreshing
+    else { return }
+    await refreshMacAudio()
   }
 }
 

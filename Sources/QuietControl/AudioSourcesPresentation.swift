@@ -159,6 +159,7 @@ struct AudioSourcesPresentation: Equatable, Sendable {
   let pairingError: AudioSourcesPairingErrorPresentation?
   let pairingUnsupportedText: String?
   let pairingUnsupportedIdentifier: String?
+  let macAudio: MacAudioPresentation?
   let showsLoading: Bool
   let isUnavailable: Bool
   let isUnsupported: Bool
@@ -172,7 +173,8 @@ struct AudioSourcesPresentation: Equatable, Sendable {
     isReady: Bool,
     isRefreshing: Bool,
     switchStatus: AudioSourceSwitchStatus = .empty,
-    pairingStatus: PairingStatus = .initial
+    pairingStatus: PairingStatus = .initial,
+    macAudioStatus: MacAudioStatus = .empty
   ) -> AudioSourcesPresentation {
     let snapshot = status.snapshot
     let isUnsupported = status.isUnsupported
@@ -347,6 +349,9 @@ struct AudioSourcesPresentation: Equatable, Sendable {
     let pairingUnsupportedIdentifier: String? =
       pairingUnsupportedText == nil ? nil : "pairing.unsupported"
 
+    let macAudio = MacAudioPresentation.make(
+      status: macAudioStatus, sourcesSnapshot: snapshot)
+
     let summaryParts: [String] = [
       activeSummaryText,
       statusText,
@@ -360,6 +365,7 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       pairingCard?.statusText,
       pairingError?.headline,
       pairingUnsupportedText,
+      macAudio?.accessibilityValue,
     ].compactMap { $0 }
     let sectionAccessibilityValue =
       summaryParts.isEmpty ? L10n.audioSourcesEmpty : summaryParts.joined(separator: ", ")
@@ -392,6 +398,7 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       pairingError: pairingError,
       pairingUnsupportedText: pairingUnsupportedText,
       pairingUnsupportedIdentifier: pairingUnsupportedIdentifier,
+      macAudio: macAudio,
       showsLoading: showsLoading,
       isUnavailable: isUnavailable,
       isUnsupported: isUnsupported,

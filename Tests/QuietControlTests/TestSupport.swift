@@ -2,6 +2,7 @@ import BmapCore
 import BmapLink
 import BmapSession
 import Foundation
+import MacAudio
 import Testing
 import VirtualHeadphone
 
@@ -60,6 +61,136 @@ final class LockedCounter: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     return value
+  }
+}
+
+/// Controllable fake CoreAudio provider for AppModel tests. Never touches
+/// real macOS audio devices/settings.
+final class FakeAudioDeviceProvider: AudioDeviceProviding, @unchecked Sendable {
+  private let lock = NSLock()
+  private var devicesStorage: [AudioDeviceDescriptor]
+  private var deviceSequences: [[AudioDeviceDescriptor]] = []
+  private var defaultIDStorage: AudioOutputDeviceID?
+  private var enumerationErrorStorage: MacAudioFailure?
+  private var setErrorStorage: MacAudioFailure?
+  private var updatesDefaultOnSet = true
+  private var enumerationCountStorage = 0
+  private var setCallsStorage: [AudioOutputDeviceID] = []
+  private var listeners: [UUID: @Sendable () -> Void] = [:]
+
+  init(devices: [AudioDeviceDescriptor] = [], defaultOutputID: AudioOutputDeviceID? = nil) {
+    self.devicesStorage = devices
+    self.defaultIDStorage = defaultOutputID
+  }
+
+  var enumerationCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return enumerationCountStorage
+  }
+
+  var setCalls: [AudioOutputDeviceID] {
+    lock.lock()
+    defer { lock.unlock() }
+    return setCallsStorage
+  }
+
+  var listenerCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return listeners.count
+  }
+
+  func setDevices(_ devices: [AudioDeviceDescriptor]) {
+    lock.lock()
+    devicesStorage = devices
+    lock.unlock()
+  }
+
+  func setDeviceSequences(_ sequences: [[AudioDeviceDescriptor]]) {
+    lock.lock()
+    deviceSequences = sequences
+    lock.unlock()
+  }
+
+  func setDefaultOutputID(_ id: AudioOutputDeviceID?) {
+    lock.lock()
+    defaultIDStorage = id
+    lock.unlock()
+  }
+
+  func setEnumerationError(_ failure: MacAudioFailure?) {
+    lock.lock()
+    enumerationErrorStorage = failure
+    lock.unlock()
+  }
+
+  func setSetError(_ failure: MacAudioFailure?) {
+    lock.lock()
+    setErrorStorage = failure
+    lock.unlock()
+  }
+
+  func setUpdatesDefaultOnSet(_ updates: Bool) {
+    lock.lock()
+    updatesDefaultOnSet = updates
+    lock.unlock()
+  }
+
+  func emitChange() {
+    lock.lock()
+    let handlers = Array(listeners.values)
+    lock.unlock()
+    for handler in handlers {
+      handler()
+    }
+  }
+
+  func enumerateDevices() throws -> [AudioDeviceDescriptor] {
+    lock.lock()
+    defer { lock.unlock() }
+    enumerationCountStorage += 1
+    if let failure = enumerationErrorStorage {
+      throw failure
+    }
+    if !deviceSequences.isEmpty {
+      let next = deviceSequences.removeFirst()
+      devicesStorage = next
+      return next
+    }
+    return devicesStorage
+  }
+
+  func defaultOutputDeviceID() throws -> AudioOutputDeviceID? {
+    lock.lock()
+    defer { lock.unlock() }
+    return defaultIDStorage
+  }
+
+  func setDefaultOutputDevice(_ id: AudioOutputDeviceID) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    setCallsStorage.append(id)
+    if let failure = setErrorStorage {
+      throw failure
+    }
+    if updatesDefaultOnSet {
+      defaultIDStorage = id
+    }
+  }
+
+  func addChangeListener(_ handler: @escaping @Sendable () -> Void) -> UUID {
+    let token = UUID()
+    lock.lock()
+    listeners[token] = handler
+    lock.unlock()
+    return token
+  }
+
+  func removeChangeListener(_ id: UUID) {
+    lock.lock()
+    listeners.removeValue(forKey: id)
+    lock.unlock()
   }
 }
 

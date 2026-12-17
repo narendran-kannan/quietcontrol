@@ -52,7 +52,7 @@ BmapCore (pure Swift, no Bluetooth imports)
 | `VirtualHeadphone` | Foundation, `BmapCore`, `BmapLink` (no Bluetooth imports) | Deterministic in-memory BMAP headphone simulator: device state/responders, fault injection/scripts, virtual clock, wire traffic log; test-only library |
 | `BmapBLE` | CoreBluetooth, `BmapCore` | Central manager, discovery, characteristic selection, notify stream, write path, adapter to `HeadphoneConnectionFactory` (M3) |
 | `BmapRFCOMM` (later) | IOBluetooth, `BmapCore` | Classic serial-port transport behind `BmapTransport` |
-| `MacAudio` | CoreAudio, Foundation | Output/input device discovery, default output switching, mic-in-use detection for rules |
+| `MacAudio` | CoreAudio, Foundation, `BmapCore` (no Bluetooth imports) | Output/input device discovery, Bose UID/name matching, default output switching, Mac audio recovery; mic-in-use detection for rules remains QC-21 |
 | `QuietControl` | SwiftUI, AppKit, all above | App UI, `AppModel` (mirrors `HeadphoneSession` snapshot/stream), rules engine, presets, persistence, URL/CLI/Intents |
 | `QuietControlProbe` | `BmapBLE`, `BmapCore` | Read-only hardware probe CLI (QC-02), refactored onto `BmapBLELink` (QC-06) |
 
