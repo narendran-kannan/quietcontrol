@@ -21,6 +21,9 @@ protocol HeadphoneSessionControlling: Sendable {
   func readImmersive() async throws -> ImmersiveAudioReadResult
   func resolveImmersiveMode() async throws -> ImmersiveModeResolution
   func setImmersive(_ target: ImmersiveSpatialTarget) async throws -> ImmersiveAudioSetResult
+  func readEQ() async throws -> EQReadResult
+  func setEQBand(_ band: EQBand, value: Int) async throws -> EQBandWriteResult
+  func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -81,6 +84,18 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
     try await session.setImmersive(target)
   }
 
+  func readEQ() async throws -> EQReadResult {
+    try await session.readEQ()
+  }
+
+  func setEQBand(_ band: EQBand, value: Int) async throws -> EQBandWriteResult {
+    try await session.setEQBand(band, value: value)
+  }
+
+  func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult {
+    try await session.applyEQ(targets)
+  }
+
   func activate() async {
     await session.activate()
   }
@@ -134,6 +149,15 @@ final class AppModel {
   private(set) var isRefreshingMode = false
   private(set) var immersiveAudioStatus: ImmersiveAudioStatus = .empty
   private(set) var isRefreshingImmersive = false
+  private(set) var eqStatus: EQStatus = .empty
+  private(set) var isRefreshingEQ = false
+  private(set) var eqDraftValues: [EQBand: Int] = [:]
+  private(set) var customEQPresets: [CustomEQPreset] = []
+  private(set) var customPresetError: CustomEQPresetValidationError?
+  private(set) var customPresetStoreError: String?
+  private(set) var isSavePresetSheetPresented = false
+  private(set) var savePresetNameDraft = ""
+  private(set) var savePresetError: CustomEQPresetValidationError?
 
   // MARK: App/panel state
 
@@ -146,6 +170,7 @@ final class AppModel {
   let launchAtLogin: LaunchAtLoginManager
 
   @ObservationIgnored private let session: any HeadphoneSessionControlling
+  @ObservationIgnored private let customPresetStore: any CustomEQPresetStoring
   @ObservationIgnored private let urlOpener: any URLOpening
   @ObservationIgnored private let terminator: @MainActor @Sendable () -> Void
   @ObservationIgnored private let logURL: @Sendable (String) -> Void
@@ -172,11 +197,17 @@ final class AppModel {
   @ObservationIgnored private var immersiveEpoch: UInt64 = 0
   @ObservationIgnored private var immersiveResolutionInFlight = 0
   @ObservationIgnored private var activeImmersiveSetToken: UUID?
+  @ObservationIgnored private var eqRefreshInFlight = false
+  @ObservationIgnored private var eqRefreshQueued = false
+  @ObservationIgnored private var eqUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var eqEpoch: UInt64 = 0
+  @ObservationIgnored private var activeEQOperationToken: UUID?
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
   @ObservationIgnored private var modeProductID: UInt16?
   @ObservationIgnored private var immersiveProductID: UInt16?
+  @ObservationIgnored private var eqProductID: UInt16?
   @ObservationIgnored private var knownProductID: UInt16?
 
   private struct PendingURLModeIntent {
@@ -223,6 +254,58 @@ final class AppModel {
     )
   }
 
+  var sound: SoundPresentation {
+    SoundPresentation.make(
+      status: eqStatus,
+      customPresets: customEQPresets,
+      isReady: isReady,
+      isRefreshing: isRefreshingEQ
+    )
+  }
+
+  /// Alias for `sound` matching the EQ naming used by `EQStatus`.
+  var eq: SoundPresentation { sound }
+
+  var savePresetErrorMessage: String? {
+    savePresetError.map(SoundPresentation.presetErrorMessage)
+  }
+
+  /// Local-draft slider position for a band while the user is dragging or
+  /// while a committed write is pending. Numeric displays use confirmed
+  /// values from `sound.bands`; this only drives the slider thumb.
+  func eqSliderValue(for band: EQBand) -> Int {
+    if let draft = eqDraftValues[band] {
+      return draft
+    }
+    if let current = eqStatus.profile?[band]?.current {
+      return Int(current)
+    }
+    return 0
+  }
+
+  func setEQDraft(_ band: EQBand, value: Int) {
+    guard !isQuitting, case .ready = state, !eqStatus.isUnsupported,
+      !eqStatus.isStale, eqStatus.failure == nil, !eqStatus.isApplying,
+      let level = eqStatus.profile?[band]
+    else { return }
+    let lower = Int(level.min)
+    let upper = Int(level.max)
+    eqDraftValues[band] = min(max(value, lower), upper)
+  }
+
+  /// Commits the current local draft for `band` on slider release. Restores
+  /// the draft to confirmed hardware values if the input is invalid/no-op or
+  /// after the verified write completes/fails.
+  func commitEQDraft(_ band: EQBand) async {
+    guard let draft = eqDraftValues[band] else { return }
+    let confirmed = eqStatus.profile?[band].map { Int($0.current) }
+    if draft == confirmed {
+      eqDraftValues[band] = nil
+      return
+    }
+    await setEQBand(band, value: draft)
+  }
+
   private var isReady: Bool {
     if case .ready = state { return true }
     return false
@@ -252,6 +335,7 @@ final class AppModel {
     version: AppVersion = .current(),
     about: AboutInfo = .current(),
     launchAtLogin: LaunchAtLoginManager? = nil,
+    customPresetStore: any CustomEQPresetStoring = InMemoryCustomEQPresetStore(),
     panelPresenter: (@MainActor @Sendable () -> Void)? = nil,
     terminator: @escaping @MainActor @Sendable () -> Void = { NSApp.terminate(nil) },
     clock: any BmapClock = BmapSystemClock(),
@@ -260,11 +344,13 @@ final class AppModel {
     log: @escaping @Sendable (String) -> Void = { _ in }
   ) {
     self.session = session
+    self.customPresetStore = customPresetStore
     self.urlOpener = urlOpener
     self.version = version
     self.about = about
     // Explicit test initializers default to a non-system stub so existing
-    // AppModel tests never touch SMAppService or register a login item.
+    // AppModel tests never touch SMAppService or register a login item, and to
+    // an in-memory custom preset store so tests never touch disk.
     self.launchAtLogin =
       launchAtLogin ?? LaunchAtLoginManager(service: NoopLaunchAtLoginService())
     self.panelPresenter = panelPresenter
@@ -273,6 +359,12 @@ final class AppModel {
     self.clock = clock
     self.batteryDebounce = batteryDebounce
     self.now = now
+    let loadedPresets = customPresetStore.load()
+    self.customEQPresets = loadedPresets.presets
+    self.customPresetStoreError = loadedPresets.error
+    if let error = loadedPresets.error {
+      log(error)
+    }
     startMirroring()
   }
 
@@ -287,6 +379,7 @@ final class AppModel {
     self.init(
       session: LiveHeadphoneSession(session: session),
       launchAtLogin: launchAtLogin,
+      customPresetStore: FileCustomEQPresetStore.defaultStore(),
       log: { message in
         QuietControlLog.url.notice("\(message, privacy: .public)")
       }
@@ -341,6 +434,7 @@ final class AppModel {
         || (batteryProductID != nil && batteryProductID != info.productID)
         || (modeProductID != nil && modeProductID != info.productID)
         || (immersiveProductID != nil && immersiveProductID != info.productID)
+        || (eqProductID != nil && eqProductID != info.productID)
       knownProductID = info.productID
       if !sameReadyConnection || productChanged {
         lastReadyGeneration = snapshot.connectionGeneration
@@ -355,6 +449,11 @@ final class AppModel {
           immersiveProductID = nil
           immersiveUpdateSerial &+= 1
           immersiveEpoch &+= 1
+          eqStatus = eqStatus.cleared()
+          eqDraftValues.removeAll()
+          eqProductID = nil
+          eqUpdateSerial &+= 1
+          eqEpoch &+= 1
         }
         if !battery.isEmpty {
           battery = battery.markedStale(failure: .notReady)
@@ -369,6 +468,11 @@ final class AppModel {
         immersiveProductID = info.productID
         immersiveUpdateSerial &+= 1
         immersiveEpoch &+= 1
+        if !eqStatus.isEmpty {
+          eqStatus = eqStatus.markedStale(failure: .notReady)
+        }
+        eqUpdateSerial &+= 1
+        eqEpoch &+= 1
         cancelDebouncedPanelRefresh()
         let expectedGeneration = snapshot.connectionGeneration
         let expectedProductID = info.productID
@@ -385,6 +489,13 @@ final class AppModel {
             self.currentConnectionGeneration == expectedGeneration
           else { return }
           await self.refreshMode()
+        }
+        Task { [weak self] in
+          guard let self, !self.isQuitting, case .ready(let current) = self.state,
+            current.productID == expectedProductID,
+            self.currentConnectionGeneration == expectedGeneration
+          else { return }
+          await self.refreshEQ()
         }
       }
       if sameReadyConnection && !productChanged {
@@ -412,6 +523,12 @@ final class AppModel {
         immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
         immersiveUpdateSerial &+= 1
         immersiveEpoch &+= 1
+      }
+      if eqStatus.isStale == false || !eqStatus.isEmpty {
+        eqStatus = eqStatus.markedStale(failure: .notReady)
+        eqDraftValues.removeAll()
+        eqUpdateSerial &+= 1
+        eqEpoch &+= 1
       }
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
@@ -906,6 +1023,540 @@ final class AppModel {
     dismissImmersiveError()
   }
 
+  // MARK: Manual 3-band EQ state machine (QC-15)
+
+  /// Reads a fresh `1.7` EQ profile through the session. Coalesces overlapping
+  /// calls to one in-flight read plus at most one follow-up and skips while a
+  /// write is applying. Only fresh current-generation results matching the
+  /// product ID/serial are applied; unsupported (error 4/5) becomes a typed
+  /// unavailable state with no writes, and other failures keep the last
+  /// confirmed profile marked stale.
+  func refreshEQ() async {
+    guard !isQuitting, case .ready = state else { return }
+    guard !eqStatus.isApplying, activeEQOperationToken == nil else { return }
+    if eqRefreshInFlight {
+      eqRefreshQueued = true
+      return
+    }
+
+    eqRefreshInFlight = true
+    isRefreshingEQ = true
+    defer {
+      eqRefreshInFlight = false
+      isRefreshingEQ = false
+    }
+
+    while true {
+      eqRefreshQueued = false
+      guard !isQuitting, case .ready(let info) = state,
+        !eqStatus.isApplying, activeEQOperationToken == nil
+      else { break }
+      let expectedGeneration = currentConnectionGeneration
+      let startSerial = eqUpdateSerial
+      do {
+        let result = try await session.readEQ()
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          eqUpdateSerial == startSerial,
+          !eqStatus.isApplying,
+          activeEQOperationToken == nil
+        else {
+          if eqRefreshQueued { continue }
+          break
+        }
+        if let eqProductID, eqProductID != current.productID {
+          eqStatus = .empty
+          self.eqProductID = nil
+        }
+        eqStatus = EQStatus(
+          profile: result.profile,
+          lastUpdated: now(),
+          isStale: false,
+          isUnsupported: false,
+          failure: nil,
+          pendingTargets: [:],
+          pendingOperation: nil,
+          isApplying: false,
+          setFailure: nil
+        )
+        eqDraftValues.removeAll()
+        eqProductID = current.productID
+        eqUpdateSerial &+= 1
+      } catch {
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration,
+          !eqStatus.isApplying,
+          activeEQOperationToken == nil
+        else {
+          if eqRefreshQueued { continue }
+          break
+        }
+        let failure = EQFailure.map(error)
+        if eqUpdateSerial == startSerial {
+          if failure.isUnsupported {
+            eqStatus = .unsupported()
+            eqProductID = current.productID
+          } else {
+            eqStatus = eqStatus.markedStale(failure: failure)
+          }
+          eqDraftValues.removeAll()
+          eqUpdateSerial &+= 1
+        }
+      }
+      if !eqRefreshQueued { break }
+    }
+  }
+
+  /// Sets one band through the verified session path. Out-of-range/invalid
+  /// inputs, unavailable/stale/unconfirmed state, and overlapping taps are
+  /// rejected before any session write. While pending, the confirmed profile
+  /// stays unchanged and the intended value is shown only as pending intent.
+  func setEQBand(_ band: EQBand, value: Int) async {
+    guard !isQuitting, case .ready = state else {
+      eqDraftValues[band] = nil
+      return
+    }
+    guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
+      activeEQOperationToken == nil
+    else {
+      eqDraftValues[band] = nil
+      return
+    }
+    guard !eqStatus.isUnsupported, !eqStatus.isStale, eqStatus.failure == nil,
+      let profile = eqStatus.profile, let level = profile[band]
+    else {
+      eqDraftValues[band] = nil
+      return
+    }
+    guard BmapValidation.validEQRange.contains(value) else {
+      eqDraftValues[band] = nil
+      return
+    }
+    guard value >= Int(level.min), value <= Int(level.max) else {
+      eqDraftValues[band] = nil
+      return
+    }
+    if Int(level.current) == value {
+      eqDraftValues[band] = nil
+      return
+    }
+    await performEQOperation(.band(band, value), targets: [band: value])
+  }
+
+  /// Applies a built-in or custom preset through the verified multi-band
+  /// session path. Preset values are clamped to the fresh device-reported
+  /// min/max (and protocol −10…+10) before diffing/applying. The active preset
+  /// highlight changes only after the confirmed profile matches.
+  func setEQPreset(_ preset: EQPreset) async {
+    guard !isQuitting, case .ready = state else { return }
+    guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
+      activeEQOperationToken == nil
+    else { return }
+    guard !eqStatus.isUnsupported, !eqStatus.isStale, eqStatus.failure == nil,
+      let profile = eqStatus.profile
+    else { return }
+    let targets = EQPresetLogic.clampedTargets(values: preset.values, profile: profile)
+    await performEQOperation(.preset(preset), targets: targets)
+  }
+
+  /// Applies the Flat preset through the verified multi-band path.
+  func resetFlat() async {
+    guard !isQuitting, case .ready = state else { return }
+    guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
+      activeEQOperationToken == nil
+    else { return }
+    guard !eqStatus.isUnsupported, !eqStatus.isStale, eqStatus.failure == nil,
+      let profile = eqStatus.profile
+    else { return }
+    let targets = EQPresetLogic.clampedTargets(
+      values: BuiltInEQPreset.flat.values, profile: profile)
+    await performEQOperation(.resetFlat, targets: targets)
+  }
+
+  private func performEQOperation(
+    _ operation: EQAdjustment,
+    targets: [EQBand: Int]
+  ) async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
+      activeEQOperationToken == nil, !eqStatus.isUnsupported, !eqStatus.isStale,
+      eqStatus.failure == nil, eqStatus.profile != nil
+    else { return }
+
+    let token = UUID()
+    activeEQOperationToken = token
+    let expectedGeneration = currentConnectionGeneration
+    let expectedProductID = info.productID
+    let startEpoch = eqEpoch
+    let rollback = eqStatus
+    defer {
+      if activeEQOperationToken == token {
+        activeEQOperationToken = nil
+      }
+      eqDraftValues.removeAll()
+    }
+
+    eqStatus = EQStatus(
+      profile: rollback.profile,
+      lastUpdated: rollback.lastUpdated,
+      isStale: rollback.isStale,
+      isUnsupported: rollback.isUnsupported,
+      failure: rollback.failure,
+      pendingTargets: targets,
+      pendingOperation: operation,
+      isApplying: true,
+      setFailure: nil
+    )
+    eqUpdateSerial &+= 1
+
+    do {
+      let confirmedProfile: EQProfile
+      switch operation {
+      case .band(let band, let value):
+        let result = try await session.setEQBand(band, value: value)
+        guard activeEQOperationToken == token, !isQuitting,
+          case .ready(let current) = state,
+          current.productID == expectedProductID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          eqEpoch == startEpoch
+        else { return }
+        guard result.band == band, result.requestedValue == value,
+          let level = result.profileAfter[band]
+        else {
+          await finishEQFailure(
+            operation: operation,
+            failure: .malformedResponse,
+            rollback: rollback,
+            expectedGeneration: expectedGeneration,
+            expectedProductID: expectedProductID,
+            startEpoch: startEpoch,
+            token: token
+          )
+          return
+        }
+        guard Int(level.current) == value else {
+          await finishEQFailure(
+            operation: operation,
+            failure: .readBackMismatch(
+              band: band, expected: value, actual: Int(level.current)),
+            rollback: rollback,
+            expectedGeneration: expectedGeneration,
+            expectedProductID: expectedProductID,
+            startEpoch: startEpoch,
+            token: token
+          )
+          return
+        }
+        confirmedProfile = result.profileAfter
+      case .preset, .resetFlat:
+        let result = try await session.applyEQ(targets)
+        guard activeEQOperationToken == token, !isQuitting,
+          case .ready(let current) = state,
+          current.productID == expectedProductID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          eqEpoch == startEpoch
+        else { return }
+        for band in EQBand.allCases {
+          guard let target = targets[band] else { continue }
+          guard let level = result.profileAfter[band], Int(level.current) == target else {
+            let actual = result.profileAfter[band].map { Int($0.current) } ?? 0
+            await finishEQFailure(
+              operation: operation,
+              failure: .readBackMismatch(band: band, expected: target, actual: actual),
+              rollback: rollback,
+              expectedGeneration: expectedGeneration,
+              expectedProductID: expectedProductID,
+              startEpoch: startEpoch,
+              token: token
+            )
+            return
+          }
+        }
+        confirmedProfile = result.profileAfter
+      }
+
+      eqStatus = EQStatus(
+        profile: confirmedProfile,
+        lastUpdated: now(),
+        isStale: false,
+        isUnsupported: false,
+        failure: nil,
+        pendingTargets: [:],
+        pendingOperation: nil,
+        isApplying: false,
+        setFailure: nil
+      )
+      eqProductID = expectedProductID
+      eqUpdateSerial &+= 1
+    } catch {
+      guard activeEQOperationToken == token, !isQuitting,
+        case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        eqEpoch == startEpoch
+      else { return }
+      await finishEQFailure(
+        operation: operation,
+        failure: EQFailure.map(error),
+        rollback: rollback,
+        expectedGeneration: expectedGeneration,
+        expectedProductID: expectedProductID,
+        startEpoch: startEpoch,
+        token: token
+      )
+    }
+  }
+
+  /// Handles a failed EQ write: unsupported errors become the disabled
+  /// unavailable state; otherwise does a read-only `1.7` reconciliation read
+  /// so the confirmed profile reflects actual hardware truth when possible (or
+  /// keeps the last confirmed values if that read fails), clears pending, and
+  /// shows a Retry/Cancel error row. Never sends a fallback write.
+  private func finishEQFailure(
+    operation: EQAdjustment,
+    failure: EQFailure,
+    rollback: EQStatus,
+    expectedGeneration: UInt64,
+    expectedProductID: UInt16,
+    startEpoch: UInt64,
+    token: UUID
+  ) async {
+    if failure.isUnsupported {
+      eqStatus = .unsupported()
+      eqDraftValues.removeAll()
+      eqProductID = expectedProductID
+      eqUpdateSerial &+= 1
+      return
+    }
+
+    var reconciledProfile: EQProfile?
+    do {
+      let read = try await session.readEQ()
+      guard activeEQOperationToken == token, !isQuitting,
+        case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        read.connectionGeneration == expectedGeneration,
+        eqEpoch == startEpoch
+      else { return }
+      reconciledProfile = read.profile
+    } catch {
+      guard activeEQOperationToken == token, !isQuitting,
+        case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        eqEpoch == startEpoch
+      else { return }
+      if EQFailure.map(error).isUnsupported {
+        eqStatus = .unsupported()
+        eqProductID = expectedProductID
+        eqUpdateSerial &+= 1
+        return
+      }
+    }
+
+    eqStatus = EQStatus(
+      profile: reconciledProfile ?? rollback.profile,
+      lastUpdated: reconciledProfile != nil ? now() : rollback.lastUpdated,
+      isStale: rollback.isStale,
+      isUnsupported: false,
+      failure: nil,
+      pendingTargets: [:],
+      pendingOperation: nil,
+      isApplying: false,
+      setFailure: EQSetFailure(operation: operation, failure: failure)
+    )
+    eqProductID = expectedProductID
+    eqUpdateSerial &+= 1
+  }
+
+  /// Retries the last failed EQ write when retryable and ready; otherwise
+  /// refreshes the read state (or is a no-op when already satisfied).
+  func retryEQ() async {
+    if let failure = eqStatus.setFailure {
+      guard !isQuitting, case .ready = state, failure.isRetryable,
+        !eqStatus.isApplying, activeEQOperationToken == nil, !isRefreshingEQ,
+        !eqRefreshInFlight, !eqStatus.isStale, !eqStatus.isUnsupported,
+        eqStatus.failure == nil, let profile = eqStatus.profile
+      else { return }
+      switch failure.operation {
+      case .band(let band, let value):
+        if let level = profile[band], Int(level.current) == value {
+          dismissEQError()
+          return
+        }
+        await setEQBand(band, value: value)
+      case .preset(let preset):
+        let targets = EQPresetLogic.clampedTargets(values: preset.values, profile: profile)
+        if targetsSatisfied(targets, by: profile) {
+          dismissEQError()
+          return
+        }
+        await setEQPreset(preset)
+      case .resetFlat:
+        let targets = EQPresetLogic.clampedTargets(
+          values: BuiltInEQPreset.flat.values, profile: profile)
+        if targetsSatisfied(targets, by: profile) {
+          dismissEQError()
+          return
+        }
+        await resetFlat()
+      }
+    } else {
+      await refreshEQ()
+    }
+  }
+
+  private func targetsSatisfied(_ targets: [EQBand: Int], by profile: EQProfile) -> Bool {
+    for band in EQBand.allCases {
+      guard let target = targets[band] else { continue }
+      guard let level = profile[band], Int(level.current) == target else { return false }
+    }
+    return true
+  }
+
+  /// Dismisses the inline EQ error row (write or read failure) while keeping
+  /// the last confirmed profile/freshness fields intact.
+  func dismissEQError() {
+    let current = eqStatus
+    guard current.setFailure != nil || current.failure != nil else { return }
+    eqStatus = EQStatus(
+      profile: current.profile,
+      lastUpdated: current.lastUpdated,
+      isStale: current.isStale,
+      isUnsupported: current.isUnsupported,
+      failure: nil,
+      pendingTargets: current.pendingTargets,
+      pendingOperation: current.pendingOperation,
+      isApplying: current.isApplying,
+      setFailure: nil
+    )
+    eqUpdateSerial &+= 1
+  }
+
+  func cancelEQError() {
+    dismissEQError()
+  }
+
+  // MARK: Custom EQ presets (local persistence)
+
+  /// Saves the last confirmed hardware values as a named custom preset. Not
+  /// allowed without a fresh confirmed profile; pending/unconfirmed targets
+  /// are never used. Duplicate names (case-insensitive, including built-in
+  /// preset names) and invalid/empty names are rejected. Stores locally only.
+  @discardableResult
+  func saveCustomPreset(name: String) -> CustomEQPresetSaveOutcome {
+    guard !isQuitting, case .ready = state, !eqStatus.isUnsupported,
+      !eqStatus.isStale, eqStatus.failure == nil, let profile = eqStatus.profile
+    else {
+      customPresetError = .unavailable
+      return .unavailable
+    }
+    do {
+      let values = EQBand.allCases.map { band in Int(profile[band]?.current ?? 0) }
+      let preset = try CustomEQPreset(name: name, values: values)
+      if isDuplicateCustomPresetName(preset.name) {
+        throw CustomEQPresetValidationError.duplicateName
+      }
+      let updated = customEQPresets + [preset]
+      do {
+        try customPresetStore.save(updated)
+      } catch {
+        throw CustomEQPresetValidationError.storageFailed(String(describing: error))
+      }
+      customEQPresets = updated
+      customPresetError = nil
+      customPresetStoreError = nil
+      return .saved(preset)
+    } catch let error as CustomEQPresetValidationError {
+      customPresetError = error
+      return .invalid(error)
+    } catch {
+      let validationError = CustomEQPresetValidationError.storageFailed(
+        String(describing: error))
+      customPresetError = validationError
+      return .invalid(validationError)
+    }
+  }
+
+  /// Deletes a custom preset by id and persists the updated list. Storage
+  /// failures restore the in-memory list so UI/store stay consistent.
+  @discardableResult
+  func deleteCustomPreset(id: UUID) -> Bool {
+    guard let index = customEQPresets.firstIndex(where: { $0.id == id }) else {
+      return false
+    }
+    var updated = customEQPresets
+    updated.remove(at: index)
+    do {
+      try customPresetStore.save(updated)
+    } catch {
+      customPresetError = .storageFailed(String(describing: error))
+      return false
+    }
+    customEQPresets = updated
+    customPresetError = nil
+    return true
+  }
+
+  func clearCustomPresetError() {
+    customPresetError = nil
+  }
+
+  // MARK: Save-preset sheet state
+
+  func presentSavePresetSheet() {
+    guard !isQuitting, case .ready = state, !eqStatus.isUnsupported,
+      !eqStatus.isStale, eqStatus.failure == nil, eqStatus.profile != nil
+    else { return }
+    savePresetNameDraft = ""
+    savePresetError = nil
+    isSavePresetSheetPresented = true
+  }
+
+  func dismissSavePresetSheet() {
+    isSavePresetSheetPresented = false
+    savePresetNameDraft = ""
+    savePresetError = nil
+  }
+
+  func setSavePresetSheetPresented(_ presented: Bool) {
+    if presented {
+      presentSavePresetSheet()
+    } else {
+      dismissSavePresetSheet()
+    }
+  }
+
+  func setSavePresetNameDraft(_ name: String) {
+    savePresetNameDraft = name
+    savePresetError = nil
+  }
+
+  func confirmSavePreset() {
+    switch saveCustomPreset(name: savePresetNameDraft) {
+    case .saved:
+      dismissSavePresetSheet()
+    case .invalid(let error):
+      savePresetError = error
+    case .unavailable:
+      savePresetError = .unavailable
+    }
+  }
+
+  private func isDuplicateCustomPresetName(_ name: String) -> Bool {
+    let key = CustomEQPreset.nameKey(name)
+    if BuiltInEQPreset.reservedNameKeys().contains(key) {
+      return true
+    }
+    return customEQPresets.contains { CustomEQPreset.nameKey($0.name) == key }
+  }
+
   // MARK: Battery refresh
 
   /// User-visible refresh action (header button). Coalesces overlapping calls:
@@ -1230,9 +1881,9 @@ final class AppModel {
     dismissModeError()
   }
 
-  /// Shared panel-open debounce for battery + listening-mode refreshes. One
-  /// timer covers both so rapid open/close toggling does not multiply sleepers
-  /// or requests; closing the panel cancels both pending refreshes.
+  /// Shared panel-open debounce for battery + listening-mode + EQ refreshes.
+  /// One timer covers all three so rapid open/close toggling does not multiply
+  /// sleepers or requests; closing the panel cancels the pending refresh.
   private func scheduleDebouncedPanelRefresh() {
     cancelDebouncedPanelRefresh()
     guard !isQuitting, panelOpen, case .ready = state else { return }
@@ -1262,9 +1913,11 @@ final class AppModel {
     panelRefreshDebounceTask = nil
     guard !isQuitting, panelOpen, case .ready = state else { return }
     // Battery first keeps the existing header behavior/tests intact; mode
-    // refresh runs immediately after and skips itself if a switch is pending.
+    // refresh runs after it and EQ refresh runs last (each skips itself if a
+    // switch/write is pending).
     await refreshBattery()
     await refreshMode()
+    await refreshEQ()
   }
 
   // MARK: Lifecycle hooks
@@ -1318,6 +1971,10 @@ final class AppModel {
     immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
     immersiveUpdateSerial &+= 1
     immersiveEpoch &+= 1
+    eqStatus = eqStatus.markedStale(failure: .notReady)
+    eqDraftValues.removeAll()
+    eqUpdateSerial &+= 1
+    eqEpoch &+= 1
   }
 
   /// Explicit user disconnect: cancels discovery/connect/backoff and closes the
@@ -1332,6 +1989,10 @@ final class AppModel {
     immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
     immersiveUpdateSerial &+= 1
     immersiveEpoch &+= 1
+    eqStatus = eqStatus.markedStale(failure: .notReady)
+    eqDraftValues.removeAll()
+    eqUpdateSerial &+= 1
+    eqEpoch &+= 1
   }
 
   /// App activation hook. Returning from System Settings after toggling
@@ -1366,6 +2027,8 @@ final class AppModel {
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
     immersiveEpoch &+= 1
+    eqUpdateSerial &+= 1
+    eqEpoch &+= 1
     await session.shutdown()
   }
 
@@ -1377,6 +2040,8 @@ final class AppModel {
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
     immersiveEpoch &+= 1
+    eqUpdateSerial &+= 1
+    eqEpoch &+= 1
     await session.shutdown()
     terminator()
   }
@@ -1576,6 +2241,8 @@ final class AppModel {
     await refreshBattery()
     guard !isQuitting, case .ready = state else { return }
     await refreshMode()
+    guard !isQuitting, case .ready = state else { return }
+    await refreshEQ()
   }
 }
 

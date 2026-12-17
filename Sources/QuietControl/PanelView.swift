@@ -44,6 +44,7 @@ struct PanelView: View {
               model.dismissImmersiveError()
             }
           )
+          SoundSectionView(model: model)
           ForEach(model.placeholders, id: \.id) { section in
             PlaceholderSectionView(section: section)
           }
@@ -643,6 +644,399 @@ struct ImmersiveAudioControlView: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(presentation.accessibilityLabel))
     .accessibilityIdentifier(presentation.accessibilityIdentifier)
+  }
+}
+
+/// Sound section (QC-15): 3-band Bass/Mid/Treble EQ sliders with confirmed
+/// numeric read-back and separate subtle pending intent, built-in and custom
+/// preset pills, Reset Flat, Save Preset sheet, refresh/loading/unavailable/
+/// unsupported states, and an inline Retry/Cancel error row. Slider writes are
+/// committed only on release; the numeric display always shows the last
+/// confirmed hardware value, never an unconfirmed target.
+struct SoundSectionView: View {
+  let model: AppModel
+
+  var body: some View {
+    let presentation = model.sound
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Image(systemName: "slider.horizontal.3")
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Button {
+          Task { await model.refreshEQ() }
+        } label: {
+          HStack(spacing: 4) {
+            if presentation.refresh.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+            } else {
+              Image(systemName: presentation.refresh.systemImage)
+                .accessibilityHidden(true)
+            }
+            Text(presentation.refresh.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.refresh.isEnabled)
+        .help(presentation.refresh.help)
+        .accessibilityLabel(Text(presentation.refresh.title))
+        .accessibilityHint(Text(presentation.refresh.help))
+        .accessibilityIdentifier(presentation.refresh.accessibilityIdentifier)
+      }
+
+      if let statusText = presentation.statusText, let statusIdentifier = presentation.statusIdentifier {
+        HStack(spacing: 6) {
+          if presentation.showsLoading || presentation.isApplying {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityHidden(true)
+          } else if presentation.isUnsupported || presentation.isUnavailable {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+          }
+          Text(statusText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(statusIdentifier)
+      }
+
+      ForEach(presentation.bands, id: \.band) { band in
+        EQBandControlView(band: band, model: model)
+      }
+
+      LazyVGrid(
+        columns: [
+          GridItem(.flexible(), spacing: 6),
+          GridItem(.flexible(), spacing: 6),
+        ],
+        spacing: 6
+      ) {
+        ForEach(presentation.presets, id: \.id) { preset in
+          SoundPresetPillView(
+            preset: preset,
+            onSelect: {
+              Task { await model.setEQPreset(preset.preset) }
+            },
+            onDelete: { id in
+              model.deleteCustomPreset(id: id)
+            }
+          )
+        }
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("eq.presets")
+
+      HStack(spacing: 8) {
+        Button {
+          Task { await model.resetFlat() }
+        } label: {
+          Label(presentation.resetFlat.title, systemImage: presentation.resetFlat.systemImage)
+            .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.resetFlat.isEnabled)
+        .help(presentation.resetFlat.help)
+        .accessibilityLabel(Text(presentation.resetFlat.title))
+        .accessibilityHint(Text(presentation.resetFlat.help))
+        .accessibilityIdentifier(presentation.resetFlat.accessibilityIdentifier)
+
+        Spacer(minLength: 4)
+
+        Button {
+          model.presentSavePresetSheet()
+        } label: {
+          Label(presentation.savePreset.title, systemImage: presentation.savePreset.systemImage)
+            .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.savePreset.isEnabled)
+        .help(presentation.savePreset.help)
+        .accessibilityLabel(Text(presentation.savePreset.title))
+        .accessibilityHint(Text(presentation.savePreset.help))
+        .accessibilityIdentifier(presentation.savePreset.accessibilityIdentifier)
+      }
+
+      if let error = presentation.error {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.message)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("eq.errorMessage")
+              if let detail = error.detail {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            if error.showsRetry {
+              Button {
+                Task { await model.retryEQ() }
+              } label: {
+                Text(error.retryTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .disabled(!error.isRetryEnabled)
+              .help(L10n.eqRetryHelp)
+              .accessibilityLabel(Text(error.retryTitle))
+              .accessibilityHint(Text(L10n.eqRetryHelp))
+              .accessibilityIdentifier(error.retryIdentifier)
+            }
+            if error.showsCancel {
+              Button {
+                model.dismissEQError()
+              } label: {
+                Text(error.cancelTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .help(L10n.eqCancelHelp)
+              .accessibilityLabel(Text(error.cancelTitle))
+              .accessibilityHint(Text(L10n.eqCancelHelp))
+              .accessibilityIdentifier(error.cancelIdentifier)
+            }
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error.accessibilityIdentifier)
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.03),
+      in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
+    .sheet(
+      isPresented: Binding(
+        get: { model.isSavePresetSheetPresented },
+        set: { model.setSavePresetSheetPresented($0) }
+      )
+    ) {
+      SaveEQPresetSheet(model: model)
+    }
+  }
+}
+
+/// One band row: label/icon, step-1 slider bounded by the device-reported
+/// min/max, confirmed signed numeric value, and a subtle pending target while
+/// a write is applying. Draft slider position lives in `AppModel` (CLT builds
+/// have no SwiftUI macro plugin for `@State`), commits only on release, and
+/// restores to confirmed hardware values after failure/no-op.
+private struct EQBandControlView: View {
+  let band: EQBandPresentation
+  let model: AppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 6) {
+        Image(systemName: band.systemImage)
+          .font(.caption)
+          .frame(width: 18)
+          .accessibilityHidden(true)
+        Text(band.title)
+          .font(.callout.weight(.medium))
+        Spacer(minLength: 4)
+        if band.pendingText != nil {
+          ProgressView()
+            .controlSize(.mini)
+            .accessibilityHidden(true)
+        }
+        Text(band.confirmedText)
+          .font(.callout.monospacedDigit().weight(.semibold))
+          .foregroundStyle(band.isEnabled ? Color.primary : Color.secondary)
+          .accessibilityIdentifier(band.valueIdentifier)
+      }
+
+      Slider(
+        value: Binding(
+          get: { Double(model.eqSliderValue(for: band.band)) },
+          set: { newValue in
+            model.setEQDraft(band.band, value: Int(newValue.rounded()))
+          }
+        ),
+        in: Double(band.minimum)...Double(band.maximum),
+        step: 1,
+        onEditingChanged: { editing in
+          guard !editing else { return }
+          Task { await model.commitEQDraft(band.band) }
+        }
+      )
+      .disabled(!band.isEnabled)
+      .controlSize(.small)
+      .accessibilityLabel(Text(band.title))
+      .accessibilityValue(Text(band.confirmedText))
+      .accessibilityHint(Text(band.accessibilityHint))
+      .accessibilityIdentifier(band.sliderIdentifier)
+
+      if let pendingText = band.pendingText {
+        Text(pendingText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(band.pendingIdentifier)
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.035),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(band.accessibilityLabel))
+    .accessibilityValue(Text(band.accessibilityValue))
+    .accessibilityIdentifier(band.identifier)
+  }
+}
+
+private struct SoundPresetPillView: View {
+  let preset: SoundPresetPresentation
+  let onSelect: () -> Void
+  let onDelete: (UUID) -> Void
+
+  var body: some View {
+    HStack(spacing: 2) {
+      Button {
+        onSelect()
+      } label: {
+        HStack(spacing: 4) {
+          if preset.isActive {
+            Image(systemName: "checkmark.circle.fill")
+              .font(.caption)
+              .accessibilityLabel(Text(L10n.eqPresetSelected))
+              .accessibilityIdentifier(preset.activeIdentifier)
+          }
+          Text(preset.title)
+            .font(.caption.weight(preset.isActive ? .semibold : .regular))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, minHeight: 22)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+          preset.isActive
+            ? Color.accentColor.opacity(0.18)
+            : Color.primary.opacity(0.04),
+          in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+      }
+      .buttonStyle(.plain)
+      .disabled(!preset.isEnabled)
+      .opacity(preset.isEnabled || preset.isActive ? 1 : 0.65)
+      .help(preset.valuesText)
+      .accessibilityLabel(Text(preset.accessibilityLabel))
+      .accessibilityIdentifier(preset.accessibilityIdentifier)
+
+      if let deleteIdentifier = preset.deleteIdentifier,
+        case .custom(let custom) = preset.preset
+      {
+        Button {
+          onDelete(custom.id)
+        } label: {
+          Image(systemName: "trash")
+            .font(.caption2)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.mini)
+        .help(preset.deleteHelp ?? L10n.eqPresetDeleteHelp(preset.title))
+        .accessibilityLabel(
+          Text(preset.deleteHelp ?? L10n.eqPresetDeleteHelp(preset.title)))
+        .accessibilityIdentifier(deleteIdentifier)
+      }
+    }
+  }
+}
+
+private struct SaveEQPresetSheet: View {
+  let model: AppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(L10n.eqSavePresetSheetTitle)
+        .font(.headline)
+      Text(L10n.eqPresetNameLabel)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      TextField(
+        L10n.eqPresetNamePlaceholder,
+        text: Binding(
+          get: { model.savePresetNameDraft },
+          set: { model.setSavePresetNameDraft($0) }
+        )
+      )
+      .textFieldStyle(.roundedBorder)
+      .accessibilityIdentifier("eq.presetNameField")
+      .onSubmit { model.confirmSavePreset() }
+      if let errorText = model.savePresetErrorMessage {
+        Text(errorText)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("eq.presetNameError")
+      }
+      HStack(spacing: 8) {
+        Spacer()
+        Button(L10n.eqCancelPreset) {
+          model.dismissSavePresetSheet()
+        }
+        .keyboardShortcut(.cancelAction)
+        .accessibilityIdentifier("eq.cancelCustomPreset")
+        Button(L10n.eqSavePresetConfirm) {
+          model.confirmSavePreset()
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(
+          model.savePresetNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .accessibilityIdentifier("eq.saveCustomPresetConfirm")
+      }
+    }
+    .padding(16)
+    .frame(width: 280)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("eq.savePresetSheet")
   }
 }
 

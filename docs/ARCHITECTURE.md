@@ -173,6 +173,112 @@ APFS).
   reconnect/product/stale-generation guards, presentation visibility/pending/
   error/copy mapping, and new localized strings.
 
+## Manual 3-band EQ (QC-15)
+
+- **Controller/transport:** `BmapSession/EQControl.swift` defines typed
+  `EQFailure` (notReady, disconnected, cancelled, timeout, busy, unsupported,
+  invalid value/band, out-of-range with device min/max, malformed response,
+  device/protocol/unexpected error, echo mismatch, read-back mismatch, sibling
+  band changed, recursive `.partialApply(failedBand:applied:failure:)`, failed),
+  `EQReadResult`, `EQBandWriteResult`, `EQApplyResult`, and `EQController`.
+  `HeadphoneSession` adds `eqReadTimeout`/`eqWriteTimeout` (both default 4 s)
+  to `SessionConfiguration` and wraps controller operations in one serialized
+  `withLink` closure (the QC-14 FIFO gate prevents another request interleaving
+  the initial GET, SETGET, and read-back GET). A single-flight EQ write token
+  rejects concurrent `setEQBand`/`applyEQ` calls with `.busy`; results are
+  guarded against shutdown, state/link replacement, and connection-generation
+  changes. `BmapLinkError.protocolError` codes 4/5 (`FuncNotSupported`/
+  `OpNotSupported`) and 3 (`FBlockNotSupported`) map to `.unsupported`;
+  malformed/short/unknown/duplicate-band/out-of-range payloads map to
+  `.malformedResponse`. Timeout/error leaves the session ready.
+- **Read:** `readEQ()` issues only `1.7` GET (`01 07 01 00`) expecting `.status`
+  and strictly decodes the 12-byte profile via `EQProfile(payload:)`,
+  preserving device-reported signed `min`/`max`/`current` per Bass/Mid/Treble
+  (including negative two's-complement values such as `0xF6 = −10`).
+- **Verified band set:** `setEQBand(_:value:)` validates protocol −10…+10
+  before any request, reads a fresh profile, validates against the
+  device-reported `min...max`, rejects out-of-range values before any SETGET,
+  and returns a zero-write no-op when current already equals the target. Else it
+  sends `BmapRequests.setGetEQ(value:band:)` (`01 07 02 02 <signed> <band>`)
+  expecting `.setGet(echo: [signed, band])`, then reads back `1.7` and requires
+  the target band's `current` to equal the requested value and every sibling
+  band's `current` unchanged. Any failure is typed with no fallback/retry write.
+- **Preset/multi-band apply:** `applyEQ(targets:)` runs in one `withLink`
+  closure: fresh read, upfront validation of every target against the device
+  range, diff against confirmed current values, then sequential verified writes
+  in Bass → Mid → Treble order only for differing bands (each with exact echo
+  and read-back sibling verification). The first failure stops immediately and
+  throws `.partialApply(failedBand:applied:failure:)` with the failed band and
+  already-confirmed applied bands; remaining bands are never written.
+- **Presets/persistence:** `QuietControl/EQPresets.swift` holds the single
+  editable built-in table (`BuiltInEQPreset`): Flat `(0,0,0)`, Bass+
+  `(+4,+1,+2)`, Vocal `(0,+3,+1)`, Podcast `(−2,+3,0)`, Bright `(0,+1,+4)`
+  with stable ids and localized display names. `EQPresetLogic` clamps preset
+  values to the fresh device-reported `min...max` (intersected with −10…+10)
+  before diffing/applying, and matches the confirmed profile against clamped
+  values so the active preset highlight is derived only from fresh confirmed
+  state. `CustomEQPreset` validates trimmed non-empty names (max 32 chars),
+  three integer values within ±10, and case-insensitive unique names (including
+  built-in names). `CustomEQPresetStoring` is injected into `AppModel`;
+  explicit test initializers default to `InMemoryCustomEQPresetStore`, while
+  production `AppModel()` uses `FileCustomEQPresetStore` at
+  `Application Support/QuietControl/custom-eq-presets.json` (JSON array of
+  `{id,name,values}`). Missing file -> empty; corrupt JSON -> empty + recorded
+  error; partially invalid/duplicate entries are dropped and counted while
+  valid entries load. Saves/deletes update the observable list and store
+  (storage failure rolls back). No network and no auto-apply on connect/first
+  launch; saving uses only the last confirmed hardware values.
+- **App state/UI:** `AppModel` owns `EQStatus` (confirmed `EQProfile`,
+  `lastUpdated`, `isStale`, `isUnsupported`, read `failure`, `pendingTargets`,
+  `pendingOperation`, `isApplying`, `setFailure`) plus `eqDraftValues` and
+  `customEQPresets`, deriving `sound`/`eq` (`SoundPresentation`). EQ refreshes
+  on ready/reconnect (tagged with generation) and on the shared 200 ms
+  panel-open debounce after battery/mode, on explicit Refresh, and on Retry;
+  stale/out-of-order reads and old generations are ignored; disconnect/
+  reconnect/unavailable/failed/idle marks retained values stale; product change
+  clears them; unsupported shows the disabled unavailable state and sends no
+  writes. Slider drafts live in `AppModel` because CLT builds lack the SwiftUI
+  macro plugin (no `@State` needed): drag updates the draft, release commits
+  through `setEQBand`, and success/failure/no-op clears the draft back to the
+  confirmed value. Pending targets show only subtle “Applying ……” text/spinner
+  while the numeric display keeps the last confirmed signed value. On write
+  failure `finishEQFailure` performs a read-only `1.7` reconciliation read to
+  update confirmed values to hardware truth if possible (or keeps last
+  confirmed values if the read fails), clears pending, and attaches
+  `EQSetFailure` for a localized Retry/Cancel row. `SoundSectionView` (in the
+  panel scroll below Listening Mode/Immersive) renders refresh/loading/
+  unavailable/unsupported states, three disabled-until-confirmed band rows
+  (`eq.band.*`, `eq.slider.*`, `eq.value.*`, `eq.pending.*`), step-1 sliders
+  bounded by device min/max, built-in/custom preset pills with confirmed-only
+  active checkmark and custom delete controls (`eq.preset.*`,
+  `eq.preset.active.*`, `eq.preset.delete.*`), Reset Flat
+  (`eq.resetFlatButton`), Save Preset sheet (`eq.savePresetButton`,
+  `eq.presetNameField`, `eq.saveCustomPresetConfirm`, `eq.cancelCustomPreset`),
+  and error row (`eq.error`, `eq.retryButton`, `eq.cancelButton`). Only the
+  Audio Sources placeholder remains in `PlaceholderSection.defaults()`.
+- **Tests:** `EQSessionTests` (17 tests) cover signed read/device range,
+  malformed payload matrix, unsupported error 4/5/3 mapping, timeout/
+  disconnect/shutdown/reconnect generation guards, exact signed SETGET wire
+  bytes, device-range/protocol rejection with zero writes, no-op, ignored
+  writes/echo override (one SETGET, no fallback), read-back mismatch/sibling
+  change scripts, device error/timeout, single-flight busy, preset diffing/
+  order/wire count/all-matching zero writes, clamping/range rejection, and
+  partial failure stopping remaining writes with context. `EQAppModelTests`
+  (11 tests) cover ready/panel debounce, refresh/read failure/Retry/unsupported
+  recovery, pending vs confirmed separation and overlap rejection, drafts,
+  write failure reconciliation and error copy/Retry/Cancel/non-retryable,
+  out-of-range rejection, preset clamping/active-after-confirm/reset,
+  custom save/validation/delete/persistence/corrupt/partial loads/storage
+  rollback, disconnect/reconnect/product-change/stale-generation guards, and a
+  live VirtualHeadphone end-to-end set/preset/reset/ignored-write flow.
+  `EQPresentationTests` (10 tests) cover the preset table/clamping/matching,
+  signed formatting, band rows/ranges/pending, active preset rules, loading/
+  unavailable/unsupported/error states, identifiers/copy, custom validation,
+  and file-store round-trip/corruption recovery. `VirtualHeadphone` already had
+  signed EQ state/responders (`eqMin`/`eqMax`/`eqLevels`, out-of-range
+  `InvalidData`, ignored write/echo old value), so no simulator state changes
+  were needed; tests use its faults and scripts.
+
 ## Listening modes (QC-12)
 
 - **Read/push transport:** `HeadphoneSession.readMode()` runs a read-only `31.3` GET
@@ -491,4 +597,10 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
 Extending the simulator for new protocol areas (sources, pairing, rules, custom
 modes) should add state fields plus responder cases in
 `Sources/VirtualHeadphone/VirtualHeadphone.swift`; the transport, fault, script,
-clock, and wire-log harness stays unchanged.
+clock, and wire-log harness stays unchanged. QC-15 EQ tests rely on the
+existing `1.7` responder plus `.error(.funcNotSupported/.opNotSupported/
+.fblockNotSupported)`, `.malformedPayload`, `.silence`, `.dropConnection`,
+`.ignoreWrite`, `ignoredWriteAddresses`, and scripted GET/SETGET responses to
+exercise unsupported, malformed, timeout, ignored-write, read-back mismatch,
+sibling-change, and partial-apply failures without adding EQ-specific
+simulator state.

@@ -1556,17 +1556,11 @@ struct PlaceholderSection: Equatable, Sendable {
   static func defaults() -> [PlaceholderSection] {
     [
       PlaceholderSection(
-        id: "sound",
-        title: L10n.sectionSoundTitle,
-        detail: L10n.sectionSoundDetail,
-        systemImage: "slider.horizontal.3"
-      ),
-      PlaceholderSection(
         id: "audioSources",
         title: L10n.sectionAudioSourcesTitle,
         detail: L10n.sectionAudioSourcesDetail,
         systemImage: "hifispeaker.2"
-      ),
+      )
     ]
   }
 }

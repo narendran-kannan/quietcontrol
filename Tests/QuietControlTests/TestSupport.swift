@@ -93,6 +93,50 @@ enum FakeImmersiveSetOutcome: Sendable {
   case failure(ImmersiveAudioFailure)
 }
 
+enum FakeEQReadOutcome: Sendable {
+  case success(EQReadResult)
+  case failure(EQFailure)
+}
+
+enum FakeEQBandWriteOutcome: Sendable {
+  case success(EQBandWriteResult)
+  case failure(EQFailure)
+}
+
+enum FakeEQApplyOutcome: Sendable {
+  case success(EQApplyResult)
+  case failure(EQFailure)
+}
+
+struct RecordedEQBandWrite: Equatable, Sendable {
+  let band: EQBand
+  let value: Int
+}
+
+func makeEQProfile(levels: [Int8] = [0, 0, 0], min: Int8 = -10, max: Int8 = 10) -> EQProfile {
+  var payload: [UInt8] = []
+  for band in 0..<3 {
+    let current: Int8 = band < levels.count ? levels[band] : 0
+    payload.append(UInt8(bitPattern: min))
+    payload.append(UInt8(bitPattern: max))
+    payload.append(UInt8(bitPattern: current))
+    payload.append(UInt8(band))
+  }
+  return try! EQProfile(payload: payload)
+}
+
+private func eqProfilePayload(_ profile: EQProfile) -> [UInt8] {
+  var payload: [UInt8] = []
+  for band in 0..<3 {
+    guard let level = profile[EQBand(rawValue: UInt8(band))!] else { continue }
+    payload.append(UInt8(bitPattern: level.min))
+    payload.append(UInt8(bitPattern: level.max))
+    payload.append(UInt8(bitPattern: level.current))
+    payload.append(UInt8(band))
+  }
+  return payload
+}
+
 /// Controllable session double: records lifecycle calls and yields scripted
 /// states/snapshots/battery/mode pushes to `AppModel` without CoreBluetooth or
 /// SwiftUI.
@@ -129,6 +173,18 @@ actor FakeSession: HeadphoneSessionControlling {
   private var manualImmersiveSets = false
   private var pendingImmersiveSets: [CheckedContinuation<ImmersiveAudioSetResult, Error>] = []
   private var immersiveTargetsStorage: [ImmersiveSpatialTarget] = []
+  private var eqReadOutcomes: [FakeEQReadOutcome] = []
+  private var manualEQReads = false
+  private var pendingEQReads: [CheckedContinuation<EQReadResult, Error>] = []
+  private var eqBandWriteOutcomes: [FakeEQBandWriteOutcome] = []
+  private var manualEQBandWrites = false
+  private var pendingEQBandWrites: [CheckedContinuation<EQBandWriteResult, Error>] = []
+  private var eqBandWritesStorage: [RecordedEQBandWrite] = []
+  private var eqApplyOutcomes: [FakeEQApplyOutcome] = []
+  private var manualEQApplies = false
+  private var pendingEQApplies: [CheckedContinuation<EQApplyResult, Error>] = []
+  private var eqApplyTargetsStorage: [[EQBand: Int]] = []
+  private var currentEQProfile: EQProfile = makeEQProfile()
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -501,6 +557,245 @@ actor FakeSession: HeadphoneSessionControlling {
     modeContinuation.yield(ModePush(mode: mode, connectionGeneration: generation))
   }
 
+  // MARK: EQ (QC-15)
+
+  func readEQ() async throws -> EQReadResult {
+    callLog.append("readEQ")
+    if !eqReadOutcomes.isEmpty {
+      let outcome = eqReadOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        currentEQProfile = result.profile
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualEQReads {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingEQReads.append(continuation)
+      }
+    }
+    return EQReadResult(
+      profile: currentEQProfile,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      rawPayload: eqProfilePayload(currentEQProfile)
+    )
+  }
+
+  func setEQBand(_ band: EQBand, value: Int) async throws -> EQBandWriteResult {
+    callLog.append("setEQBand")
+    eqBandWritesStorage.append(RecordedEQBandWrite(band: band, value: value))
+    if !eqBandWriteOutcomes.isEmpty {
+      let outcome = eqBandWriteOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        currentEQProfile = result.profileAfter
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualEQBandWrites {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingEQBandWrites.append(continuation)
+      }
+    }
+    let generation = currentSnapshot.connectionGeneration
+    let before = currentEQProfile
+    guard let level = before[band] else { throw EQFailure.malformedResponse }
+    guard BmapValidation.validEQRange.contains(value) else {
+      throw EQFailure.invalidValue(value)
+    }
+    guard value >= Int(level.min), value <= Int(level.max) else {
+      throw EQFailure.outOfRange(
+        band: band, value: value, min: Int(level.min), max: Int(level.max))
+    }
+    let changed = Int(level.current) != value
+    let after: EQProfile
+    if changed {
+      let levels = EQBand.allCases.map { currentBand -> Int8 in
+        if currentBand == band { return Int8(value) }
+        return before[currentBand]?.current ?? 0
+      }
+      after = makeEQProfile(
+        levels: levels,
+        min: Int8(before[.bass]?.min ?? -10),
+        max: Int8(before[.bass]?.max ?? 10)
+      )
+      currentEQProfile = after
+    } else {
+      after = before
+    }
+    return EQBandWriteResult(
+      band: band,
+      requestedValue: value,
+      didWrite: changed,
+      profileBefore: before,
+      profileAfter: after,
+      connectionGeneration: generation
+    )
+  }
+
+  func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult {
+    callLog.append("applyEQ")
+    eqApplyTargetsStorage.append(targets)
+    if !eqApplyOutcomes.isEmpty {
+      let outcome = eqApplyOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        currentEQProfile = result.profileAfter
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualEQApplies {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingEQApplies.append(continuation)
+      }
+    }
+    let generation = currentSnapshot.connectionGeneration
+    let before = currentEQProfile
+    for band in EQBand.allCases {
+      if let value = targets[band], !BmapValidation.validEQRange.contains(value) {
+        throw EQFailure.invalidValue(value)
+      }
+    }
+    for band in EQBand.allCases {
+      guard let value = targets[band] else { continue }
+      guard let level = before[band] else { throw EQFailure.malformedResponse }
+      guard value >= Int(level.min), value <= Int(level.max) else {
+        throw EQFailure.outOfRange(
+          band: band, value: value, min: Int(level.min), max: Int(level.max))
+      }
+    }
+    var currentProfile = before
+    var results: [EQBandWriteResult] = []
+    for band in EQBand.allCases {
+      guard let value = targets[band], let level = currentProfile[band] else { continue }
+      if Int(level.current) == value { continue }
+      let levels = EQBand.allCases.map { currentBand -> Int8 in
+        if currentBand == band { return Int8(value) }
+        return currentProfile[currentBand]?.current ?? 0
+      }
+      let after = makeEQProfile(
+        levels: levels,
+        min: Int8(level.min),
+        max: Int8(level.max)
+      )
+      results.append(
+        EQBandWriteResult(
+          band: band,
+          requestedValue: value,
+          didWrite: true,
+          profileBefore: currentProfile,
+          profileAfter: after,
+          connectionGeneration: generation
+        )
+      )
+      currentProfile = after
+    }
+    currentEQProfile = currentProfile
+    return EQApplyResult(
+      targets: targets,
+      bandResults: results,
+      profileBefore: before,
+      profileAfter: currentProfile,
+      connectionGeneration: generation
+    )
+  }
+
+  func setCurrentEQProfile(_ profile: EQProfile) {
+    currentEQProfile = profile
+  }
+
+  func enqueueEQReadOutcome(_ outcome: FakeEQReadOutcome) {
+    eqReadOutcomes.append(outcome)
+  }
+
+  func setEQReadsManual(_ manual: Bool) {
+    manualEQReads = manual
+  }
+
+  func pendingEQReadCount() -> Int {
+    pendingEQReads.count
+  }
+
+  @discardableResult
+  func resolveNextPendingEQRead(_ outcome: FakeEQReadOutcome) -> Bool {
+    guard !pendingEQReads.isEmpty else { return false }
+    let continuation = pendingEQReads.removeFirst()
+    switch outcome {
+    case .success(let result):
+      currentEQProfile = result.profile
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func enqueueEQBandWriteOutcome(_ outcome: FakeEQBandWriteOutcome) {
+    eqBandWriteOutcomes.append(outcome)
+  }
+
+  func setEQBandWritesManual(_ manual: Bool) {
+    manualEQBandWrites = manual
+  }
+
+  func pendingEQBandWriteCount() -> Int {
+    pendingEQBandWrites.count
+  }
+
+  @discardableResult
+  func resolveNextPendingEQBandWrite(_ outcome: FakeEQBandWriteOutcome) -> Bool {
+    guard !pendingEQBandWrites.isEmpty else { return false }
+    let continuation = pendingEQBandWrites.removeFirst()
+    switch outcome {
+    case .success(let result):
+      currentEQProfile = result.profileAfter
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func enqueueEQApplyOutcome(_ outcome: FakeEQApplyOutcome) {
+    eqApplyOutcomes.append(outcome)
+  }
+
+  func setEQApplyManual(_ manual: Bool) {
+    manualEQApplies = manual
+  }
+
+  func pendingEQApplyCount() -> Int {
+    pendingEQApplies.count
+  }
+
+  @discardableResult
+  func resolveNextPendingEQApply(_ outcome: FakeEQApplyOutcome) -> Bool {
+    guard !pendingEQApplies.isEmpty else { return false }
+    let continuation = pendingEQApplies.removeFirst()
+    switch outcome {
+    case .success(let result):
+      currentEQProfile = result.profileAfter
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func eqBandWrites() -> [RecordedEQBandWrite] {
+    eqBandWritesStorage
+  }
+
+  func eqApplyTargets() -> [[EQBand: Int]] {
+    eqApplyTargetsStorage
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -526,6 +821,7 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingBatteryReads()
     finishPendingModeWork()
     finishPendingImmersiveWork()
+    finishPendingEQWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
@@ -565,9 +861,28 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingBatteryReads()
     finishPendingModeWork()
     finishPendingImmersiveWork()
+    finishPendingEQWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
+  }
+
+  private func finishPendingEQWork() {
+    let reads = pendingEQReads
+    pendingEQReads.removeAll()
+    for continuation in reads {
+      continuation.resume(throwing: EQFailure.cancelled)
+    }
+    let writes = pendingEQBandWrites
+    pendingEQBandWrites.removeAll()
+    for continuation in writes {
+      continuation.resume(throwing: EQFailure.cancelled)
+    }
+    let applies = pendingEQApplies
+    pendingEQApplies.removeAll()
+    for continuation in applies {
+      continuation.resume(throwing: EQFailure.cancelled)
+    }
   }
 
   private func finishPendingBatteryReads() {

@@ -185,6 +185,73 @@ import Testing
     "immersiveAudio.failure.unexpectedResponseFormat",
     "immersiveAudio.failure.failedFormat",
     "section.sound.title",
+    "eq.band.bass",
+    "eq.band.mid",
+    "eq.band.treble",
+    "eq.value.zero",
+    "eq.value.positiveFormat",
+    "eq.value.negativeFormat",
+    "eq.value.unknown",
+    "eq.preset.flat",
+    "eq.preset.bassPlus",
+    "eq.preset.vocal",
+    "eq.preset.podcast",
+    "eq.preset.bright",
+    "eq.refreshButton",
+    "eq.refreshHelp",
+    "eq.resetFlatButton",
+    "eq.resetFlatHelp",
+    "eq.savePresetButton",
+    "eq.savePresetHelp",
+    "eq.loading",
+    "eq.applying",
+    "eq.unavailable",
+    "eq.notConnected",
+    "eq.readError",
+    "eq.unconfirmed",
+    "eq.rejected",
+    "eq.retryButton",
+    "eq.retryHelp",
+    "eq.cancelButton",
+    "eq.cancelHelp",
+    "eq.pendingFormat",
+    "eq.bandAccessibilityFormat",
+    "eq.bandPendingAccessibilityFormat",
+    "eq.bandHintFormat",
+    "eq.errorDetailFormat",
+    "eq.sectionAccessibilityFormat",
+    "eq.presetSelected",
+    "eq.presetNotSelected",
+    "eq.presetAccessibilityFormat",
+    "eq.presetDeleteHelpFormat",
+    "eq.presetNameEmpty",
+    "eq.presetNameTooLong",
+    "eq.presetInvalidValues",
+    "eq.presetNameDuplicate",
+    "eq.presetSaveFailed",
+    "eq.savePresetSheetTitle",
+    "eq.presetNameLabel",
+    "eq.presetNamePlaceholder",
+    "eq.savePresetConfirm",
+    "eq.cancelPreset",
+    "eq.failure.notReady",
+    "eq.failure.disconnected",
+    "eq.failure.cancelled",
+    "eq.failure.timeout",
+    "eq.failure.busy",
+    "eq.failure.unsupported",
+    "eq.failure.invalidValueFormat",
+    "eq.failure.invalidBandFormat",
+    "eq.failure.outOfRangeFormat",
+    "eq.failure.malformedResponse",
+    "eq.failure.deviceErrorFormat",
+    "eq.failure.protocolErrorFormat",
+    "eq.failure.unexpectedResponseFormat",
+    "eq.failure.echoMismatch",
+    "eq.failure.readBackMismatchFormat",
+    "eq.failure.siblingChangedFormat",
+    "eq.failure.partialApplyFormat",
+    "eq.failure.failedFormat",
     "section.audioSources.title",
     "footer.launchAtLogin",
     "footer.launchAtLoginHelp",
@@ -269,6 +336,28 @@ import Testing
   #expect(L10n.immersiveFailureAutoCNC(1).contains("Auto-CNC"))
   #expect(L10n.immersiveFailureInvalidPayloadLength(field: "tuple", actual: 3, expected: 5)
     .contains("3"))
+
+  // QC-15 Sound / manual EQ copy.
+  #expect(L10n.soundTitle == "Sound")
+  #expect(L10n.eqBandBass == "Bass")
+  #expect(L10n.eqBandMid == "Mid")
+  #expect(L10n.eqBandTreble == "Treble")
+  #expect(L10n.eqValueZero == "0")
+  #expect(L10n.eqValuePositive(4) == "+4")
+  #expect(L10n.eqValueNegative(2) == "−2")
+  #expect(L10n.eqValueUnknown == "—")
+  #expect(L10n.eqPresetFlat == "Flat")
+  #expect(L10n.eqPresetBassPlus == "Bass+")
+  #expect(L10n.eqPresetVocal == "Vocal")
+  #expect(L10n.eqPresetPodcast == "Podcast")
+  #expect(L10n.eqPresetBright == "Bright")
+  #expect(L10n.eqUnavailable == "Equalizer unavailable")
+  #expect(L10n.eqUnconfirmed == "Couldn't confirm the EQ change. Try again.")
+  #expect(L10n.eqRejected == "EQ change rejected. Try again.")
+  #expect(L10n.eqRetryButton == "Retry")
+  #expect(L10n.eqCancelButton == "Cancel")
+  #expect(L10n.eqPending("+4").contains("+4"))
+  #expect(L10n.eqErrorDetail(target: "Bass +4", reason: "timed out").contains("Bass +4"))
 
   // QC-13 Launch at Login / acknowledgements copy.
   #expect(L10n.footerLaunchAtLogin == "Launch at Login")

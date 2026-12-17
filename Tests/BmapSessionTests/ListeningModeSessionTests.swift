@@ -523,11 +523,10 @@ private func expectModeFailure(
     BmapPacket(block: 31, function: 3, operator: .result, payload: [2]))
   await headphone.pushStatus(for: BmapRequests.batteryAddress, payload: [65, 0, 60, 0])
   await headphone.pushStatus(for: BmapRequests.productIDAddress, payload: [0x40, 0x66, 1])
-  for _ in 0..<20 {
-    await Task.yield()
+  try await waitUntil("malformed mode push logged") {
+    harness.logger.messages.contains { $0.contains("ignored malformed mode push") }
   }
   #expect(await recorder.snapshot.count == 1)
-  #expect(harness.logger.messages.contains { $0.contains("ignored malformed mode push") })
 
   // 0xFF and unknown 1-byte indices are surfaced honestly.
   await headphone.pushStatus(for: BmapRequests.currentModeAddress, payload: [0xFF])

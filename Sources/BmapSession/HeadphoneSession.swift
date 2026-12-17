@@ -127,6 +127,10 @@ public actor HeadphoneSession {
   /// Single-flight token for guarded Immersive writes: concurrent `set` calls
   /// are rejected with `.busy` so at most one write sequence can be active.
   private var activeImmersiveSetToken: UUID?
+  /// Single-flight token for EQ writes (single band or preset apply):
+  /// concurrent set/apply calls are rejected with `.busy` so overlapping
+  /// SETGET sequences can never be active at once.
+  private var activeEQWriteToken: UUID?
 
   // MARK: - Serialized withLink gate (QC-14)
   //
@@ -666,6 +670,130 @@ public actor HeadphoneSession {
     }
   }
 
+  // MARK: - Manual 3-band EQ (QC-15)
+
+  /// Read-only `1.7` GET expecting STATUS with a strict 12-byte EQ profile
+  /// decode (`EQProfile(payload:)`), preserving device-reported signed
+  /// min/max/current values. Bounded by `eqReadTimeout` (default 4 s); the
+  /// session stays ready on timeout/error. All failures map to `EQFailure`.
+  public func readEQ(timeout: Duration? = nil) async throws -> EQReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw EQFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let controller = EQController(
+      connectionGeneration: generation,
+      readTimeout: timeout ?? configuration.eqReadTimeout,
+      writeTimeout: configuration.eqWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.read(using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw EQFailure.notReady
+      }
+      return result
+    } catch {
+      throw EQFailure.map(error)
+    }
+  }
+
+  /// Verified single-band EQ write: fresh read, device-range validation,
+  /// exact SETGET echo, and read-back verification of target + siblings, all
+  /// inside one serialized `withLink` closure. Validates protocol range before
+  /// any request; concurrent writes are rejected with `.busy`.
+  public func setEQBand(
+    _ band: EQBand,
+    value: Int,
+    timeout: Duration? = nil
+  ) async throws -> EQBandWriteResult {
+    guard BmapValidation.validEQRange.contains(value) else {
+      throw EQFailure.invalidValue(value)
+    }
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw EQFailure.notReady
+    }
+    guard activeEQWriteToken == nil else {
+      throw EQFailure.busy
+    }
+    let token = UUID()
+    activeEQWriteToken = token
+    defer {
+      if activeEQWriteToken == token {
+        activeEQWriteToken = nil
+      }
+    }
+    let generation = currentLinkGeneration
+    let controller = EQController(
+      connectionGeneration: generation,
+      readTimeout: configuration.eqReadTimeout,
+      writeTimeout: timeout ?? configuration.eqWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.setBand(band, to: value, using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation, activeEQWriteToken == token
+      else {
+        throw EQFailure.notReady
+      }
+      return result
+    } catch {
+      throw EQFailure.map(error)
+    }
+  }
+
+  /// Verified preset/multi-band apply inside one serialized `withLink` closure:
+  /// fresh read, upfront device-range validation, diffing only non-matching
+  /// bands, sequential verified writes Bass → Mid → Treble, and stop-on-first-
+  /// failure with `.partialApply` context. No retry/fallback writes.
+  public func applyEQ(
+    _ targets: [EQBand: Int],
+    timeout: Duration? = nil
+  ) async throws -> EQApplyResult {
+    for band in EQBand.allCases {
+      if let value = targets[band], !BmapValidation.validEQRange.contains(value) {
+        throw EQFailure.invalidValue(value)
+      }
+    }
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw EQFailure.notReady
+    }
+    guard activeEQWriteToken == nil else {
+      throw EQFailure.busy
+    }
+    let token = UUID()
+    activeEQWriteToken = token
+    defer {
+      if activeEQWriteToken == token {
+        activeEQWriteToken = nil
+      }
+    }
+    let generation = currentLinkGeneration
+    let controller = EQController(
+      connectionGeneration: generation,
+      readTimeout: configuration.eqReadTimeout,
+      writeTimeout: timeout ?? configuration.eqWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.apply(targets, using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation, activeEQWriteToken == token
+      else {
+        throw EQFailure.notReady
+      }
+      return result
+    } catch {
+      throw EQFailure.map(error)
+    }
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -726,6 +854,7 @@ public actor HeadphoneSession {
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
+    activeEQWriteToken = nil
     failAllLinkOperationWaiters(SessionError.notReady)
     cancelIdleTimer()
     cancelConnectionWork()
@@ -1271,6 +1400,7 @@ public actor HeadphoneSession {
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
+    activeEQWriteToken = nil
     failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil
@@ -1285,6 +1415,7 @@ public actor HeadphoneSession {
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
+    activeEQWriteToken = nil
     failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil

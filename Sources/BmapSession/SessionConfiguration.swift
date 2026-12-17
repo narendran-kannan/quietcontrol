@@ -15,6 +15,10 @@ import Foundation
 /// session performs exactly one read-only `31.3` GET bounded by
 /// `modeConfirmReadTimeout` before declaring the switch unconfirmed; the whole
 /// operation is bounded (~5 s worst case by default) and never retries writes.
+///
+/// EQ (QC-15): `eqReadTimeout` bounds each read-only `1.7` GET (initial read,
+/// read-back after a write, and reconciliation reads) and `eqWriteTimeout`
+/// bounds each `1.7` SETGET write step. Both default to 4 s.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -30,6 +34,10 @@ public struct SessionConfiguration: Equatable, Sendable {
   public var immersiveReadTimeout: Duration
   /// Timeout for a guarded Immersive SETGET write step (QC-14).
   public var immersiveWriteTimeout: Duration
+  /// Per-request timeout for read-only `1.7` EQ GET/read-back steps (QC-15).
+  public var eqReadTimeout: Duration
+  /// Timeout for a verified `1.7` EQ SETGET write step (QC-15).
+  public var eqWriteTimeout: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -43,7 +51,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     reconnectBaseDelay: Duration = .seconds(1),
     reconnectMaxDelay: Duration = .seconds(30),
     immersiveReadTimeout: Duration = .seconds(4),
-    immersiveWriteTimeout: Duration = .seconds(4)
+    immersiveWriteTimeout: Duration = .seconds(4),
+    eqReadTimeout: Duration = .seconds(4),
+    eqWriteTimeout: Duration = .seconds(4)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -57,6 +67,8 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.reconnectMaxDelay = reconnectMaxDelay
     self.immersiveReadTimeout = immersiveReadTimeout
     self.immersiveWriteTimeout = immersiveWriteTimeout
+    self.eqReadTimeout = eqReadTimeout
+    self.eqWriteTimeout = eqWriteTimeout
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

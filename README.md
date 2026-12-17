@@ -59,8 +59,9 @@ case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two f
 `Contents/MacOS`).
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
-listening modes, QC-13 Launch at Login / About / URL / CLI integration, and QC-14
-Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution. An
+listening modes, QC-13 Launch at Login / About / URL / CLI integration, QC-14
+Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution, and
+QC-15 manual 3-band EQ with verified presets and reset. An
 AppKit status item (same template headphones glyph, optional low-battery warning glyph,
 and fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
 replaces SwiftUI's `MenuBarExtra` so `quietcontrol://status` and the CLI `show` command
@@ -75,7 +76,9 @@ show “Current mode was changed on the headphones” without highlighting a pre
 Cinema/custom show a neutral current-mode note. When Immersion is the effective mode,
 a Still | Motion control appears under Listening Mode; `0xFF` resolved read-only to
 Still/Motion merges into “Modified — Immersive (Still/Motion)” without highlighting a
-preset. Clearly-marked placeholder sections remain for Sound and Audio Sources. The
+preset. The **Sound** section provides the 3-band equalizer (Bass/Mid/Treble) with
+verified read-back/pending/error states, built-in and custom presets, Reset Flat, and a
+Save Preset sheet; a clearly-marked placeholder remains for Audio Sources. The
 footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
@@ -131,6 +134,64 @@ profiles show a disabled control with “Immersive Audio unavailable” and send
   (“Change rejected. Try again.”, “Couldn't confirm immersive audio”, “Immersive Audio
   unavailable”). Mode changes to Quiet/Aware/Cinema/custom/unknown hide the control and
   clear pending/error state without writes.
+
+### Manual 3-band EQ (QC-15)
+
+The Sound section reads and edits the headphones' `1.7` 3-band equalizer with every
+write verified:
+
+- **Protocol/controller:** `EQController` issues only `1.7` GET (`01 07 01 00`) and
+  guarded `1.7` SETGET `[signed_value, band]` (Bass 0, Mid 1, Treble 2; signed two's
+  complement, e.g. `−10` = `0xF6`). Reads strictly decode the 12-byte profile
+  `[min, max, current, band] × 3` via `EQProfile(payload:)` and preserve device-reported
+  signed min/max/current values. Device `FuncNotSupported`/`OpNotSupported`/
+  `FBlockNotSupported` errors (BMAP codes 4/5/3) map to a typed `.unsupported` failure;
+  malformed/empty/short/duplicate-band/out-of-range payloads map to
+  `.malformedResponse` (never guessed). `SessionConfiguration.eqReadTimeout` and
+  `eqWriteTimeout` default to 4 s; timeout/error leaves the session ready.
+- **Verified band set:** `setEQBand(band:value:)` reads a fresh profile, validates the
+  signed value against both the protocol −10…+10 range and the device-reported
+  `min...max`, rejects out-of-range/invalid inputs before any SETGET (no implicit
+  clamping at the session layer), and returns a zero-write no-op when the freshly read
+  current value already equals the target. Otherwise it sends one SETGET expecting the
+  exact two-byte echo, then reads back `1.7` and requires the target band's current value
+  to match and every sibling band to be unchanged, all inside one serialized `withLink`
+  closure. Echo mismatch/ignored writes, read-back mismatch, sibling changes, device
+  errors, timeouts, disconnects, and not-ready states map to typed `EQFailure` with no
+  fallback/retry write.
+- **Preset/preset apply:** `applyEQ(targets:)` runs in one serialized `withLink` closure:
+  fresh read, upfront validation of all targets against the device range, diff against
+  the confirmed current values (matching bands are skipped), then sequential verified
+  SETGET + read-back per differing band in Bass → Mid → Treble order. The first failure
+  stops immediately with `.partialApply(failedBand:applied:failure:)`; remaining bands
+  are never written. Concurrent set/apply calls are rejected with `.busy` (single-flight
+  EQ write token), and results are guarded against shutdown/generation/link changes.
+- **App/UI state and presets:** `AppModel` maintains `EQStatus` (confirmed profile,
+  freshness, unsupported/stale/read failure, pending targets/operation, write failure)
+  and derives `SoundPresentation`. Presets live in one editable table:
+  Flat `(0,0,0)`, Bass+ `(+4,+1,+2)`, Vocal `(0,+3,+1)`, Podcast `(−2,+3,0)`, Bright
+  `(0,+1,+4)`. Preset application clamps each target to the fresh device-reported
+  min/max (and −10…+10) before diffing/applying; the active preset highlight appears
+  only when the fresh confirmed profile matches the clamped preset values. Reset Flat
+  uses the same verified apply path. EQ refreshes on ready/reconnect and the shared
+  panel-open debounce (battery → mode → EQ); disconnect/reconnect/unavailable/failed/
+  idle marks retained values stale, product changes clear them, and stale/out-of-order
+  reads are ignored. No preset is auto-applied on connect/first launch.
+- **Truthful pending/error UI:** sliders commit only on release, keep a local draft while
+  dragging, display the last confirmed signed numeric value (`+4`, `0`, `−2`) at all
+  times, and show intended pending targets only as subtle “Applying ……” text/spinner.
+  Failed writes never leave the unconfirmed target as stored: `AppModel` performs a
+  read-only `1.7` reconciliation read and updates the confirmed profile to hardware truth
+  when possible (or keeps the last confirmed values if that read fails), clears pending,
+  and shows a localized error row with Retry (only when retryable/ready) and
+  Cancel/Dismiss. Unsupported EQ shows a disabled “Equalizer unavailable” state and
+  sends no writes. Custom presets are saved from the last confirmed hardware values,
+  validated (trimmed non-empty, up to 32 characters, ±10 values, unique
+  case-insensitive names including built-ins), and stored locally as JSON in
+  `Application Support/QuietControl/custom-eq-presets.json` (missing/corrupt/partially
+  invalid files recover safely and record an error). Explicit test `AppModel`
+  initializers default to an in-memory/no-op store so tests never touch disk. There are
+  no network calls.
 
 ### Launch at Login
 
@@ -298,7 +359,12 @@ Cinema, custom, and unknown indices), `selectMode(index:announce:timeout:)` (sin
 `31.3` START `[0/1/2, 0]`; matching RESULT required; optional PROCESSING tolerated;
 timeout allows exactly one bounded read-back GET; ERROR/mismatched results fail without
 confirmation), and a validated `modeUpdates` stream for unsolicited `31.3` STATUS pushes.
-All mode results/pushes carry the connection generation. Transports are injected through
+QC-15 adds `readEQ()`, verified single-band `setEQBand(_:value:)`, and serialized
+preset/multi-band `applyEQ(_:)` over `EQController` (fresh read, device-range validation,
+exact SETGET echo, read-back/sibling verification, diffing in Bass → Mid → Treble order,
+stop-on-first-failure `.partialApply`, single-flight `.busy` write token, bounded
+`eqReadTimeout`/`eqWriteTimeout`). All mode/EQ results/pushes carry the connection
+generation. Transports are injected through
 `HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)

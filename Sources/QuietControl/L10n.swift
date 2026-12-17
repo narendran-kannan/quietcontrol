@@ -510,11 +510,143 @@ enum L10n {
     format("immersiveAudio.failure.failedFormat", detail)
   }
 
+  // MARK: Sound / Manual EQ (QC-15)
+
+  static var soundTitle: String { string("section.sound.title") }
+  static var eqBandBass: String { string("eq.band.bass") }
+  static var eqBandMid: String { string("eq.band.mid") }
+  static var eqBandTreble: String { string("eq.band.treble") }
+  static var eqValueZero: String { string("eq.value.zero") }
+  static var eqValueUnknown: String { string("eq.value.unknown") }
+  static var eqPresetFlat: String { string("eq.preset.flat") }
+  static var eqPresetBassPlus: String { string("eq.preset.bassPlus") }
+  static var eqPresetVocal: String { string("eq.preset.vocal") }
+  static var eqPresetPodcast: String { string("eq.preset.podcast") }
+  static var eqPresetBright: String { string("eq.preset.bright") }
+  static var eqRefreshButton: String { string("eq.refreshButton") }
+  static var eqRefreshHelp: String { string("eq.refreshHelp") }
+  static var eqResetFlatButton: String { string("eq.resetFlatButton") }
+  static var eqResetFlatHelp: String { string("eq.resetFlatHelp") }
+  static var eqSavePresetButton: String { string("eq.savePresetButton") }
+  static var eqSavePresetHelp: String { string("eq.savePresetHelp") }
+  static var eqLoading: String { string("eq.loading") }
+  static var eqApplying: String { string("eq.applying") }
+  static var eqUnavailable: String { string("eq.unavailable") }
+  static var eqNotConnected: String { string("eq.notConnected") }
+  static var eqReadError: String { string("eq.readError") }
+  static var eqUnconfirmed: String { string("eq.unconfirmed") }
+  static var eqRejected: String { string("eq.rejected") }
+  static var eqRetryButton: String { string("eq.retryButton") }
+  static var eqRetryHelp: String { string("eq.retryHelp") }
+  static var eqCancelButton: String { string("eq.cancelButton") }
+  static var eqCancelHelp: String { string("eq.cancelHelp") }
+  static var eqPresetSelected: String { string("eq.presetSelected") }
+  static var eqPresetNotSelected: String { string("eq.presetNotSelected") }
+  static var eqPresetNameEmpty: String { string("eq.presetNameEmpty") }
+  static var eqPresetNameTooLong: String { string("eq.presetNameTooLong") }
+  static var eqPresetInvalidValues: String { string("eq.presetInvalidValues") }
+  static var eqPresetNameDuplicate: String { string("eq.presetNameDuplicate") }
+  static var eqPresetSaveFailed: String { string("eq.presetSaveFailed") }
+  static var eqSavePresetSheetTitle: String { string("eq.savePresetSheetTitle") }
+  static var eqPresetNameLabel: String { string("eq.presetNameLabel") }
+  static var eqPresetNamePlaceholder: String { string("eq.presetNamePlaceholder") }
+  static var eqSavePresetConfirm: String { string("eq.savePresetConfirm") }
+  static var eqCancelPreset: String { string("eq.cancelPreset") }
+  static var eqFailureNotReady: String { string("eq.failure.notReady") }
+  static var eqFailureDisconnected: String { string("eq.failure.disconnected") }
+  static var eqFailureCancelled: String { string("eq.failure.cancelled") }
+  static var eqFailureTimeout: String { string("eq.failure.timeout") }
+  static var eqFailureBusy: String { string("eq.failure.busy") }
+  static var eqFailureUnsupported: String { string("eq.failure.unsupported") }
+  static var eqFailureMalformedResponse: String { string("eq.failure.malformedResponse") }
+  static var eqFailureEchoMismatch: String { string("eq.failure.echoMismatch") }
+
+  static func eqValuePositive(_ value: Int) -> String {
+    format("eq.value.positiveFormat", value)
+  }
+
+  static func eqValueNegative(_ magnitude: Int) -> String {
+    format("eq.value.negativeFormat", magnitude)
+  }
+
+  static func eqPending(_ value: String) -> String {
+    format("eq.pendingFormat", value)
+  }
+
+  static func eqBandAccessibility(title: String, value: String) -> String {
+    format("eq.bandAccessibilityFormat", title, value)
+  }
+
+  static func eqBandPendingAccessibility(title: String, confirmed: String, pending: String)
+    -> String
+  {
+    format("eq.bandPendingAccessibilityFormat", title, confirmed, pending)
+  }
+
+  static func eqBandHint(_ title: String) -> String {
+    format("eq.bandHintFormat", title)
+  }
+
+  static func eqErrorDetail(target: String, reason: String) -> String {
+    format("eq.errorDetailFormat", target, reason)
+  }
+
+  static func eqSectionAccessibility(_ summary: String) -> String {
+    format("eq.sectionAccessibilityFormat", summary)
+  }
+
+  static func eqPresetAccessibility(title: String, values: String, state: String) -> String {
+    format("eq.presetAccessibilityFormat", title, values, state)
+  }
+
+  static func eqPresetDeleteHelp(_ title: String) -> String {
+    format("eq.presetDeleteHelpFormat", title)
+  }
+
+  static func eqFailureInvalidValue(_ value: Int) -> String {
+    format("eq.failure.invalidValueFormat", value)
+  }
+
+  static func eqFailureInvalidBand(_ band: Int) -> String {
+    format("eq.failure.invalidBandFormat", band)
+  }
+
+  static func eqFailureOutOfRange(title: String, value: String, range: String) -> String {
+    format("eq.failure.outOfRangeFormat", title, value, range)
+  }
+
+  static func eqFailureDeviceError(_ detail: String) -> String {
+    format("eq.failure.deviceErrorFormat", detail)
+  }
+
+  static func eqFailureProtocolError(_ detail: String) -> String {
+    format("eq.failure.protocolErrorFormat", detail)
+  }
+
+  static func eqFailureUnexpectedResponse(_ detail: String) -> String {
+    format("eq.failure.unexpectedResponseFormat", detail)
+  }
+
+  static func eqFailureReadBackMismatch(band: String, expected: String, actual: String) -> String {
+    format("eq.failure.readBackMismatchFormat", band, expected, actual)
+  }
+
+  static func eqFailureSiblingChanged(band: String, expected: String, actual: String) -> String {
+    format("eq.failure.siblingChangedFormat", band, expected, actual)
+  }
+
+  static func eqFailurePartialApply(band: String, reason: String) -> String {
+    format("eq.failure.partialApplyFormat", band, reason)
+  }
+
+  static func eqFailureFailed(_ detail: String) -> String {
+    format("eq.failure.failedFormat", detail)
+  }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }
   static var sectionSoundTitle: String { string("section.sound.title") }
-  static var sectionSoundDetail: String { string("section.sound.detail") }
   static var sectionAudioSourcesTitle: String { string("section.audioSources.title") }
   static var sectionAudioSourcesDetail: String { string("section.audioSources.detail") }
   static var sectionPlaceholderBadge: String { string("section.placeholderBadge") }

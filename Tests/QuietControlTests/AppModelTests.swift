@@ -285,7 +285,8 @@ import VirtualHeadphone
   #expect(model.showingAbout)
   model.setAboutPresented(false)
   #expect(model.showingAbout == false)
-  #expect(model.placeholders.count == 2)
+  #expect(model.placeholders.count == 1)
+  #expect(model.placeholders.map(\.id) == ["audioSources"])
   await fake.finish()
 }
 
