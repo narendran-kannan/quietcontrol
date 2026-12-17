@@ -2121,6 +2121,17 @@ struct FooterView: View {
         Spacer(minLength: 4)
 
         Button {
+          model.showRules()
+        } label: {
+          Label(L10n.rulesButton, systemImage: "sparkles")
+        }
+        .buttonStyle(.borderless)
+        .help(L10n.rulesButtonHelp)
+        .accessibilityLabel(Text(L10n.rulesButtonAccessibilityLabel))
+        .accessibilityHint(Text(L10n.rulesButtonHelp))
+        .accessibilityIdentifier("rules.button")
+
+        Button {
           model.showAbout()
         } label: {
           Label(L10n.footerAbout, systemImage: "info.circle")
@@ -2143,6 +2154,14 @@ struct FooterView: View {
     .padding(.vertical, 10)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("panel.footer")
+    .sheet(
+      isPresented: Binding(
+        get: { model.showingRules },
+        set: { model.setRulesPresented($0) }
+      )
+    ) {
+      RulesView(model: model)
+    }
   }
 }
 

@@ -29,6 +29,7 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 - [Analysis and reverse-engineering notes](docs/ANALYSIS_AND_PLAN.md) — what ANCBuddy does, how BMAP works, competitive landscape, risks.
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture, ordered backlog, release gates, definition of done.
 - [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, `VirtualHeadphone` test harness, fault injection, and how to add a scenario.
+- [Context rules engine](docs/RULES.md) — rule model, triggers/debounce, priority, restore/manual-override semantics, providers, persistence, UI, and limitations (QC-21).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
@@ -100,7 +101,11 @@ and clear “Using This Mac” feedback. QC-20 adds grouped earbuds battery
 components (Right / Left / Case plus a combined/lower-of-buds aggregate that
 never uses the charging case) and read-only `2.5` charging-cable state
 (“Cable connected” / “On battery”) while keeping headphones' single battery
-pill unchanged. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
+pill unchanged. QC-21 adds a local event-driven context rules engine and
+Rules sheet (meeting/mic, frontmost app, headphones connect, Bose output, gated
+Focus triggers; confirmed mode/immersive/EQ actions; priority and restore/manual-
+override semantics; JSON persistence; debounced CoreAudio mic monitoring) with
+deterministic tests. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
@@ -604,6 +609,60 @@ state without changing headphones' single battery display:
   smoke should also confirm Gen 1 headphones (`0x4066` firmware
   `1.6.7+g6ebabd2`) battery/push behavior remains unchanged and record `2.5`
   GET behavior (known vs unsupported) on headphones.
+
+### Context rules engine (QC-21)
+
+The Rules sheet (footer **Rules** button) provides a local, event-driven context
+rules engine for calls, apps, headphones connect/Bose Mac audio output, and gated
+Focus status:
+
+- **Rule model/persistence:** Codable `ContextRule` (id, name, enabled, priority,
+  triggers, optional app-filter conditions, optional listening mode / Immersive
+  Still-Motion / built-in or custom EQ preset actions, `restoreOnEnd`) stored
+  locally as versioned JSON at `Application Support/QuietControl/rules.json`
+  (`schemaVersion: 1`; missing/corrupt/unsupported/partially invalid files recover
+  safely with recorded errors; priorities normalize to unique contiguous `1...n`).
+  Explicit test `AppModel` initializers default to an in-memory store. Templates:
+  Meeting → Aware, Music → Quiet + Bass+, Podcasts → Quiet + Vocal, On connect →
+  Quiet. No network, scripts, or private APIs.
+- **Engine semantics:** `RuleEngine` (`@MainActor`, event-driven, coalesced single
+  evaluation task, no polling) picks the highest-priority matching enabled rule
+  (lower numeric priority wins, declaration/UUID tie-break). Actions use normal
+  confirmed `AppModel` paths (mode `31.3`, guarded Immersive, verified EQ) and are
+  skipped when already satisfied or while not ready; failures log once per trigger
+  episode without retry loops. Restore baselines are captured per field the first
+  time a `restoreOnEnd` rule changes it; manual changes from panel/URL/CLI mark the
+  affected fields as overriding and clear pending restore until matching triggers
+  end (explicit re-enable clears overrides). Overlapping triggers preempt
+  deterministically: fields owned by a lower rule that the new winner does not
+  target restore while preempted, and re-apply when the higher-priority context
+  ends. Per-rule statuses (`inactive`/`active`/`applying`/`failed` + reason) and a
+  redacted in-memory activity ring buffer (max 60; timestamps, events, actions,
+  outcomes; frontmost app events log bundle IDs only) are shown in the Rules sheet.
+- **Providers:** `MicrophoneActivityMonitor` in `MacAudio` uses read-only CoreAudio
+  HAL input-device running state with injectable clock/config and debounce defaults
+  **1.5 s start / 3 s end**, event-driven property listeners, no recording or
+  microphone permission, graceful typed failures. `NSWorkspaceFrontmostAppMonitor`
+  observes app activations (ignoring QuietControl itself) and supplies running apps
+  for the editor app picker. Headphones-connected and Bose-output events reuse
+  existing `AppModel` session/MacAudio state. Focus is gated off by default with a
+  documented explanation (no Focus permission prompt/private APIs); tests inject a
+  supported fake.
+- **UI/tests:** Rules sheet (430×560) lists templates, enable toggles, deterministic
+  priority up/down, edit/test/delete, per-rule status, inline custom editor
+  (name, trigger, app bundle ID/name + running-app picker, mode, conditional
+  Immersive Still/Motion, EQ preset, restore toggle, enabled, validation) and
+  activity log with Clear. Test rule is a safe dry-run log (no headphone writes).
+  All copy is localized via `L10n`/`Localizable.strings` with accessibility
+  identifiers (`rules.button`, `rules.panel`, `rules.row.<id>`,
+  `rules.toggle.<id>`, `rules.priorityUp/Down.<id>`, `rules.edit/delete/testButton.<id>`,
+  `rules.template.meeting/music/podcasts/connect`, `rules.addButton`,
+  `rules.editor.*`, `rules.activityLog`, `rules.clearActivityButton`). Views use SF
+  Symbols only and keep the 340×620 panel/footer unchanged. Deterministic fake
+  clock/provider/FakeSession tests cover model/store recovery, engine
+  priority/restore/manual-override/failure paths, mic debounce, AppModel CRUD
+  persistence, presentation/strings identifiers. **Hardware/GUI smoke remains for
+  the orchestrator**; no live mic/app/headphone verification is claimed here.
 
 ### Launch at Login
 

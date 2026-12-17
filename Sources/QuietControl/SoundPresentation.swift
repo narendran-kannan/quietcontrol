@@ -372,6 +372,8 @@ struct SoundPresentation: Equatable, Sendable {
       return preset.displayName
     case .resetFlat:
       return L10n.eqPresetFlat
+    case .ruleRestore:
+      return L10n.eqRuleRestoreTitle
     }
   }
 

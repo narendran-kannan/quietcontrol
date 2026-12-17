@@ -1178,6 +1178,81 @@ await hp.emittedPackets()     // [[BmapPacket]]
 await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packets, timestampNanos
 ```
 
+## Context rules engine (QC-21)
+
+- **Module/files:** Rules stay in the app layer (`Sources/QuietControl/RuleModel.swift`,
+  `RuleEngine.swift`, `RuleProviders.swift`, `RulesPresentation.swift`, `RulesView.swift`,
+  plus `AppModel` integration); `MacAudio/MicrophoneActivity.swift` adds only CoreAudio +
+  Foundation input-monitoring (no Bluetooth/protocol/UI imports). No network, private
+  APIs, or third-party dependencies.
+- **Model/persistence:** `ContextRule` (Codable `schemaVersion: 1` document) contains
+  `id`, `name`, `enabled`, `priority`, `triggers` (microphone in use, frontmost app
+  bundle IDs/names, headphones connected, Bose audio output, gated Focus, unknown
+  defensive fallback), optional `conditions.appBundleIDFilter`, optional `actions`
+  (`listeningMode`, `immersive`, `eqPreset` built-in/custom), and `restoreOnEnd`.
+  Validation covers structural errors; unknown enums decode to `.unknown` and are
+  dropped by the file store with a recorded error. `FileRuleStore` writes versioned
+  JSON at `Application Support/QuietControl/rules.json` (atomic save; missing/corrupt/
+  unsupported-version/partially-invalid recovery with dropped-entry counts; migration
+  placeholder for future versions; priorities normalized to contiguous unique `1...n`
+  with deterministic ordering). Explicit test `AppModel` initializers default to
+  `InMemoryRuleStore`. Templates: meeting, music, podcasts, connect.
+- **Engine:** `RuleEngine` is `@MainActor`, event-driven with one coalesced evaluation
+  task (no busy polling; identical context events deduped). Matching enabled rules use
+  OR triggers + optional app filter; lowest numeric priority wins with declaration/UUID
+  tie-break. Only the winning rule is active; preemption restores fields owned by
+  lower rules that the new winner does not target, and lower rules re-evaluate/re-apply
+  when the higher context ends. Restore baselines are captured per field
+  (`mode`/`immersive`/`eq`) from confirmed state only for fields a `restoreOnEnd` rule
+  actually changes; non-restoring rules clear baselines. Manual changes via
+  panel/URL/CLI-amplified `AppModel` paths mark overrides, clear pending restore for
+  affected fields (mode also overrides immersive), and block re-application until
+  matching triggers end or explicit re-enable. Actions call normal confirmed
+  `AppModel` paths (mode selection with rule flag no-override and awaited immersive
+  resolution for mode → Immersive, `setImmersive`, verified EQ preset/band apply) and
+  skip when not ready or already equal. Failures set typed
+  `RuleExecutionStatus.failed(reason)` and log once per episode (no retry loops);
+  `notReady` retries once session/refresh readiness becomes true. Statuses and a
+  redacted activity ring buffer (max 60, bundle IDs only for app context) are mirrored
+  into observable `AppModel` properties via `onChange`; `delegate`/`simulate`/`dryRun`
+  are hooks for tests and future automation (#22). `start()/stop()` manage monitor
+  lifecycle/cancellation; shutdown/quit stops the engine.
+- **Providers:** `MacAudio/MicrophoneActivity.swift` provides
+  `MicrophoneActivityProviding`/`NoopMicrophoneActivityProvider`/`CoreAudioMicrophoneActivityProvider`
+  (read-only HAL input-device running state: input-scope `DeviceIsRunning` preferred,
+  fallback `DeviceIsRunningSomewhere`; property listener blocks cleaned up; no
+  recording/permission) and `MicrophoneActivityMonitor` (injectable `MacAudioClock`,
+  defaults 1.5 s start / 3 s end debounce, one cancellable timer task, graceful typed
+  failures). `RuleProviders.swift` adds `NSWorkspaceFrontmostAppMonitor` (frontmost
+  application + activation notification, ignores QuietControl itself, running-app
+  picker, main-actor safe) and gated `GatedFocusMonitor` (unsupported by default; no
+  Intents permission prompt/private API). Monitors start only while an enabled rule
+  needs that context. Headphones connected/Bose output reuse existing AppModel
+  session/MacAudio state updates (no duplicate CoreAudio enumeration loop; MacAudio
+  observation remains panel-open-scoped per QC-19).
+- **AppModel/UI:** observable rules store, status map, activity log, editor draft and
+  running-app list live on `AppModel` (no view-local `@State`); CRUD/toggle/edit/
+  delete/priority actions validate, normalize and persist atomically, rolling back
+  in-memory state with `ruleStoreError` on save failure. `RulesView` sheet is opened
+  from the footer `rules.button`; lists templates/rows/statuses, editor, dry-run Test
+  buttons (log only, no writes), activity log + Clear, and keeps the 340×620 panel
+  footer intact. All copy is in `L10n`/`en.lproj/Localizable.strings`; SF Symbols and
+  accessibility identifiers follow `docs/RULES.md`. Views/AppModel import no
+  CoreBluetooth/BmapBLE/CoreAudio; MacAudio remains CoreAudio+Foundation+BmapCore.
+- **Tests:** `RulesModelStoreTests` (Codable/fallbacks/validation/templates/
+  normalization/file-store recovery/persistence), `RulesAppModelTests` (store load/
+  CRUD persistence/save failure/editor dry-run/monitor lifecycle/no-rule no-writes),
+  `RuleEngineTests` (mic debounce meeting flow, manual override, music app, overlap
+  priority/preemption/re-evaluation, reorder, disable/delete/re-enable, dedupe,
+  not-ready, unsupported/rejected failure no-loops, connect, Bose output via
+  `refreshMacAudio`, Focus gating, manual EQ/URL overrides, dry-run, redaction/ring
+  buffer, start/stop cleanup), `MicrophoneActivityTests` (debounce/gap/failure/
+  listener cleanup/read-only CoreAudio smoke), `RulesPresentationTests` (copy/
+  identifiers/templates/editor/redaction/localized catalog). **Hardware/GUI smoke
+  remains** for the orchestrator (Rules sheet CRUD/editor/test button, simulated/live
+  mic and app triggers, Gen 1 headphones confirmed mode/EQ/Immersive flows); no live
+  verification is claimed here.
+
 ## Adding a scenario or test
 
 1. Pick a preset (`VirtualHeadphoneState.qcUltraGen1` / `qcUltraGen2` /

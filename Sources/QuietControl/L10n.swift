@@ -1149,4 +1149,220 @@ enum L10n {
   static func aboutVersion(_ shortVersion: String, _ build: String) -> String {
     format("about.versionFormat", shortVersion, build)
   }
+
+  // MARK: Rules (QC-21)
+
+  static var rulesButton: String { string("rules.button") }
+  static var rulesButtonHelp: String { string("rules.buttonHelp") }
+  static var rulesButtonAccessibilityLabel: String { string("rules.buttonAccessibilityLabel") }
+  static var rulesTitle: String { string("rules.title") }
+  static var rulesAccessibilityLabel: String { string("rules.accessibilityLabel") }
+  static var rulesCloseButton: String { string("rules.closeButton") }
+  static var rulesCloseHelp: String { string("rules.closeHelp") }
+  static var rulesAddButton: String { string("rules.addButton") }
+  static var rulesAddHelp: String { string("rules.addHelp") }
+  static var rulesAddCustomButton: String { string("rules.addCustomButton") }
+  static var rulesTemplatesTitle: String { string("rules.templatesTitle") }
+  static var rulesListTitle: String { string("rules.listTitle") }
+  static var rulesEmpty: String { string("rules.empty") }
+  static var rulesActivityTitle: String { string("rules.activityTitle") }
+  static var rulesActivityEmpty: String { string("rules.activityEmpty") }
+  static var rulesClearActivityButton: String { string("rules.clearActivityButton") }
+  static var rulesClearActivityHelp: String { string("rules.clearActivityHelp") }
+  static var rulesFocusUnavailableNote: String { string("rules.focusUnavailableNote") }
+  static var ruleAddTemplateButton: String { string("rules.addTemplateButton") }
+  static var ruleEditButton: String { string("rules.editButton") }
+  static var ruleTestButton: String { string("rules.testButton") }
+  static var ruleDeleteButton: String { string("rules.deleteButton") }
+  static var rulePriorityUpButton: String { string("rules.priorityUpButton") }
+  static var rulePriorityDownButton: String { string("rules.priorityDownButton") }
+  static var rulePriorityUpHelp: String { string("rules.priorityUpHelp") }
+  static var rulePriorityDownHelp: String { string("rules.priorityDownHelp") }
+  static var ruleStatusInactive: String { string("rules.status.inactive") }
+  static var ruleStatusActive: String { string("rules.status.active") }
+  static var ruleStatusApplying: String { string("rules.status.applying") }
+  static var ruleReasonNotReady: String { string("rules.reason.notReady") }
+  static var ruleReasonBusy: String { string("rules.reason.busy") }
+  static var ruleReasonUnsupported: String { string("rules.reason.unsupported") }
+  static var ruleReasonRejected: String { string("rules.reason.rejected") }
+  static var ruleReasonTimeout: String { string("rules.reason.timeout") }
+  static var ruleReasonDisconnected: String { string("rules.reason.disconnected") }
+  static var ruleReasonInvalidRule: String { string("rules.reason.invalidRule") }
+  static var ruleReasonUnknownPreset: String { string("rules.reason.unknownPreset") }
+  static var ruleReasonNotInImmersion: String { string("rules.reason.notInImmersion") }
+  static var ruleReasonFailed: String { string("rules.reason.failed") }
+  static var ruleFieldMode: String { string("rules.field.mode") }
+  static var ruleFieldImmersive: String { string("rules.field.immersive") }
+  static var ruleFieldEQ: String { string("rules.field.eq") }
+  static var ruleActionNone: String { string("rules.action.none") }
+  static var ruleUnknownValue: String { string("rules.unknownValue") }
+  static var ruleMissingPreset: String { string("rules.missingPreset") }
+  static var ruleTriggerNone: String { string("rules.trigger.none") }
+  static var ruleTriggerMicrophone: String { string("rules.trigger.microphone") }
+  static var ruleTriggerAppPickerTitle: String { string("rules.trigger.appPickerTitle") }
+  static var ruleTriggerAppEmpty: String { string("rules.trigger.appEmpty") }
+  static var ruleTriggerHeadphones: String { string("rules.trigger.headphones") }
+  static var ruleTriggerBoseOutput: String { string("rules.trigger.boseOutput") }
+  static var ruleTriggerFocus: String { string("rules.trigger.focus") }
+  static var ruleTriggerFocusGated: String { string("rules.trigger.focusGated") }
+  static var ruleTriggerUnknown: String { string("rules.trigger.unknown") }
+  static var ruleActivityMicrophoneOn: String { string("rules.activity.microphoneOn") }
+  static var ruleActivityMicrophoneOff: String { string("rules.activity.microphoneOff") }
+  static var ruleActivityAppChangedUnknown: String { string("rules.activity.appChangedUnknown") }
+  static var ruleActivityHeadphonesConnected: String { string("rules.activity.headphonesConnected") }
+  static var ruleActivityHeadphonesDisconnected: String {
+    string("rules.activity.headphonesDisconnected")
+  }
+  static var ruleActivityBoseOutputOn: String { string("rules.activity.boseOutputOn") }
+  static var ruleActivityBoseOutputOff: String { string("rules.activity.boseOutputOff") }
+  static var ruleActivityFocusOn: String { string("rules.activity.focusOn") }
+  static var ruleActivityFocusOff: String { string("rules.activity.focusOff") }
+  static var ruleSkipAlreadySatisfied: String { string("rules.skip.alreadySatisfied") }
+  static var ruleSkipManualOverride: String { string("rules.skip.manualOverride") }
+  static var ruleSkipUnsupported: String { string("rules.skip.unsupported") }
+  static var ruleEditorNewTitle: String { string("rules.editor.newTitle") }
+  static var ruleEditorEditTitle: String { string("rules.editor.editTitle") }
+  static var ruleEditorSave: String { string("rules.editor.saveButton") }
+  static var ruleEditorSaveHelp: String { string("rules.editor.saveHelp") }
+  static var ruleEditorCancel: String { string("rules.editor.cancelButton") }
+  static var ruleEditorCancelHelp: String { string("rules.editor.cancelHelp") }
+  static var ruleEditorTestHelp: String { string("rules.editor.testHelp") }
+  static var ruleEditorNameLabel: String { string("rules.editor.nameLabel") }
+  static var ruleEditorNamePlaceholder: String { string("rules.editor.namePlaceholder") }
+  static var ruleEditorEnabledLabel: String { string("rules.editor.enabledLabel") }
+  static var ruleEditorTriggerLabel: String { string("rules.editor.triggerLabel") }
+  static var ruleEditorAppBundleIDLabel: String { string("rules.editor.appBundleIDLabel") }
+  static var ruleEditorAppBundleIDPlaceholder: String {
+    string("rules.editor.appBundleIDPlaceholder")
+  }
+  static var ruleEditorAppNameLabel: String { string("rules.editor.appNameLabel") }
+  static var ruleEditorAppNamePlaceholder: String { string("rules.editor.appNamePlaceholder") }
+  static var ruleEditorPickRunningAppTitle: String { string("rules.editor.pickRunningAppTitle") }
+  static var ruleEditorNoRunningApps: String { string("rules.editor.noRunningApps") }
+  static var ruleEditorModeLabel: String { string("rules.editor.modeLabel") }
+  static var ruleEditorImmersiveLabel: String { string("rules.editor.immersiveLabel") }
+  static var ruleEditorEQLabel: String { string("rules.editor.eqLabel") }
+  static var ruleEditorRestoreLabel: String { string("rules.editor.restoreLabel") }
+  static var ruleEditorRestoreHelp: String { string("rules.editor.restoreHelp") }
+  static var ruleEditorDisabledLabel: String { string("rules.editor.disabledLabel") }
+  static var ruleTemplateMeetingName: String { string("rules.template.meeting.name") }
+  static var ruleTemplateMeetingDescription: String {
+    string("rules.template.meeting.description")
+  }
+  static var ruleTemplateMusicName: String { string("rules.template.music.name") }
+  static var ruleTemplateMusicDescription: String { string("rules.template.music.description") }
+  static var ruleTemplatePodcastsName: String { string("rules.template.podcasts.name") }
+  static var ruleTemplatePodcastsDescription: String {
+    string("rules.template.podcasts.description")
+  }
+  static var ruleTemplateConnectName: String { string("rules.template.connect.name") }
+  static var ruleTemplateConnectDescription: String {
+    string("rules.template.connect.description")
+  }
+  static var ruleErrorEmptyName: String { string("rules.error.emptyName") }
+  static var ruleErrorNameTooLong: String { string("rules.error.nameTooLong") }
+  static var ruleErrorNoTriggers: String { string("rules.error.noTriggers") }
+  static var ruleErrorInvalidTrigger: String { string("rules.error.invalidTrigger") }
+  static var ruleErrorAppNeedsIdentifier: String { string("rules.error.appNeedsIdentifier") }
+  static var ruleErrorNoActions: String { string("rules.error.noActions") }
+  static var ruleErrorInvalidMode: String { string("rules.error.invalidMode") }
+  static var ruleErrorInvalidImmersive: String { string("rules.error.invalidImmersive") }
+  static var ruleErrorImmersiveNeedsImmersion: String {
+    string("rules.error.immersiveNeedsImmersion")
+  }
+  static var ruleErrorInvalidEQ: String { string("rules.error.invalidEQ") }
+  static var ruleErrorMissingPreset: String { string("rules.error.missingPreset") }
+  static var eqRuleRestoreTitle: String { string("eq.ruleRestoreTitle") }
+
+  static func rulesStoreError(_ detail: String) -> String {
+    format("rules.storeErrorFormat", detail)
+  }
+
+  static func ruleRowAccessibilityLabel(_ name: String, _ priority: Int) -> String {
+    format("rules.row.accessibilityLabelFormat", name, priority)
+  }
+
+  static func ruleRowAccessibilityValue(
+    _ trigger: String, _ actions: String, _ status: String
+  ) -> String {
+    format("rules.row.accessibilityValueFormat", trigger, actions, status)
+  }
+
+  static func ruleToggleAccessibilityLabel(_ name: String) -> String {
+    format("rules.toggle.accessibilityLabelFormat", name)
+  }
+
+  static func ruleEditHelp(_ name: String) -> String {
+    format("rules.editHelpFormat", name)
+  }
+
+  static func ruleTestHelp(_ name: String) -> String {
+    format("rules.testHelpFormat", name)
+  }
+
+  static func ruleDeleteHelp(_ name: String) -> String {
+    format("rules.deleteHelpFormat", name)
+  }
+
+  static func ruleStatusFailed(_ reason: String) -> String {
+    format("rules.status.failedFormat", reason)
+  }
+
+  static func ruleTriggerApp(_ apps: String) -> String {
+    format("rules.trigger.appFormat", apps)
+  }
+
+  static func ruleActionMode(_ mode: String) -> String {
+    format("rules.action.modeFormat", mode)
+  }
+
+  static func ruleActionImmersive(_ target: String) -> String {
+    format("rules.action.immersiveFormat", target)
+  }
+
+  static func ruleActionEQ(_ preset: String) -> String {
+    format("rules.action.eqFormat", preset)
+  }
+
+  static func ruleActivityAppChanged(_ bundleID: String) -> String {
+    format("rules.activity.appChangedFormat", bundleID)
+  }
+
+  static func ruleActivityApplied(_ ruleName: String, _ actions: String) -> String {
+    format("rules.activity.appliedFormat", ruleName, actions)
+  }
+
+  static func ruleActivityRestored(_ ruleName: String, _ field: String) -> String {
+    format("rules.activity.restoredFormat", ruleName, field)
+  }
+
+  static func ruleActivityRestoreFailed(
+    _ ruleName: String, _ field: String, _ reason: String
+  ) -> String {
+    format("rules.activity.restoreFailedFormat", ruleName, field, reason)
+  }
+
+  static func ruleActivityFailed(_ ruleName: String, _ reason: String) -> String {
+    format("rules.activity.failedFormat", ruleName, reason)
+  }
+
+  static func ruleActivitySkipped(_ ruleName: String, _ reason: String) -> String {
+    format("rules.activity.skippedFormat", ruleName, reason)
+  }
+
+  static func ruleActivityManualOverride(_ field: String) -> String {
+    format("rules.activity.manualOverrideFormat", field)
+  }
+
+  static func ruleActivityDryRunNoMatch(_ ruleName: String) -> String {
+    format("rules.activity.dryRunNoMatchFormat", ruleName)
+  }
+
+  static func ruleActivityDryRunMatched(_ ruleName: String, _ plan: String) -> String {
+    format("rules.activity.dryRunMatchedFormat", ruleName, plan)
+  }
+
+  static func ruleActivityDryRunNotReady(_ ruleName: String, _ plan: String) -> String {
+    format("rules.activity.dryRunNotReadyFormat", ruleName, plan)
+  }
 }

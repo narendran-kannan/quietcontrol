@@ -229,6 +229,17 @@ final class AppModel {
   private(set) var savePresetNameDraft = ""
   private(set) var savePresetError: CustomEQPresetValidationError?
 
+  // MARK: Rules (QC-21)
+
+  private(set) var rules: [ContextRule] = []
+  private(set) var ruleStatuses: [UUID: RuleExecutionStatus] = [:]
+  private(set) var ruleActivity: [RuleActivityEntry] = []
+  private(set) var ruleStoreError: String?
+  private(set) var showingRules = false
+  private(set) var ruleEditorDraft: RuleEditorDraft?
+  private(set) var ruleEditorError: RuleValidationError?
+  private(set) var runningApps: [RunningAppOption] = []
+
   // MARK: App/panel state
 
   private(set) var panelOpen = false
@@ -241,6 +252,8 @@ final class AppModel {
 
   @ObservationIgnored private let session: any HeadphoneSessionControlling
   @ObservationIgnored private let customPresetStore: any CustomEQPresetStoring
+  @ObservationIgnored private let ruleStore: any RuleStoring
+  @ObservationIgnored let ruleEngine: RuleEngine
   @ObservationIgnored private let urlOpener: any URLOpening
   @ObservationIgnored private let terminator: @MainActor @Sendable () -> Void
   @ObservationIgnored private let logURL: @Sendable (String) -> Void
@@ -456,10 +469,26 @@ final class AppModel {
     macAudioClock: (any MacAudioClock)? = nil,
     batteryDebounce: Duration = .milliseconds(200),
     now: @escaping @Sendable () -> Date = { Date() },
-    log: @escaping @Sendable (String) -> Void = { _ in }
+    log: @escaping @Sendable (String) -> Void = { _ in },
+    ruleStore: any RuleStoring = InMemoryRuleStore(),
+    microphoneProvider: any MicrophoneActivityProviding = NoopMicrophoneActivityProvider(),
+    frontmostAppMonitor: any FrontmostAppMonitoring = NoopFrontmostAppMonitor(),
+    focusProvider: any FocusContextProviding = GatedFocusMonitor(),
+    microphoneConfiguration: MicrophoneActivityConfiguration = .default
   ) {
     self.session = session
     self.customPresetStore = customPresetStore
+    self.ruleStore = ruleStore
+    let ruleEngine = RuleEngine(
+      clock: clock,
+      microphoneClock: macAudioClock ?? BmapMacAudioClock(clock: clock),
+      microphoneProvider: microphoneProvider,
+      microphoneConfiguration: microphoneConfiguration,
+      frontmostMonitor: frontmostAppMonitor,
+      focusProvider: focusProvider,
+      now: now
+    )
+    self.ruleEngine = ruleEngine
     self.urlOpener = urlOpener
     self.version = version
     self.about = about
@@ -491,7 +520,22 @@ final class AppModel {
     if let error = loadedPresets.error {
       log(error)
     }
+    let loadedRules = ruleStore.load()
+    self.rules = loadedRules.rules
+    self.ruleStoreError = loadedRules.error
+    if let error = loadedRules.error {
+      log(error)
+    }
     startMirroring()
+    ruleEngine.delegate = self
+    ruleEngine.onChange = { [weak self] statuses, activity in
+      guard let self else { return }
+      self.ruleStatuses = statuses
+      self.ruleActivity = activity
+    }
+    ruleEngine.updateRules(rules)
+    ruleEngine.start()
+    syncRuleContext()
   }
 
   /// Production model backed by `HeadphoneSession` + `BmapBLE`. Creating the
@@ -510,7 +554,11 @@ final class AppModel {
       macAudioConfiguration: MacAudioRecoveryConfiguration(),
       log: { message in
         QuietControlLog.url.notice("\(message, privacy: .public)")
-      }
+      },
+      ruleStore: FileRuleStore.defaultStore(),
+      microphoneProvider: CoreAudioMicrophoneActivityProvider(),
+      frontmostAppMonitor: NSWorkspaceFrontmostAppMonitor(),
+      focusProvider: GatedFocusMonitor()
     )
   }
 
@@ -737,6 +785,7 @@ final class AppModel {
       }
     }
     pairingStatus = resolvedPairingStatus(from: snapshot)
+    syncRuleContext()
   }
 
   /// Resolves the pairing status to mirror from a session snapshot. Never
@@ -1114,7 +1163,7 @@ final class AppModel {
   /// ready, not in effective Immersion, writes are gated off, a mode switch/
   /// refresh is running, or another set is already in flight. The confirmed
   /// setting changes only after the session confirms echo + read-back + mode.
-  func setImmersive(_ target: ImmersiveSpatialTarget) async {
+  func setImmersive(_ target: ImmersiveSpatialTarget, recordManualOverride: Bool = true) async {
     guard !isQuitting, case .ready(let info) = state,
       let capabilities, capabilities.immersivePath != .none,
       capabilities.supportsImmersiveWrites,
@@ -1138,6 +1187,9 @@ final class AppModel {
     }
     guard effectiveImmersion else { return }
 
+    if recordManualOverride {
+      ruleEngine.handleManualOverride(.immersive)
+    }
     let token = UUID()
     activeImmersiveSetToken = token
     let rollback = immersiveAudioStatus
@@ -1305,6 +1357,7 @@ final class AppModel {
     defer {
       eqRefreshInFlight = false
       isRefreshingEQ = false
+      syncRuleContext()
     }
 
     while true {
@@ -2188,7 +2241,8 @@ final class AppModel {
 
   private func performEQOperation(
     _ operation: EQAdjustment,
-    targets: [EQBand: Int]
+    targets: [EQBand: Int],
+    marksManualOverride: Bool = true
   ) async {
     guard !isQuitting, case .ready(let info) = state else { return }
     guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
@@ -2196,6 +2250,9 @@ final class AppModel {
       eqStatus.failure == nil, eqStatus.profile != nil
     else { return }
 
+    if marksManualOverride {
+      ruleEngine.handleManualOverride(.eq)
+    }
     let token = UUID()
     activeEQOperationToken = token
     let expectedGeneration = currentConnectionGeneration
@@ -2262,7 +2319,7 @@ final class AppModel {
           return
         }
         confirmedProfile = result.profileAfter
-      case .preset, .resetFlat:
+      case .preset, .resetFlat, .ruleRestore:
         let result = try await session.applyEQ(targets)
         guard activeEQOperationToken == token, !isQuitting,
           case .ready(let current) = state,
@@ -2416,6 +2473,14 @@ final class AppModel {
           return
         }
         await resetFlat()
+      case .ruleRestore(let values):
+        let targets = EQPresetLogic.clampedTargets(values: values, profile: profile)
+        if targetsSatisfied(targets, by: profile) {
+          dismissEQError()
+          return
+        }
+        ruleEngine.handleManualOverride(.eq)
+        await performEQOperation(.ruleRestore(values), targets: targets, marksManualOverride: false)
       }
     } else {
       await refreshEQ()
@@ -2715,6 +2780,7 @@ final class AppModel {
       // A URL mode intent may have arrived while the auto-refresh was in
       // flight; apply it now through the normal confirmed path.
       urlIntentEligibilityChanged()
+      syncRuleContext()
     }
 
     while true {
@@ -2790,7 +2856,8 @@ final class AppModel {
   /// error row. `announce` is false for UI taps and true only when a validated
   /// `quietcontrol://mode/...?announce=1` URL asks for it.
   func selectListeningMode(_ preset: ListeningModePreset, announce: Bool = false) async {
-    await attemptListeningModeSelection(preset, announce: announce)
+    await attemptListeningModeSelection(
+      preset, announce: announce, recordManualOverride: true, resolveImmersive: false)
   }
 
   /// Core selection path with an execution result so the URL-intent queue can
@@ -2799,7 +2866,9 @@ final class AppModel {
   @discardableResult
   private func attemptListeningModeSelection(
     _ preset: ListeningModePreset,
-    announce: Bool
+    announce: Bool,
+    recordManualOverride: Bool = true,
+    resolveImmersive: Bool = false
   ) async -> Bool {
     guard !isQuitting, case .ready(let info) = state else { return false }
     guard !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight else {
@@ -2820,6 +2889,10 @@ final class AppModel {
       return true
     }
 
+    if recordManualOverride {
+      ruleEngine.handleManualOverride(.mode)
+      ruleEngine.handleManualOverride(.immersive)
+    }
     let rollback = listeningModeStatus
     let expectedGeneration = currentConnectionGeneration
     let expectedProductID = info.productID
@@ -2884,9 +2957,16 @@ final class AppModel {
       modeProductID = current.productID
       switch result.mode {
       case .immersion, .liveModified:
-        // A mode switch to Immersion triggers a read-only Immersive
-        // resolution after confirmation without blocking the mode checkmark.
-        scheduleImmersiveResolution()
+        if resolveImmersive {
+          await runImmersiveResolution(
+            expectedGeneration: expectedGeneration,
+            expectedProductID: current.productID
+          )
+        } else {
+          // A mode switch to Immersion triggers a read-only Immersive
+          // resolution after confirmation without blocking the mode checkmark.
+          scheduleImmersiveResolution()
+        }
       default:
         clearImmersiveForNonImmersion(timestamp: now())
       }
@@ -3076,6 +3156,10 @@ final class AppModel {
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    syncRuleContext()
+    ruleEngine.handle(.headphonesConnectedChanged(false))
+    ruleEngine.handle(.deviceReadyChanged(false))
+    ruleEngine.handle(.boseAudioOutputChanged(false))
   }
 
   /// Explicit user disconnect: cancels discovery/connect/backoff and closes the
@@ -3104,6 +3188,10 @@ final class AppModel {
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    syncRuleContext()
+    ruleEngine.handle(.headphonesConnectedChanged(false))
+    ruleEngine.handle(.deviceReadyChanged(false))
+    ruleEngine.handle(.boseAudioOutputChanged(false))
   }
 
   /// App activation hook. Returning from System Settings after toggling
@@ -3153,6 +3241,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    ruleEngine.stop()
     await session.shutdown()
   }
 
@@ -3176,6 +3265,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    ruleEngine.stop()
     await session.shutdown()
     terminator()
   }
@@ -3421,10 +3511,12 @@ final class AppModel {
       macAudioStatus.lastUpdated = now()
       macAudioStatus.isRefreshing = false
       macAudioStatus.failure = nil
+      syncRuleContext()
     } catch {
       guard !isQuitting, macAudioUpdateSerial == serial else { return }
       macAudioStatus.isRefreshing = false
       macAudioStatus.failure = MacAudioFailure.map(error)
+      ruleEngine.handle(.boseAudioOutputChanged(false))
     }
   }
 
@@ -3504,6 +3596,7 @@ final class AppModel {
     case .failed(let failure):
       macAudioStatus.failure = failure
     }
+    syncRuleContext()
   }
 
   /// Cancels the active bounded recovery polling task. The controller checks
@@ -3552,6 +3645,493 @@ final class AppModel {
       !macAudioStatus.isRefreshing
     else { return }
     await refreshMacAudio()
+  }
+}
+
+// MARK: - Rules integration (QC-21)
+
+extension AppModel {
+  private func syncRuleContext() {
+    let connected: Bool
+    if !isQuitting, case .ready = state { connected = true } else { connected = false }
+    ruleEngine.handle(.headphonesConnectedChanged(connected))
+    let boseOutput =
+      connected && macAudioStatus.failure == nil && macAudioStatus.snapshot?.isUsingBoseOutput == true
+    ruleEngine.handle(.boseAudioOutputChanged(boseOutput))
+    ruleEngine.handle(.deviceReadyChanged(isRuleDeviceReady))
+  }
+
+  private var isRuleDeviceReady: Bool {
+    guard !isQuitting, case .ready = state else { return false }
+    guard !isRefreshingMode, !modeRefreshInFlight, !listeningModeStatus.isStale,
+      listeningModeStatus.mode != nil
+    else { return false }
+    guard !isRefreshingEQ, !eqRefreshInFlight else { return false }
+    return true
+  }
+
+  // MARK: Rules sheet / store actions
+
+  func setRulesPresented(_ presented: Bool) {
+    showingRules = presented
+    if !presented {
+      cancelRuleEditor()
+    }
+  }
+
+  func showRules() {
+    showingRules = true
+  }
+
+  func dismissRules() {
+    showingRules = false
+    cancelRuleEditor()
+  }
+
+  @discardableResult
+  private func persistRules(_ updated: [ContextRule]) -> Bool {
+    let normalized = RulePriority.normalize(updated)
+    do {
+      try ruleStore.save(normalized)
+    } catch {
+      ruleStoreError = String(describing: error)
+      return false
+    }
+    ruleStoreError = nil
+    rules = normalized
+    ruleEngine.updateRules(normalized)
+    return true
+  }
+
+  func setRuleEnabled(id: UUID, enabled: Bool) {
+    guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
+    var updated = rules
+    updated[index].enabled = enabled
+    persistRules(updated)
+  }
+
+  func toggleRuleEnabled(id: UUID) {
+    guard let rule = rules.first(where: { $0.id == id }) else { return }
+    setRuleEnabled(id: id, enabled: !rule.enabled)
+  }
+
+  func moveRuleUp(id: UUID) {
+    guard let index = rules.firstIndex(where: { $0.id == id }), index > 0 else { return }
+    var updated = rules
+    updated.swapAt(index, index - 1)
+    for position in updated.indices {
+      updated[position].priority = position + 1
+    }
+    persistRules(updated)
+  }
+
+  func moveRuleDown(id: UUID) {
+    guard let index = rules.firstIndex(where: { $0.id == id }), index + 1 < rules.count else {
+      return
+    }
+    var updated = rules
+    updated.swapAt(index, index + 1)
+    for position in updated.indices {
+      updated[position].priority = position + 1
+    }
+    persistRules(updated)
+  }
+
+  func deleteRule(id: UUID) {
+    let updated = rules.filter { $0.id != id }
+    guard updated.count != rules.count else { return }
+    persistRules(updated)
+    if ruleEditorDraft?.editingRuleID == id {
+      cancelRuleEditor()
+    }
+  }
+
+  @discardableResult
+  func addRuleFromTemplate(_ template: RuleTemplate) -> ContextRule? {
+    let rule = template.makeRule(priority: rules.count + 1)
+    var updated = rules
+    updated.append(rule)
+    guard persistRules(updated) else { return nil }
+    return rules.first(where: { $0.id == rule.id })
+  }
+
+  func clearRuleActivity() {
+    ruleEngine.clearActivity()
+  }
+
+  // MARK: Rule editor draft
+
+  func presentRulesEditor(ruleID: UUID?) {
+    if let ruleID, let rule = rules.first(where: { $0.id == ruleID }) {
+      ruleEditorDraft = RuleEditorDraft(rule: rule)
+    } else if ruleID == nil {
+      ruleEditorDraft = RuleEditorDraft()
+    } else {
+      return
+    }
+    ruleEditorError = nil
+    refreshRunningAppsForRules()
+  }
+
+  func presentNewRuleEditor() {
+    presentRulesEditor(ruleID: nil)
+  }
+
+  func cancelRuleEditor() {
+    ruleEditorDraft = nil
+    ruleEditorError = nil
+  }
+
+  private func refreshRunningAppsForRules() {
+    runningApps = ruleEngine.runningApplications()
+  }
+
+  private func updateRuleEditorDraft(_ mutate: (inout RuleEditorDraft) -> Void) {
+    guard var draft = ruleEditorDraft else { return }
+    mutate(&draft)
+    ruleEditorDraft = draft
+    ruleEditorError = nil
+  }
+
+  func setRuleEditorName(_ name: String) {
+    updateRuleEditorDraft { $0.name = name }
+  }
+
+  func setRuleEditorEnabled(_ enabled: Bool) {
+    updateRuleEditorDraft { $0.enabled = enabled }
+  }
+
+  func setRuleEditorTriggerKind(_ kind: RuleTriggerKind) {
+    updateRuleEditorDraft { $0.triggerKind = kind }
+  }
+
+  func setRuleEditorAppBundleID(_ bundleID: String) {
+    updateRuleEditorDraft { $0.appBundleID = bundleID }
+  }
+
+  func setRuleEditorAppName(_ name: String) {
+    updateRuleEditorDraft { $0.appName = name }
+  }
+
+  func setRuleEditorRunningApp(_ app: RunningAppOption) {
+    updateRuleEditorDraft {
+      $0.appBundleID = app.bundleID
+      $0.appName = app.name
+    }
+  }
+
+  func setRuleEditorListeningMode(_ mode: RuleListeningMode?) {
+    updateRuleEditorDraft {
+      $0.listeningMode = mode
+      if mode != .immersion {
+        $0.immersive = nil
+      }
+    }
+  }
+
+  func setRuleEditorImmersive(_ target: RuleImmersiveTarget?) {
+    updateRuleEditorDraft { $0.immersive = target }
+  }
+
+  func setRuleEditorEQPreset(_ preset: RuleEQPreset?) {
+    updateRuleEditorDraft { $0.eqPreset = preset }
+  }
+
+  func setRuleEditorRestoreOnEnd(_ restore: Bool) {
+    updateRuleEditorDraft { $0.restoreOnEnd = restore }
+  }
+
+  private func makeRuleFromEditorDraft() -> ContextRule? {
+    guard let draft = ruleEditorDraft else { return nil }
+    let existing = draft.editingRuleID.flatMap { id in
+      rules.first(where: { $0.id == id })
+    }
+    let id = draft.editingRuleID ?? UUID()
+    let priority = existing?.priority ?? (rules.count + 1)
+    return draft.makeRule(id: id, priority: priority)
+  }
+
+  /// Saves the editor draft through validation + local persistence. Storage
+  /// failures keep the editor open and surface `ruleStoreError`.
+  func saveRuleEditor() {
+    guard let rule = makeRuleFromEditorDraft() else { return }
+    if let error = rule.validationError(
+      customPresetIDs: Set(customEQPresets.map(\.id)))
+    {
+      ruleEditorError = error
+      return
+    }
+    var updated = rules
+    if let index = updated.firstIndex(where: { $0.id == rule.id }) {
+      updated[index] = rule
+    } else {
+      updated.append(rule)
+    }
+    guard persistRules(updated) else { return }
+    ruleEditorDraft = nil
+    ruleEditorError = nil
+  }
+
+  /// Safe dry-run from the editor: logs the planned rule/actions against the
+  /// current context without saving the draft or sending headphone commands.
+  func testRuleEditor() {
+    guard let rule = makeRuleFromEditorDraft() else { return }
+    if let error = rule.validationError(
+      customPresetIDs: Set(customEQPresets.map(\.id)))
+    {
+      ruleEditorError = error
+      return
+    }
+    ruleEditorError = nil
+    _ = ruleEngine.dryRun(rule: rule)
+  }
+
+  /// Safe dry-run for a saved rule row's Test button.
+  func testRule(id: UUID) {
+    guard let rule = rules.first(where: { $0.id == id }) else { return }
+    _ = ruleEngine.dryRun(rule: rule)
+  }
+
+  /// Simulate a context event through the engine's normal event path (tests
+  /// and future automation hooks). Real providers use the same path.
+  func simulateRuleContext(_ event: RuleContextEvent) {
+    ruleEngine.handle(event)
+  }
+}
+
+extension AppModel: RuleActionExecuting {
+  func ruleDeviceSnapshot() -> RuleDeviceSnapshot {
+    let mode = listeningModeStatus.freshPreset.map(RuleListeningMode.init(preset:))
+    let immersive: RuleImmersiveTarget?
+    switch immersiveAudioStatus.effectiveState {
+    case .presetImmersion(let setting), .modifiedImmersion(let setting):
+      immersive = RuleImmersiveTarget(setting: setting)
+    default:
+      immersive = nil
+    }
+    let eqBands: [Int]?
+    if !eqStatus.isStale, eqStatus.failure == nil, !eqStatus.isUnsupported,
+      !eqStatus.isApplying, let profile = eqStatus.profile
+    {
+      eqBands = EQBand.allCases.map { band in Int(profile[band]?.current ?? 0) }
+    } else {
+      eqBands = nil
+    }
+    return RuleDeviceSnapshot(
+      isReady: isRuleDeviceReady,
+      mode: mode,
+      immersive: immersive,
+      eqBands: eqBands
+    )
+  }
+
+  func ruleApplyMode(_ mode: RuleListeningMode) async -> RuleFieldOutcome {
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    guard isRuleDeviceReady else { return .skippedNotReady }
+    guard let preset = mode.listeningModePreset else { return .failed(.invalidRule) }
+    if listeningModeStatus.freshPreset == preset,
+      !listeningModeStatus.isStale,
+      listeningModeStatus.failure == nil,
+      listeningModeStatus.switchFailure == nil
+    {
+      return .skippedAlreadySatisfied
+    }
+    let busy =
+      listeningModeStatus.isSwitching || isRefreshingMode || modeRefreshInFlight
+      || activeImmersiveSetToken != nil || immersiveAudioStatus.isSetting || isRefreshingImmersive
+    if busy { return .failed(.busy) }
+    let executed = await attemptListeningModeSelection(
+      preset,
+      announce: false,
+      recordManualOverride: false,
+      resolveImmersive: true
+    )
+    guard executed else { return .failed(.busy) }
+    if listeningModeStatus.freshPreset == preset,
+      !listeningModeStatus.isStale,
+      listeningModeStatus.switchFailure == nil
+    {
+      return .applied
+    }
+    if let failure = listeningModeStatus.switchFailure?.failure {
+      return .failed(Self.ruleFailure(for: failure))
+    }
+    if !isRuleDeviceReady { return .skippedNotReady }
+    return .failed(.rejected)
+  }
+
+  func ruleApplyImmersive(_ target: RuleImmersiveTarget) async -> RuleFieldOutcome {
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    guard let spatial = target.immersiveTarget else { return .failed(.invalidRule) }
+    if currentRuleImmersiveTarget() == target, !immersiveAudioStatus.isStale,
+      !immersiveAudioStatus.isSetting
+    {
+      return .skippedAlreadySatisfied
+    }
+    guard let capabilities, capabilities.immersivePath != .none,
+      capabilities.supportsImmersiveWrites
+    else {
+      return .failed(.unsupported)
+    }
+    let mode = listeningModeStatus.mode
+    if (mode == .immersion || mode == .liveModified),
+      (immersiveAudioStatus.isStale || isRefreshingImmersive),
+      !isRefreshingMode, !modeRefreshInFlight, !listeningModeStatus.isSwitching,
+      activeImmersiveSetToken == nil, !immersiveAudioStatus.isSetting
+    {
+      await refreshMode()
+    }
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    guard isRuleDeviceReady else { return .skippedNotReady }
+    guard isRuleEffectiveImmersion else { return .failed(.notInImmersion) }
+    let busy =
+      isRefreshingMode || modeRefreshInFlight || isRefreshingImmersive
+      || listeningModeStatus.isSwitching || activeImmersiveSetToken != nil
+      || immersiveAudioStatus.isSetting
+    if busy { return .failed(.busy) }
+    if immersiveAudioStatus.isStale || listeningModeStatus.isStale
+      || listeningModeStatus.failure != nil || immersiveAudioStatus.failure != nil
+    {
+      return .failed(.notReady)
+    }
+    await setImmersive(spatial, recordManualOverride: false)
+    if currentRuleImmersiveTarget() == target, !immersiveAudioStatus.isStale,
+      !immersiveAudioStatus.isSetting, immersiveAudioStatus.setFailure == nil
+    {
+      return .applied
+    }
+    if let failure = immersiveAudioStatus.setFailure?.failure {
+      return .failed(Self.ruleFailure(for: failure))
+    }
+    return .failed(.rejected)
+  }
+
+  func ruleApplyEQ(_ target: RuleEQTarget) async -> RuleFieldOutcome {
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    guard isRuleDeviceReady else { return .skippedNotReady }
+    if eqStatus.isUnsupported { return .failed(.unsupported) }
+
+    let preset: EQPreset?
+    let rawValues: [Int]
+    switch target {
+    case .preset(let rulePreset):
+      switch rulePreset {
+      case .builtIn(let raw):
+        guard let builtIn = BuiltInEQPreset(rawValue: raw) else {
+          return .failed(.unknownPreset)
+        }
+        preset = .builtIn(builtIn)
+        rawValues = builtIn.values
+      case .custom(let id):
+        guard let custom = customEQPresets.first(where: { $0.id == id }) else {
+          return .failed(.unknownPreset)
+        }
+        preset = .custom(custom)
+        rawValues = custom.values
+      case .unknown:
+        return .failed(.unknownPreset)
+      }
+    case .bands(let values):
+      guard values.count == 3,
+        values.allSatisfy({ BmapValidation.validEQRange.contains($0) })
+      else {
+        return .failed(.invalidRule)
+      }
+      preset = nil
+      rawValues = values
+    }
+
+    let busy =
+      isRefreshingEQ || eqRefreshInFlight || eqStatus.isApplying
+      || activeEQOperationToken != nil
+    if busy { return .failed(.busy) }
+    guard !eqStatus.isStale, eqStatus.failure == nil, let profile = eqStatus.profile else {
+      return .failed(.notReady)
+    }
+    let targets = EQPresetLogic.clampedTargets(values: rawValues, profile: profile)
+    if targetsSatisfied(targets, by: profile) {
+      return .skippedAlreadySatisfied
+    }
+    let operation: EQAdjustment
+    if let preset {
+      operation = .preset(preset)
+    } else {
+      operation = .ruleRestore(rawValues)
+    }
+    await performEQOperation(operation, targets: targets, marksManualOverride: false)
+    if let failure = eqStatus.setFailure?.failure {
+      return .failed(Self.ruleFailure(for: failure))
+    }
+    if let updated = eqStatus.profile, targetsSatisfied(targets, by: updated),
+      !eqStatus.isApplying
+    {
+      return .applied
+    }
+    return .failed(.failed)
+  }
+
+  private func currentRuleImmersiveTarget() -> RuleImmersiveTarget? {
+    switch immersiveAudioStatus.effectiveState {
+    case .presetImmersion(let setting), .modifiedImmersion(let setting):
+      return RuleImmersiveTarget(setting: setting)
+    default:
+      return nil
+    }
+  }
+
+  private var isRuleEffectiveImmersion: Bool {
+    switch (listeningModeStatus.mode, immersiveAudioStatus.effectiveState) {
+    case (.immersion?, .presetImmersion), (.liveModified?, .modifiedImmersion):
+      return true
+    default:
+      return false
+    }
+  }
+
+  private static func ruleFailure(for failure: ListeningModeFailure) -> RuleFailureReason {
+    switch failure {
+    case .notReady: .notReady
+    case .modeSwitchInProgress: .busy
+    case .invalidMode: .invalidRule
+    case .timeout: .timeout
+    case .cancelled: .failed
+    case .disconnected: .disconnected
+    case .deviceError, .mismatchedMode: .rejected
+    case .malformedResponse, .unexpectedResponse, .failed: .failed
+    }
+  }
+
+  private static func ruleFailure(for failure: ImmersiveAudioFailure) -> RuleFailureReason {
+    switch failure {
+    case .notReady: .notReady
+    case .busy: .busy
+    case .unsupportedPath, .writesDisabled: .unsupported
+    case .notInImmersion: .notInImmersion
+    case .timeout: .timeout
+    case .disconnected: .disconnected
+    case .autoCNCActive, .invalidTarget, .invalidPayloadLength, .unsupportedSpatialValue,
+      .malformedResponse, .echoMismatch, .readBackMismatch, .protectedFieldChanged,
+      .modeChangedUnexpectedly, .deviceError, .protocolError, .unexpectedResponse:
+      .rejected
+    case .cancelled, .failed: .failed
+    }
+  }
+
+  private static func ruleFailure(for failure: EQFailure) -> RuleFailureReason {
+    switch failure {
+    case .partialApply(_, _, let inner):
+      ruleFailure(for: inner)
+    case .notReady: .notReady
+    case .busy: .busy
+    case .unsupported: .unsupported
+    case .timeout: .timeout
+    case .disconnected: .disconnected
+    case .cancelled: .failed
+    case .outOfRange, .invalidValue, .invalidBand, .deviceError, .protocolError,
+      .malformedResponse, .echoMismatch, .readBackMismatch, .siblingBandChanged,
+      .unexpectedResponse, .failed:
+      .rejected
+    }
   }
 }
 

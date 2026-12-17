@@ -8,6 +8,7 @@ enum EQAdjustment: Equatable, Sendable {
   case band(EQBand, Int)
   case preset(EQPreset)
   case resetFlat
+  case ruleRestore([Int])
 
   /// Target values for the affected bands before device-range clamping (band
   /// values are already validated, preset/reset values are raw table values).
@@ -16,6 +17,7 @@ enum EQAdjustment: Equatable, Sendable {
     case .band: nil
     case .preset(let preset): preset.values
     case .resetFlat: BuiltInEQPreset.flat.values
+    case .ruleRestore(let values): values
     }
   }
 }
