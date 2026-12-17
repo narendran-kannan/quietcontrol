@@ -189,7 +189,15 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   #expect(pending.refresh.isEnabled == false)
   #expect(pending.statusMessage == nil)
 
-  let pendingPackets = await headphone.sentPackets()
+  // The UI pending state is published before the session's START reaches the
+  // wire; wait for the packet so this assertion cannot race the send task.
+  var pendingPackets: [BmapPacket] = []
+  let startDeadline = ContinuousClock.now + .seconds(2)
+  while ContinuousClock.now < startDeadline {
+    pendingPackets = await headphone.sentPackets()
+    if pendingPackets.contains(where: { $0.operator == .start }) { break }
+    try await Task.sleep(for: .milliseconds(1))
+  }
   #expect(pendingPackets.filter { $0.operator == .start }.count == 1)
   #expect(
     pendingPackets.filter { $0.operator == .get && !isAudioSourcesReadAddress($0.address) }.count
