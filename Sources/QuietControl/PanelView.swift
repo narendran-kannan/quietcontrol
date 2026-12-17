@@ -2119,6 +2119,17 @@ struct FooterView: View {
           .accessibilityIdentifier("footer.version")
 
         Spacer(minLength: 4)
+
+        Button {
+          model.showHotkeys()
+        } label: {
+          Label(L10n.footerHotkeysButton, systemImage: "keyboard")
+        }
+        .buttonStyle(.borderless)
+        .help(L10n.footerHotkeysButtonHelp)
+        .accessibilityLabel(Text(L10n.footerHotkeysButtonAccessibilityLabel))
+        .accessibilityHint(Text(L10n.footerHotkeysButtonHelp))
+        .accessibilityIdentifier("footer.hotkeysButton")
       }
 
       // Rules/About/Quit sit on their own row so none of the footer labels
@@ -2167,6 +2178,14 @@ struct FooterView: View {
       )
     ) {
       RulesView(model: model)
+    }
+    .sheet(
+      isPresented: Binding(
+        get: { model.showingHotkeys },
+        set: { model.setHotkeysPresented($0) }
+      )
+    ) {
+      HotkeysView(model: model)
     }
   }
 }

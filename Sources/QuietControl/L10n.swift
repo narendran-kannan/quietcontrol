@@ -1365,4 +1365,186 @@ enum L10n {
   static func ruleActivityDryRunNotReady(_ ruleName: String, _ plan: String) -> String {
     format("rules.activity.dryRunNotReadyFormat", ruleName, plan)
   }
+
+  // MARK: Automation (QC-22)
+
+  static var automationModeSwitchedFormat: String { string("automation.modeSwitchedFormat") }
+  static func automationModeSwitched(_ mode: String) -> String {
+    format("automation.modeSwitchedFormat", mode)
+  }
+  static func automationModeUnconfirmed(expected: String, actual: String) -> String {
+    format("automation.modeUnconfirmedFormat", expected, actual)
+  }
+  static func automationModeSwitchFailed(_ detail: String) -> String {
+    format("automation.modeSwitchFailedFormat", detail)
+  }
+  static var automationNotReady: String { string("automation.notReady") }
+  static var automationAppQuitting: String { string("automation.appQuitting") }
+  static var automationCurrentModeUnknown: String { string("automation.currentModeUnknown") }
+  static func automationCurrentModeNotCyclable(_ label: String) -> String {
+    format("automation.currentModeNotCyclableFormat", label)
+  }
+  static var automationImmersiveUnsupported: String { string("automation.immersiveUnsupported") }
+  static var automationImmersiveWritesDisabled: String {
+    string("automation.immersiveWritesDisabled")
+  }
+  static var automationImmersiveNotInImmersion: String {
+    string("automation.immersiveNotInImmersion")
+  }
+  static func automationImmersiveFailed(_ detail: String) -> String {
+    format("automation.immersiveFailedFormat", detail)
+  }
+  static func automationImmersiveSet(_ name: String) -> String {
+    format("automation.immersiveSetFormat", name)
+  }
+  static var automationEQNameEmpty: String { string("automation.eqNameEmpty") }
+  static func automationEQPresetNotFound(name: String, available: String) -> String {
+    format("automation.eqPresetNotFoundFormat", name, available)
+  }
+  static var automationEQUnsupported: String { string("automation.eqUnsupported") }
+  static var automationEQNotReadyValue: String { string("automation.eqNotReady") }
+  static func automationEQFailed(_ detail: String) -> String {
+    format("automation.eqFailedFormat", detail)
+  }
+  static func automationEQUnconfirmed(_ name: String) -> String {
+    format("automation.eqUnconfirmedFormat", name)
+  }
+  static func automationEQPresetSet(_ name: String) -> String {
+    format("automation.eqPresetSetFormat", name)
+  }
+  static func automationBattery(deviceName: String, percentage: Int) -> String {
+    format("automation.batteryFormat", deviceName, percentage)
+  }
+  static func automationBatteryUnknown(_ deviceName: String) -> String {
+    format("automation.batteryUnknownFormat", deviceName)
+  }
+  static func automationBatteryUnavailable(_ reason: String) -> String {
+    format("automation.batteryUnavailableFormat", reason)
+  }
+  static var automationBatteryNoDevice: String { string("automation.batteryNoDevice") }
+  static func automationCurrentMode(_ label: String) -> String {
+    format("automation.currentModeFormat", label)
+  }
+  static var automationCurrentModeUnknownResult: String {
+    string("automation.currentModeUnknownResult")
+  }
+  static var automationCurrentModeUnknownValue: String {
+    string("automation.currentModeUnknownValue")
+  }
+  static var automationModeCinema: String { string("automation.mode.cinema") }
+  static func automationModeCustom(_ value: Int) -> String {
+    format("automation.mode.customFormat", value)
+  }
+  static var automationModeModified: String { string("automation.mode.modified") }
+  static func automationModeUnknown(_ value: Int) -> String {
+    format("automation.mode.unknownFormat", value)
+  }
+  static var automationModeUnknownValue: String { string("automation.mode.unknownValue") }
+  static var automationRuleIdentifierEmpty: String { string("automation.ruleIdentifierEmpty") }
+  static func automationRuleNotFound(_ query: String) -> String {
+    format("automation.ruleNotFoundFormat", query)
+  }
+  static func automationRuleAmbiguous(name: String, count: Int) -> String {
+    format("automation.ruleAmbiguousFormat", name, count)
+  }
+  static func automationRuleEnabled(_ name: String) -> String {
+    format("automation.ruleEnabledFormat", name)
+  }
+  static func automationRuleDisabled(_ name: String) -> String {
+    format("automation.ruleDisabledFormat", name)
+  }
+  static func automationRuleSaveFailed(_ detail: String) -> String {
+    format("automation.ruleSaveFailedFormat", detail)
+  }
+  static func automationRuleRunApplied(_ name: String) -> String {
+    format("automation.ruleRunAppliedFormat", name)
+  }
+  static func automationRuleRunSkipped(_ name: String) -> String {
+    format("automation.ruleRunSkippedFormat", name)
+  }
+  static func automationRuleRunDisabled(_ name: String) -> String {
+    format("automation.ruleRunDisabledFormat", name)
+  }
+  static func automationRuleRunInvalid(name: String, detail: String) -> String {
+    format("automation.ruleRunInvalidFormat", name, detail)
+  }
+  static func automationRuleRunFailed(name: String, detail: String) -> String {
+    format("automation.ruleRunFailedFormat", name, detail)
+  }
+  static var automationPanelShown: String { string("automation.panelShown") }
+
+  // MARK: Global hotkeys (QC-22)
+
+  static var footerHotkeysButton: String { string("footer.hotkeysButton") }
+  static var footerHotkeysButtonHelp: String { string("footer.hotkeysButtonHelp") }
+  static var footerHotkeysButtonAccessibilityLabel: String {
+    string("footer.hotkeysButtonAccessibilityLabel")
+  }
+  static var hotkeysTitle: String { string("hotkeys.title") }
+  static var hotkeysSubtitle: String { string("hotkeys.subtitle") }
+  static var hotkeysAccessibilityLabel: String { string("hotkeys.accessibilityLabel") }
+  static var hotkeysCloseButton: String { string("hotkeys.closeButton") }
+  static var hotkeysCloseHelp: String { string("hotkeys.closeHelp") }
+  static var hotkeysResetButton: String { string("hotkeys.resetButton") }
+  static var hotkeysResetHelp: String { string("hotkeys.resetHelp") }
+  static var hotkeysEnableTitle: String { string("hotkeys.enableTitle") }
+  static var hotkeysEnableHelp: String { string("hotkeys.enableHelp") }
+  static var hotkeysEnabledStateOn: String { string("hotkeys.enabledStateOn") }
+  static var hotkeysEnabledStateOff: String { string("hotkeys.enabledStateOff") }
+  static var hotkeysSummaryDisabled: String { string("hotkeys.summaryDisabled") }
+  static var hotkeysSummaryActive: String { string("hotkeys.summaryActive") }
+  static func hotkeysSummaryPartial(_ count: Int) -> String {
+    format("hotkeys.summaryPartialFormat", count)
+  }
+  static var hotkeyActionQuiet: String { string("hotkeys.action.quiet") }
+  static var hotkeyActionAware: String { string("hotkeys.action.aware") }
+  static var hotkeyActionImmersion: String { string("hotkeys.action.immersion") }
+  static var hotkeyActionCycle: String { string("hotkeys.action.cycle") }
+  static var hotkeyActionQuietDetail: String { string("hotkeys.action.quietDetail") }
+  static var hotkeyActionAwareDetail: String { string("hotkeys.action.awareDetail") }
+  static var hotkeyActionImmersionDetail: String { string("hotkeys.action.immersionDetail") }
+  static var hotkeyActionCycleDetail: String { string("hotkeys.action.cycleDetail") }
+  static var hotkeysStatusRegistered: String { string("hotkeys.status.registered") }
+  static var hotkeysStatusDisabled: String { string("hotkeys.status.disabled") }
+  static var hotkeysStatusNotSet: String { string("hotkeys.status.notSet") }
+  static var hotkeysNotSet: String { string("hotkeys.notSet") }
+  static var hotkeysRecording: String { string("hotkeys.recording") }
+  static var hotkeysRecordButton: String { string("hotkeys.recordButton") }
+  static func hotkeysRecordHelp(_ title: String) -> String {
+    format("hotkeys.recordHelpFormat", title)
+  }
+  static var hotkeysClearButton: String { string("hotkeys.clearButton") }
+  static func hotkeysClearHelp(_ title: String) -> String {
+    format("hotkeys.clearHelpFormat", title)
+  }
+  static func hotkeysRowState(_ shortcut: String, _ status: String) -> String {
+    format("hotkeys.rowStateFormat", shortcut, status)
+  }
+  static func hotkeysRowStateNotSet(_ title: String) -> String {
+    format("hotkeys.rowStateNotSetFormat", title)
+  }
+  static var hotkeysRecordingPrompt: String { string("hotkeys.recordingPrompt") }
+  static func hotkeysConflict(shortcut: String, action: String) -> String {
+    format("hotkeys.conflictFormat", shortcut, action)
+  }
+  static var hotkeysPersistenceNote: String { string("hotkeys.persistenceNote") }
+  static var hotkeysErrorInvalidKey: String { string("hotkeys.error.invalidKey") }
+  static var hotkeysErrorMissingModifier: String { string("hotkeys.error.missingModifier") }
+  static var hotkeysErrorShiftOnly: String { string("hotkeys.error.shiftOnly") }
+  static var hotkeysErrorUnsupportedModifier: String {
+    string("hotkeys.error.unsupportedModifier")
+  }
+  static func hotkeysStoreCorrupt(_ detail: String) -> String {
+    format("hotkeys.store.corruptFormat", detail)
+  }
+  static func hotkeysStoreSaveFailed(_ detail: String) -> String {
+    format("hotkeys.store.saveFailedFormat", detail)
+  }
+  static var hotkeysRegistrationConflict: String { string("hotkeys.registration.conflict") }
+  static func hotkeysRegistrationDuplicate(shortcut: String, otherActions: String) -> String {
+    format("hotkeys.registration.duplicateFormat", shortcut, otherActions)
+  }
+  static func hotkeysRegistrationFailed(_ detail: String) -> String {
+    format("hotkeys.registration.failedFormat", detail)
+  }
 }

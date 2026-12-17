@@ -136,10 +136,9 @@ private final class SuspendedMacAudioTestClock: MacAudioClock, @unchecked Sendab
 
 @MainActor
 private func waitForMacAudioModelMirrored(_ model: AppModel) async throws {
-  try await waitUntil("idle mirrored") { model.state == .idle }
-  // AppModel starts with `.idle`; let its initial snapshot mirroring task
-  // apply once so a later lifecycle apply cannot cancel an in-flight action.
-  try await Task.sleep(for: .milliseconds(10))
+  try await waitUntil("idle mirrored") {
+    model.state == .idle && model.hasMirroredInitialSnapshot
+  }
 }
 
 @MainActor

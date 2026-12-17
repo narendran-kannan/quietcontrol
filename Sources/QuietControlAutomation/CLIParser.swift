@@ -122,7 +122,7 @@ public enum CLIArgumentParser {
         "error: URL must use the \(QuietControlBuild.urlScheme):// scheme.")
     }
     switch ControlURLParser.parse(string: raw) {
-    case .mode, .status:
+    case .mode, .status, .cycle:
       guard let url = URL(string: raw) else {
         return .usageError("error: invalid \(QuietControlBuild.urlScheme):// URL.")
       }

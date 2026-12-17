@@ -3,9 +3,12 @@
 ## Module boundaries
 
 ```
-QuietControl (SwiftUI views + AppModel + AppKit status item/popover)
-  ├── QuietControlAutomation (Foundation-only URL grammar, CLI parser/driver, build identity)
+QuietControl (SwiftUI views + AppModel + AppKit status item/popover +
+               App Intents, Carbon hotkeys, WidgetKit reload hook)
+  ├── QuietControlAutomation (Foundation-only URL grammar, CLI parser/driver, build identity,
+  │     │                      widget snapshot model/store/presentation helpers)
   │     └── QuietControlCLI executable (`quietcontrol` product) → /usr/bin/open -g
+  └── QuietControlWidget executable (WidgetKit + SwiftUI extension, links QuietControlAutomation)
   ├── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
   │     └── BmapLink (single-flight request broker, events, timeouts)
   │           └── BmapTransport (raw BMAP packet bytes in both directions)
@@ -19,7 +22,11 @@ BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
 `BmapCore`, `BmapLink`, `BmapSession`, `VirtualHeadphone`,
 `QuietControlAutomation`, and `QuietControlCLI` must not import CoreBluetooth or
 IOBluetooth; `QuietControlAutomation`/`QuietControlCLI` are Foundation-only (no
-SwiftUI/AppKit/ServiceManagement). `ServiceManagement` is imported only by
+SwiftUI/AppKit/WidgetKit/AppIntents/Carbon/ServiceManagement). `QuietControlWidget`
+may import SwiftUI/WidgetKit and the Foundation-only `QuietControlAutomation`, but
+must not import Bluetooth/CoreAudio/AppKit/ServiceManagement. App Intents,
+Carbon hotkeys, and WidgetKit reload hooks live only in the `QuietControl` app
+target. `ServiceManagement` is imported only by
 `Sources/QuietControl/LaunchAtLogin.swift`. `MacAudio` is CoreAudio + Foundation +
 `BmapCore` only; it must not import CoreBluetooth/IOBluetooth/BmapBLE/BmapLink/
 BmapSession/SwiftUI/AppKit, and Foundation-only modules must not import
@@ -1252,6 +1259,93 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   remains** for the orchestrator (Rules sheet CRUD/editor/test button, simulated/live
   mic and app triggers, Gen 1 headphones confirmed mode/EQ/Immersive flows); no live
   verification is claimed here.
+
+## Native automation surface (QC-22)
+
+- **App Intents/controller:** `AppIntents.swift` defines ten `AppIntent` types
+  (set/cycle listening mode, set Immersive, set EQ preset, get battery, get current
+  mode, enable/disable/run rule, show panel) and the `QuietControlShortcuts`
+  `AppShortcutsProvider`. `AutomationController.swift` holds the testable logic:
+  it ensures the session is ready (activating and waiting up to a configured
+  timeout), calls `AutomationBackend` mutation methods, and reports success only
+  when confirmed backend state matches (fresh confirmed mode, confirmed Immersive
+  target, fresh matching EQ profile). `AppModel` conforms via
+  `AppModel+Automation.swift` using the normal confirmed `selectListeningMode`,
+  `setImmersive`, `setEQPreset`, battery/mode refresh, rule CRUD, and
+  `RuleEngine.runRuleNow(id:)`; it never bypasses pending/confirmation/rollback.
+  Pure helpers cover cycle (Quiet→Aware→Immersion→Quiet; unknown/cinema/custom/
+  `0xFF` rejected), EQ name/UUID resolution, rule UUID/name resolution with
+  duplicate ambiguity, and battery formatting. `RuleEngine.runRuleNow` applies a
+  saved enabled valid rule immediately through the same delegate paths without
+  capturing restore baselines and refuses overlapping evaluation. The intent
+  `perform()` adapters and App Shortcuts metadata/runtime require Xcode/Shortcuts
+  smoke; unit tests cover the controller, pure helpers, and AppModel+FakeSession
+  integration.
+- **Metadata limitation:** `AppIntents`/`AppShortcutsProvider` compile in
+  SwiftPM/CLT against the macOS SDK, but the CLT toolchain lacks
+  `appintentsmetadataprocessor` and SwiftPM does not run Xcode's
+  `ExtractAppIntentsMetadata`/`APPINTENTS_METADATA` phase, so no
+  `Metadata.appintents` is embedded and Shortcuts action discovery is not
+  verified. `scripts/bundle.sh` detects the processor and logs the limitation;
+  `docs/APP_INTENTS.md` has exact full-Xcode build/verification steps.
+- **Global hotkeys:** `Hotkeys.swift` is the pure model/store/manager:
+  `HotkeyAction` (quiet/aware/immersion/cycle), `HotkeyModifiers` (Carbon numeric
+  masks as a Foundation OptionSet), validated `HotkeyShortcut` (key code 0...127,
+  at least one Command/Option/Control modifier, display strings), versioned
+  `HotkeyConfiguration` (disabled by default with ⌥⌘1/2/3/0 defaults, duplicate
+  detection/conflict checks), `FileHotkeyConfigurationStore`
+  (`Application Support/QuietControl/hotkeys.json`, atomic, corrupt/version/invalid
+  recovery to disabled defaults with error), and `HotkeyManager` (register,
+  re-register after unregistering, per-action conflict/OS failures preserved,
+  duplicate rejection without silent drops, disable/quit cleanup). Production
+  `CarbonHotkeyRegistrar` (`CarbonHotkeyRegistrar.swift`) installs a Carbon event
+  handler and registers/unregisters `EventHotKeyRef`s, routing triggers through
+  `AppModel.handleHotkeyAction` to the same confirmed automation controller. No
+  Accessibility permission or third-party dependency is used. `HotkeysPresentation`/
+  `HotkeysView` expose the sheet opened from the footer Hotkeys button (two-row
+  footer layout preserved): enable toggle, per-action shortcut display, record via
+  a local `NSEvent` key monitor, clear, reset defaults, summary, store/action
+  errors, and accessibility identifiers. Explicit test `AppModel` initializers
+  default to `InMemoryHotkeyConfigurationStore` + `NoopHotkeyRegistrar`; tests use
+  a fake registrar and never register real hotkeys. Live hotkey smoke remains
+  pending.
+- **Widget snapshot/extension:** Foundation-only `WidgetSnapshot.swift` in
+  `QuietControlAutomation` defines versioned `WidgetSnapshot` (`schemaVersion: 1`,
+  device name, aggregate battery percent or nil, connected, `WidgetSnapshotMode`
+  raw/token mapping including cinema/custom/liveModified/unknown/unavailable,
+  timestamp), atomic `FileWidgetSnapshotStore` (Application Support path, or App
+  Group container if entitled), `InMemoryWidgetSnapshotStore`, and pure
+  `WidgetSnapshotPresentation` strings/accessibility/deep link
+  (`quietcontrol://status`). `AppModel` dedupes by confirmed content (connection/
+  device/fresh battery/fresh mode) and publishes on state mirroring, battery/mode
+  refresh/push, and mode-failure staleness, calling an injectable
+  `WidgetReloading` hook (production `WidgetCenter.shared.reloadTimelines(ofKind:
+  "QuietControlWidget")`); explicit tests default to no-op store/reloader.
+  `Sources/QuietControlWidget` is a WidgetKit + SwiftUI executable target with
+  `@main WidgetBundle`, `StaticConfiguration`, small/medium layouts, not-connected
+  state, and `.widgetURL(quietcontrol://status)`; it has no widget buttons.
+  `bundle.sh` builds/signs/embeds `Contents/PlugIns/QuietControlWidget.appex`
+  (bundle id `.widget`, `NSExtensionPointIdentifier =
+  com.apple.widgetkit-extension`). Ad-hoc builds have no App Group entitlement;
+  sandbox/entitlement limits and live widget-gallery smoke remain pending.
+- **Deep links:** `QuietControlAutomation` adds `quietcontrol://cycle` (same
+  empty/`/` path rules as status; query ignored) and `ControlURLBuilder.cycleURL()`;
+  `AppModel` routes it asynchronously through the automation controller. Existing
+  `mode`/`status` grammar, unsupported namespaces (`eq`/`immersive`/`rule`), and
+  CLI behavior are unchanged; `quietcontrol url quietcontrol://cycle` is accepted.
+- **Tests:** `QuietControlAutomationTests/WidgetSnapshotTests.swift` covers snapshot
+  model/store/presentation and cycle URL/CLI; `QuietControlTests/
+  AutomationControllerTests.swift` covers controller/backend validation,
+  confirmed flows/errors, cycle, immersive, EQ, battery, current mode, rules,
+  and AppModel+FakeSession integration; `RuleRunAutomationTests.swift` covers
+  manual rule runs; `HotkeysTests.swift` covers model/validation/store/manager/
+  presentation/AppModel integration; `WidgetSnapshotIntegrationTests.swift`
+  covers AppModel snapshot writes/reloads/dedupe/write-failure;
+  `AutomationStringsTests.swift` validates catalog copy, and source guard tests
+  keep the widget target free of Bluetooth/CoreAudio/AppKit. Live App Intents
+  metadata/Shortcuts, hotkey GUI/Carbon registration, and widget-gallery
+  verification are explicitly left to orchestrator/Xcode smoke in
+  `docs/APP_INTENTS.md`; none is claimed as verified here.
 
 ## Adding a scenario or test
 

@@ -54,6 +54,7 @@ let package = Package(
   // installs it as QuietControl.app/Contents/MacOS/QuietControl. The target and
   // module remain QuietControl. The CLI product is `quietcontrol`.
   .executable(name: "QuietControlApp", targets: ["QuietControl"]),
+  .executable(name: "QuietControlWidget", targets: ["QuietControlWidget"]),
   .executable(name: "quietcontrol", targets: ["QuietControlCLI"]),
   .executable(name: "quietcontrol-probe", targets: ["QuietControlProbe"]),
   ],
@@ -79,6 +80,8 @@ let package = Package(
     ],
     resources: [.process("Resources")]
   ),
+  .executableTarget(
+    name: "QuietControlWidget", dependencies: ["QuietControlAutomation"]),
   .executableTarget(
     name: "QuietControlCLI", dependencies: ["QuietControlAutomation"]),
   .executableTarget(

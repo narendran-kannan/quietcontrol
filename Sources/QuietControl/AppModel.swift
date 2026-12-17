@@ -205,6 +205,7 @@ final class AppModel {
   // MARK: Mirrored session read model
 
   private(set) var state: SessionState = .idle
+  private(set) var hasMirroredInitialSnapshot = false
   private(set) var deviceInfo: DeviceInfo?
   private(set) var capabilities: DeviceCapabilities?
   private(set) var lastError: SessionError?
@@ -246,6 +247,15 @@ final class AppModel {
   private(set) var showingAbout = false
   private(set) var isQuitting = false
 
+  // MARK: Global hotkeys (QC-22)
+
+  var hotkeyConfiguration: HotkeyConfiguration = .defaults
+  var hotkeyRegistrationStatuses: [HotkeyAction: HotkeyRegistrationStatus] = [:]
+  var hotkeyStoreError: String?
+  var hotkeyActionError: String?
+  var showingHotkeys = false
+  var recordingHotkeyAction: HotkeyAction?
+
   let version: AppVersion
   let about: AboutInfo
   let launchAtLogin: LaunchAtLoginManager
@@ -256,12 +266,18 @@ final class AppModel {
   @ObservationIgnored let ruleEngine: RuleEngine
   @ObservationIgnored private let urlOpener: any URLOpening
   @ObservationIgnored private let terminator: @MainActor @Sendable () -> Void
-  @ObservationIgnored private let logURL: @Sendable (String) -> Void
+  @ObservationIgnored let logURL: @Sendable (String) -> Void
   @ObservationIgnored private var panelPresenter: (@MainActor @Sendable () -> Void)?
   @ObservationIgnored private var pendingPanelShow = false
   @ObservationIgnored private var pendingURLModeIntent: PendingURLModeIntent?
   @ObservationIgnored private var urlModeTask: Task<Void, Never>?
   @ObservationIgnored private var urlIntentSerial: UInt64 = 0
+  @ObservationIgnored let hotkeyStore: any HotkeyConfigurationStoring
+  @ObservationIgnored let hotkeyManager: HotkeyManager
+  @ObservationIgnored private let widgetSnapshotStore: any WidgetSnapshotStoring
+  @ObservationIgnored private let widgetReloader: any WidgetReloading
+  @ObservationIgnored let automationReadyTimeout: Duration
+  @ObservationIgnored private var lastWidgetSnapshotContent: WidgetSnapshotContent?
   @ObservationIgnored private let clock: any BmapClock
   @ObservationIgnored private let batteryDebounce: Duration
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -322,6 +338,29 @@ final class AppModel {
     let preset: ListeningModePreset
     let announce: Bool
     let token: UInt64
+  }
+
+  private struct WidgetSnapshotContent: Equatable {
+    let deviceName: String?
+    let batteryPercent: Int?
+    let connected: Bool
+    let mode: WidgetSnapshotMode
+
+    init(deviceName: String?, batteryPercent: Int?, connected: Bool, mode: WidgetSnapshotMode) {
+      self.deviceName = deviceName
+      self.batteryPercent = batteryPercent
+      self.connected = connected
+      self.mode = mode
+    }
+
+    init(snapshot: WidgetSnapshot) {
+      self.init(
+        deviceName: snapshot.deviceName,
+        batteryPercent: snapshot.batteryPercent,
+        connected: snapshot.connected,
+        mode: snapshot.mode
+      )
+    }
   }
 
   // MARK: Derived presentation
@@ -474,11 +513,28 @@ final class AppModel {
     microphoneProvider: any MicrophoneActivityProviding = NoopMicrophoneActivityProvider(),
     frontmostAppMonitor: any FrontmostAppMonitoring = NoopFrontmostAppMonitor(),
     focusProvider: any FocusContextProviding = GatedFocusMonitor(),
-    microphoneConfiguration: MicrophoneActivityConfiguration = .default
+    microphoneConfiguration: MicrophoneActivityConfiguration = .default,
+    hotkeyStore: any HotkeyConfigurationStoring = InMemoryHotkeyConfigurationStore(),
+    hotkeyRegistrar: any HotkeyRegistering = NoopHotkeyRegistrar(),
+    widgetSnapshotStore: any WidgetSnapshotStoring = NoopWidgetSnapshotStore(),
+    widgetReloader: any WidgetReloading = NoopWidgetReloader(),
+    automationReadyTimeout: Duration = .seconds(8)
   ) {
     self.session = session
     self.customPresetStore = customPresetStore
     self.ruleStore = ruleStore
+    self.hotkeyStore = hotkeyStore
+    let loadedHotkeys = hotkeyStore.load()
+    self.hotkeyConfiguration = loadedHotkeys.configuration
+    self.hotkeyStoreError = loadedHotkeys.error
+    if let error = loadedHotkeys.error {
+      log("Hotkey configuration error: \(error)")
+    }
+    let hotkeyManager = HotkeyManager(registrar: hotkeyRegistrar, log: log)
+    self.hotkeyManager = hotkeyManager
+    self.widgetSnapshotStore = widgetSnapshotStore
+    self.widgetReloader = widgetReloader
+    self.automationReadyTimeout = automationReadyTimeout
     let ruleEngine = RuleEngine(
       clock: clock,
       microphoneClock: macAudioClock ?? BmapMacAudioClock(clock: clock),
@@ -503,6 +559,12 @@ final class AppModel {
     self.clock = clock
     self.batteryDebounce = batteryDebounce
     self.now = now
+    if let existingSnapshot = widgetSnapshotStore.load() {
+      self.lastWidgetSnapshotContent = WidgetSnapshotContent(snapshot: existingSnapshot)
+    } else {
+      self.lastWidgetSnapshotContent = WidgetSnapshotContent(
+        deviceName: nil, batteryPercent: nil, connected: false, mode: .unavailable)
+    }
     // Explicit initializers also default to a no-op CoreAudio provider and a
     // zero-wait recovery window so tests never enumerate/change real macOS
     // audio outputs or leave background polling tasks running. Production
@@ -536,6 +598,12 @@ final class AppModel {
     ruleEngine.updateRules(rules)
     ruleEngine.start()
     syncRuleContext()
+    hotkeyManager.onTrigger = { [weak self] action in
+      Task { @MainActor [weak self] in
+        await self?.handleHotkeyAction(action)
+      }
+    }
+    hotkeyRegistrationStatuses = hotkeyManager.apply(hotkeyConfiguration).statuses
   }
 
   /// Production model backed by `HeadphoneSession` + `BmapBLE`. Creating the
@@ -558,7 +626,12 @@ final class AppModel {
       ruleStore: FileRuleStore.defaultStore(),
       microphoneProvider: CoreAudioMicrophoneActivityProvider(),
       frontmostAppMonitor: NSWorkspaceFrontmostAppMonitor(),
-      focusProvider: GatedFocusMonitor()
+      focusProvider: GatedFocusMonitor(),
+      hotkeyStore: FileHotkeyConfigurationStore.defaultStore(),
+      hotkeyRegistrar: CarbonHotkeyRegistrar(),
+      widgetSnapshotStore: FileWidgetSnapshotStore.defaultStore(),
+      widgetReloader: WidgetKitWidgetReloader(),
+      automationReadyTimeout: .seconds(8)
     )
   }
 
@@ -786,6 +859,8 @@ final class AppModel {
     }
     pairingStatus = resolvedPairingStatus(from: snapshot)
     syncRuleContext()
+    publishWidgetSnapshot()
+    hasMirroredInitialSnapshot = true
   }
 
   /// Resolves the pairing status to mirror from a session snapshot. Never
@@ -873,6 +948,7 @@ final class AppModel {
       batteryProductID = info.productID
     }
     batteryUpdateSerial &+= 1
+    publishWidgetSnapshot()
   }
 
   private func applyChargingResult(_ result: ChargingReadResult, productID: UInt16) {
@@ -909,6 +985,7 @@ final class AppModel {
         modeProductID = info.productID
         modeUpdateSerial &+= 1
         handleModeChangedAfterPush(push.mode, timestamp: timestamp, switching: true)
+        publishWidgetSnapshot()
       }
       // Mismatched pushes during a pending switch are ignored: they never
       // confirm the target or replace the rollback baseline.
@@ -926,6 +1003,7 @@ final class AppModel {
     modeProductID = info.productID
     modeUpdateSerial &+= 1
     handleModeChangedAfterPush(push.mode, timestamp: timestamp, switching: false)
+    publishWidgetSnapshot()
   }
 
   private func handleModeChangedAfterPush(
@@ -962,6 +1040,7 @@ final class AppModel {
       modeProductID = info.productID
     }
     modeUpdateSerial &+= 1
+    publishWidgetSnapshot()
   }
 
   // MARK: Immersive Audio state machine (QC-14)
@@ -2842,6 +2921,7 @@ final class AppModel {
           immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: nil)
           immersiveUpdateSerial &+= 1
           immersiveEpoch &+= 1
+          publishWidgetSnapshot()
         }
       }
       if !modeRefreshQueued { break }
@@ -3241,6 +3321,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    hotkeyManager.unregisterAll()
     ruleEngine.stop()
     await session.shutdown()
   }
@@ -3265,6 +3346,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    hotkeyManager.unregisterAll()
     ruleEngine.stop()
     await session.shutdown()
     terminator()
@@ -3282,6 +3364,70 @@ final class AppModel {
 
   func dismissAbout() {
     showingAbout = false
+  }
+
+  // MARK: Automation / widget hooks (QC-22)
+
+  func automationActivateSession() async {
+    await session.activate()
+  }
+
+  func automationRequestPanelShow() {
+    requestPanelShow()
+  }
+
+  func makeAutomationController() -> AutomationController {
+    AutomationController(backend: self, readyTimeout: automationReadyTimeout, clock: clock)
+  }
+
+  private func currentWidgetSnapshotContent() -> WidgetSnapshotContent {
+    let connected: Bool
+    var deviceName: String?
+    if case .ready(let info) = state {
+      connected = true
+      let modelName = info.model.description
+      let advertised = DeviceNameFormatter.normalized(info.diagnostics.advertisedName)
+      let fullName = advertised ?? modelName
+      deviceName = DeviceNameFormatter.format(fullName, fallback: modelName)
+    } else {
+      connected = false
+    }
+    let percent: Int? =
+      connected && !battery.isStale && battery.failure == nil
+      ? battery.percent.map(Int.init) : nil
+    let mode: WidgetSnapshotMode
+    if connected, !listeningModeStatus.isStale, listeningModeStatus.failure == nil,
+      let current = listeningModeStatus.mode
+    {
+      mode = WidgetSnapshotMode(rawValue: current.rawValue)
+    } else {
+      mode = .unavailable
+    }
+    return WidgetSnapshotContent(
+      deviceName: deviceName,
+      batteryPercent: percent,
+      connected: connected,
+      mode: mode
+    )
+  }
+
+  private func publishWidgetSnapshot() {
+    let content = currentWidgetSnapshotContent()
+    guard content != lastWidgetSnapshotContent else { return }
+    lastWidgetSnapshotContent = content
+    let snapshot = WidgetSnapshot(
+      deviceName: content.deviceName,
+      batteryPercent: content.batteryPercent,
+      connected: content.connected,
+      mode: content.mode,
+      timestamp: now()
+    )
+    do {
+      try widgetSnapshotStore.save(snapshot)
+      widgetReloader.reloadWidget()
+    } catch {
+      logURL("Widget snapshot write failed: \(error)")
+    }
   }
 
   // MARK: URL actions
@@ -3372,6 +3518,24 @@ final class AppModel {
         await self?.refreshAfterStatusURL()
       }
       return .handledStatus
+
+    case .cycle:
+      guard !isQuitting else {
+        logURL("Ignoring URL cycle intent while quitting")
+        return .ignoredUnknown(reason: "app is quitting")
+      }
+      logURL("Queued URL cycle intent")
+      Task { [weak self] in
+        guard let self else { return }
+        let controller = self.makeAutomationController()
+        do {
+          let result = try await controller.cycleListeningMode()
+          self.logURL(result.message)
+        } catch {
+          self.logURL("URL cycle failed: \(error.localizedDescription)")
+        }
+      }
+      return .handledCycle
 
     case .unsupported(let namespace):
       logURL("Ignoring unsupported URL intent '\(namespace)'")
@@ -4139,13 +4303,14 @@ extension AppModel: RuleActionExecuting {
 enum ControlURLHandlingOutcome: Equatable, Sendable {
   case handledMode(AutomationMode, announce: Bool)
   case handledStatus
+  case handledCycle
   case ignoredUnsupported(namespace: String)
   case ignoredUnknown(reason: String)
   case ignoredMalformed(reason: String)
 
   var isHandled: Bool {
     switch self {
-    case .handledMode, .handledStatus:
+    case .handledMode, .handledStatus, .handledCycle:
       return true
     case .ignoredUnsupported, .ignoredUnknown, .ignoredMalformed:
       return false

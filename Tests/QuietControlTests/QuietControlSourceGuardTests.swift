@@ -119,3 +119,33 @@ import Testing
   #expect(factory.hasCreatedCentral == false)
   await model.shutdown()
 }
+
+/// The WidgetKit extension is a separate executable target that must stay
+/// independent of Bluetooth/CoreAudio/AppKit and only depend on the shared
+/// Foundation-only snapshot model in QuietControlAutomation.
+@Test func widgetExtensionStaysFreeOfBluetoothCoreAudioAndAppKit() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let widgetSources = repositoryRoot.appending(path: "Sources/QuietControlWidget")
+  let files = try FileManager.default.contentsOfDirectory(
+    at: widgetSources, includingPropertiesForKeys: nil)
+  var scanned = 0
+  for file in files where file.pathExtension == "swift" {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    for framework in [
+      "CoreBluetooth", "IOBluetooth", "BmapBLE", "BmapSession", "CoreAudio", "MacAudio", "AppKit",
+      "Carbon", "ServiceManagement",
+    ] {
+      #expect(
+        !contents.contains("import \(framework)"),
+        "\(file.lastPathComponent) must not import \(framework)")
+    }
+    #expect(
+      contents.contains("import WidgetKit"),
+      "\(file.lastPathComponent) should be the WidgetKit extension")
+    scanned += 1
+  }
+  #expect(scanned > 0)
+}

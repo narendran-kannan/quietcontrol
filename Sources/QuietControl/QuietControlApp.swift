@@ -269,6 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         "URL mode intent \(mode.rawValue, privacy: .public), announce=\(announce, privacy: .public)")
     case .handledStatus:
       QuietControlLog.url.notice("URL status intent")
+    case .handledCycle:
+      QuietControlLog.url.notice("URL cycle intent")
     case .ignoredUnsupported, .ignoredUnknown, .ignoredMalformed:
       break  // AppModel logged the reason via QuietControlLog.url.
     }

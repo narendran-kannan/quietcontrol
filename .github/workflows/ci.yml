@@ -66,6 +66,15 @@ jobs:
             | grep -qx '14.0'
           plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
             build/QuietControl.app/Contents/Info.plist | grep -qx 'quietcontrol'
+          # WidgetKit extension built and embedded by SwiftPM/CLT bundle script.
+          test -x build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget
+          plutil -lint build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/Info.plist
+          plutil -extract CFBundleIdentifier raw \
+            build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/Info.plist \
+            | grep -qx 'io.github.narendran-kannan.quietcontrol.widget'
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw \
+            build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/Info.plist \
+            | grep -qx 'com.apple.widgetkit-extension'
 
       - name: Enforce Foundation-only modules have no Bluetooth imports
         run: |

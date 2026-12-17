@@ -29,6 +29,9 @@ public enum AutomationMode: String, CaseIterable, Equatable, Hashable, Sendable 
 /// - `quietcontrol://status` — opens the panel / refreshes status. An empty
 ///   path or `/` is accepted; any non-empty extra path is unknown. Query
 ///   parameters are ignored.
+/// - `quietcontrol://cycle` — advances the confirmed listening mode through
+///   Quiet → Aware → Immersion. Empty path or `/` only; unknown current modes
+///   (including modified `0xFF`) are reported as errors rather than guessed.
 /// - Future namespaces `eq`, `immersive`, and `rule` parse as `.unsupported`
 ///   (never executed by this version).
 /// - Unknown hosts, unknown modes/mode paths, missing hosts, other schemes,
@@ -36,6 +39,7 @@ public enum AutomationMode: String, CaseIterable, Equatable, Hashable, Sendable 
 public enum ControlURLParseResult: Equatable, Sendable {
   case mode(AutomationMode, announce: Bool)
   case status
+  case cycle
   case unsupported(namespace: String)
   case unknown(reason: String)
   case malformed(reason: String)
@@ -43,7 +47,7 @@ public enum ControlURLParseResult: Equatable, Sendable {
   /// Whether this result maps to an action this version understands.
   public var isRecognized: Bool {
     switch self {
-    case .mode, .status:
+    case .mode, .status, .cycle:
       return true
     case .unsupported, .unknown, .malformed:
       return false
@@ -53,7 +57,7 @@ public enum ControlURLParseResult: Equatable, Sendable {
   /// Short human-readable description for logs and CLI errors.
   public var rejectionDescription: String? {
     switch self {
-    case .mode, .status:
+    case .mode, .status, .cycle:
       return nil
     case .unsupported(let namespace):
       return "URL intent '\(namespace)' is not supported in this version"
@@ -126,6 +130,8 @@ public enum ControlURLParser {
       return parseMode(components)
     case "status":
       return parseStatus(components)
+    case "cycle":
+      return parseCycle(components)
     default:
       if unsupportedNamespaces.contains(host) {
         return .unsupported(namespace: host)
@@ -208,6 +214,14 @@ public enum ControlURLParser {
     }
     return .status
   }
+
+  private static func parseCycle(_ components: URLComponents) -> ControlURLParseResult {
+    let rawPath = components.path
+    guard rawPath.isEmpty || rawPath == "/" else {
+      return .unknown(reason: "unexpected path '\(rawPath)' for cycle")
+    }
+    return .cycle
+  }
 }
 
 /// Builders for the valid `quietcontrol://` URLs so the CLI and tests
@@ -234,6 +248,16 @@ public enum ControlURLBuilder {
     components.host = "status"
     guard let url = components.url else {
       preconditionFailure("failed to build \(QuietControlBuild.urlScheme)://status URL")
+    }
+    return url
+  }
+
+  public static func cycleURL() -> URL {
+    var components = URLComponents()
+    components.scheme = QuietControlBuild.urlScheme
+    components.host = "cycle"
+    guard let url = components.url else {
+      preconditionFailure("failed to build \(QuietControlBuild.urlScheme)://cycle URL")
     }
     return url
   }

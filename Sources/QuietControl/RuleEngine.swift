@@ -86,6 +86,13 @@ enum RuleFieldOutcome: Equatable, Sendable {
   case failed(RuleFailureReason)
 }
 
+/// Result of an explicit manual "Run Rule" automation request.
+enum RuleManualRunOutcome: Equatable, Sendable {
+  case applied
+  case skippedAlreadySatisfied
+  case failed(String)
+}
+
 enum RuleEQTarget: Equatable, Sendable {
   case preset(RuleEQPreset)
   case bands([Int])
@@ -442,6 +449,46 @@ final class RuleEngine {
     return entry
   }
 
+  /// Runs a saved, enabled rule's actions immediately through the same
+  /// validated delegate paths used by context triggers. This is an explicit
+  /// automation request (not a dry run): the rule need not match the current
+  /// context, but it must be enabled, valid, and the device ready. No restore
+  /// baseline is captured for a manual run, and overlapping evaluation/apply
+  /// work is refused as busy rather than interleaving writes.
+  func runRuleNow(id: UUID) async -> RuleManualRunOutcome {
+    guard isRunning, let delegate else {
+      return .failed("Rules engine is not running")
+    }
+    guard let rule = rules.first(where: { $0.id == id }) else {
+      return .failed("Rule not found")
+    }
+    guard rule.enabled else {
+      return .failed("Rule is disabled")
+    }
+    guard rule.validationError() == nil else {
+      return .failed("Rule is invalid")
+    }
+    if evaluationTask != nil || activeRuleID != nil
+      || statuses.values.contains(.applying)
+    {
+      return .failed(RuleFailureReason.busy.description)
+    }
+    let snapshot = delegate.ruleDeviceSnapshot()
+    guard snapshot.isReady else {
+      return .failed(RuleFailureReason.notReady.description)
+    }
+    let activityCountBefore = activity.count
+    let failure = await applyCandidate(
+      rule, initialSnapshot: snapshot, captureBaselines: false)
+    if let failure {
+      return .failed(failure.description)
+    }
+    if activity.count > activityCountBefore, let last = activity.last, last.outcome == .skipped {
+      return .skippedAlreadySatisfied
+    }
+    return .applied
+  }
+
   /// Running apps supplied by the injected frontmost monitor for the rule
   /// editor's optional app picker (empty for the inert test provider).
   func runningApplications() -> [RunningAppOption] {
@@ -620,7 +667,8 @@ final class RuleEngine {
 
   private func applyCandidate(
     _ rule: ContextRule,
-    initialSnapshot: RuleDeviceSnapshot
+    initialSnapshot: RuleDeviceSnapshot,
+    captureBaselines: Bool = true
   ) async -> RuleFailureReason? {
     guard let delegate else { return .failed }
     var appliedActions = RuleActions()
@@ -640,7 +688,7 @@ final class RuleEngine {
         case .applied:
           allSatisfied = false
           appliedActions.listeningMode = mode
-          recordBaselineIfNeeded(field: .mode, rule: rule) {
+          recordBaselineIfNeeded(field: .mode, rule: rule, capture: captureBaselines) {
             guard let previousMode else { return nil }
             return .mode(previousMode)
           }
@@ -671,7 +719,7 @@ final class RuleEngine {
         case .applied:
           allSatisfied = false
           appliedActions.immersive = immersive
-          recordBaselineIfNeeded(field: .immersive, rule: rule) {
+          recordBaselineIfNeeded(field: .immersive, rule: rule, capture: captureBaselines) {
             guard let previousImmersive else { return nil }
             return .immersive(previousImmersive)
           }
@@ -702,7 +750,7 @@ final class RuleEngine {
         case .applied:
           allSatisfied = false
           appliedActions.eqPreset = eqPreset
-          recordBaselineIfNeeded(field: .eq, rule: rule) {
+          recordBaselineIfNeeded(field: .eq, rule: rule, capture: captureBaselines) {
             guard let previousEQ, previousEQ.count == 3 else { return nil }
             return .eq(previousEQ)
           }
@@ -735,8 +783,10 @@ final class RuleEngine {
   private func recordBaselineIfNeeded(
     field: RuleField,
     rule: ContextRule,
+    capture: Bool = true,
     previous: () -> RuleBaseline?
   ) {
+    guard capture else { return }
     if manualOverriddenFields.contains(field) {
       baseline[field] = nil
       return

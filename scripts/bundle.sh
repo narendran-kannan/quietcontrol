@@ -26,8 +26,11 @@ APP_NAME="QuietControl"
 # `quietcontrol` CLI product because macOS APFS is case-insensitive).
 APP_PRODUCT="QuietControlApp"
 CLI_PRODUCT="quietcontrol"
+WIDGET_PRODUCT="QuietControlWidget"
 APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
+WIDGET_APPEX="${APP_DIR}/Contents/PlugIns/${WIDGET_PRODUCT}.appex"
 BUNDLE_ID="io.github.narendran-kannan.quietcontrol"
+WIDGET_BUNDLE_ID="${BUNDLE_ID}.widget"
 VERSION="${QUIETCONTROL_VERSION:-0.1.0}"
 BUILD_NUMBER="${QUIETCONTROL_BUILD_NUMBER:-1}"
 MIN_MACOS="14.0"
@@ -112,6 +115,17 @@ echo "==> Building ${APP_NAME} and ${CLI_PRODUCT} (release)"
 swift build --configuration release --package-path "$ROOT_DIR" --product "$APP_PRODUCT"
 swift build --configuration release --package-path "$ROOT_DIR" --product "$CLI_PRODUCT"
 
+# WidgetKit extension: built with SwiftPM/CLT (WidgetKit + SwiftUI are part of
+# the macOS SDK). If a toolchain cannot build it, skip the appex rather than
+# embedding a broken extension; the documented Xcode path remains available.
+echo "==> Building ${WIDGET_PRODUCT} widget extension (release)"
+WIDGET_BUILT=0
+if swift build --configuration release --package-path "$ROOT_DIR" --product "$WIDGET_PRODUCT"; then
+  WIDGET_BUILT=1
+else
+  echo "warning: ${WIDGET_PRODUCT} failed to build; continuing without widget extension" >&2
+fi
+
 BIN_DIR="$(swift build --configuration release --package-path "$ROOT_DIR" --show-bin-path)"
 BINARY="${BIN_DIR}/${APP_PRODUCT}"
 if [[ ! -x "$BINARY" ]]; then
@@ -121,6 +135,11 @@ fi
 CLI_BINARY="${BIN_DIR}/${CLI_PRODUCT}"
 if [[ ! -x "$CLI_BINARY" ]]; then
   echo "error: release CLI binary not found at ${CLI_BINARY}" >&2
+  exit 1
+fi
+WIDGET_BINARY="${BIN_DIR}/${WIDGET_PRODUCT}"
+if [[ "$WIDGET_BUILT" == "1" && ! -x "$WIDGET_BINARY" ]]; then
+  echo "error: release widget binary not found at ${WIDGET_BINARY}" >&2
   exit 1
 fi
 
@@ -210,16 +229,69 @@ PLIST
 
 plutil -lint "${APP_DIR}/Contents/Info.plist" >/dev/null
 
+if [[ "$WIDGET_BUILT" == "1" ]]; then
+  echo "==> Assembling widget extension ${WIDGET_APPEX#"${ROOT_DIR}/"}"
+  mkdir -p "${WIDGET_APPEX}/Contents/MacOS" "${WIDGET_APPEX}/Contents/Resources"
+  cp "$WIDGET_BINARY" "${WIDGET_APPEX}/Contents/MacOS/${WIDGET_PRODUCT}"
+  chmod +x "${WIDGET_APPEX}/Contents/MacOS/${WIDGET_PRODUCT}"
+  printf 'XPC!????' > "${WIDGET_APPEX}/Contents/PkgInfo"
+  cat > "${WIDGET_APPEX}/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>${APP_NAME} Widget</string>
+  <key>CFBundleExecutable</key>
+  <string>${WIDGET_PRODUCT}</string>
+  <key>CFBundleIdentifier</key>
+  <string>${WIDGET_BUNDLE_ID}</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>${WIDGET_PRODUCT}</string>
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${VERSION}</string>
+  <key>CFBundleVersion</key>
+  <string>${BUILD_NUMBER}</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <key>LSMinimumSystemVersion</key>
+  <string>${MIN_MACOS}</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key>
+    <string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+  plutil -lint "${WIDGET_APPEX}/Contents/Info.plist" >/dev/null
+fi
+
 case "$SIGN_MODE" in
   identity)
     echo "==> Signing with identity: ${SIGNING_IDENTITY_VALUE}"
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" \
       "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
+    if [[ "$WIDGET_BUILT" == "1" ]]; then
+      codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" \
+        "$WIDGET_APPEX"
+    fi
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" "$APP_DIR"
     ;;
   adhoc)
     echo "==> Signing ad-hoc (no Developer ID)"
     codesign --force --sign - --timestamp=none "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
+    if [[ "$WIDGET_BUILT" == "1" ]]; then
+      codesign --force --sign - --timestamp=none "$WIDGET_APPEX"
+    fi
     codesign --force --sign - --timestamp=none "$APP_DIR"
     ;;
   unsigned)
@@ -250,6 +322,15 @@ fi
 if [[ "$SIGN_MODE" != "unsigned" ]]; then
   codesign --verify --deep --strict "$APP_DIR"
   echo "    signature: valid ($SIGN_MODE)"
+fi
+
+# App Intents metadata: Xcode's appintentsmetadataprocessor is not part of the
+# Command Line Tools, and SwiftPM does not invoke it. Detect it so CLT-only
+# builds say so honestly instead of pretending Shortcuts actions are indexed.
+if command -v xcrun >/dev/null 2>&1 && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+  echo "info: appintentsmetadataprocessor is available. SwiftPM does not run the Xcode ExtractAppIntentsMetadata build phase automatically; use the documented Xcode app-target build to embed Metadata.appintents (see docs/APP_INTENTS.md)."
+else
+  echo "info: appintentsmetadataprocessor unavailable (CLT-only toolchain); App Intents types are compiled/tested but Shortcuts metadata is not embedded. See docs/APP_INTENTS.md for the Xcode build steps."
 fi
 
 echo "==> Done: ${APP_DIR}"

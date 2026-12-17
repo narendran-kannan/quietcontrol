@@ -30,6 +30,7 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) — architecture, ordered backlog, release gates, definition of done.
 - [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, `VirtualHeadphone` test harness, fault injection, and how to add a scenario.
 - [Context rules engine](docs/RULES.md) — rule model, triggers/debounce, priority, restore/manual-override semantics, providers, persistence, UI, and limitations (QC-21).
+- [Native automation surface](docs/APP_INTENTS.md) — App Intents/App Shortcuts actions, metadata/Xcode build limitation, global hotkeys, widget snapshot/extension, deep links, and verification status (QC-22).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
@@ -105,7 +106,16 @@ pill unchanged. QC-21 adds a local event-driven context rules engine and
 Rules sheet (meeting/mic, frontmost app, headphones connect, Bose output, gated
 Focus triggers; confirmed mode/immersive/EQ actions; priority and restore/manual-
 override semantics; JSON persistence; debounced CoreAudio mic monitoring) with
-deterministic tests. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
+deterministic tests. QC-22 adds the native automation surface: App Intents /
+App Shortcuts actions using the same confirmed AppModel flows, Carbon global
+hotkeys with a Settings sheet (disabled by default, record/clear, conflict and
+registration errors, local `hotkeys.json`), a versioned local widget snapshot
+with WidgetKit reload hooks, a small/medium WidgetKit extension embedded by the
+bundle script, and `quietcontrol://cycle`. CLT-only builds compile/test the
+intent types and widget extension but cannot run Xcode's
+`appintentsmetadataprocessor`, so Shortcuts metadata/discovery requires a full
+Xcode build (documented in `docs/APP_INTENTS.md`); live hotkey/Shortcuts/widget
+smoke is still pending. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
@@ -704,6 +714,10 @@ Grammar (scheme, host, and mode are case-insensitive):
 - `quietcontrol://status` — opens/focuses the panel and refreshes battery/mode if ready.
   Empty path or `/` is accepted; query parameters are ignored; any extra path is
   unknown.
+- `quietcontrol://cycle` — advances the confirmed listening mode through Quiet →
+  Aware → Immersion (Quiet next from Immersion) using the confirmed automation
+  path; unknown/modified modes are reported/logged rather than guessed. Empty path
+  or `/` is accepted; query parameters are ignored; any extra path is unknown.
 - `quietcontrol://eq/...`, `quietcontrol://immersive/...`, `quietcontrol://rule/...` —
   recognized as future/unsupported intents for later milestones and logged/ignored in
   v0.1. Unknown hosts/modes/paths, other schemes, userinfo/port, and invalid percent
@@ -715,6 +729,7 @@ Examples:
 open "quietcontrol://mode/aware"
 open "quietcontrol://mode/immersion?announce=1"
 open "quietcontrol://status"
+open "quietcontrol://cycle"
 ```
 
 ### CLI
@@ -744,9 +759,44 @@ quietcontrol mode aware
 Limitations: this is URL-only automation with no IPC/return channel, so `show`/`status`
 opens the panel and refreshes it but cannot print battery or mode values to the shell —
 open the panel to read live state. `quietcontrol url` accepts only recognized
-`quietcontrol://mode/...` and `quietcontrol://status` URLs (other schemes, unknown
-paths, and later-milestone intents are rejected). The app must be available to
-LaunchServices (`open` launches it if not running).
+`quietcontrol://mode/...`, `quietcontrol://status`, and `quietcontrol://cycle` URLs
+(other schemes, unknown paths, and recognized future namespaces are rejected). The
+app must be available to LaunchServices (`open` launches it if not running).
+
+### Native automation: App Intents, hotkeys, widget (QC-22)
+
+- **App Intents / App Shortcuts:** `SetListeningModeIntent`, `CycleListeningModeIntent`,
+  `SetImmersiveIntent`, `SetEQPresetIntent`, `GetBatteryIntent`, `GetCurrentModeIntent`,
+  `EnableRuleIntent`, `DisableRuleIntent`, `RunRuleIntent`, and `ShowPanelIntent` share
+  `AutomationController`, which invokes the normal confirmed `AppModel` flows (session
+  activation/ready wait, no optimistic success, typed errors for unsupported/unconfirmed/
+  unknown/ambiguous cases). `QuietControlShortcuts` declares App Shortcut phrases.
+  The action types and pure controller are compiled/unit-tested with CLT; **Shortcuts
+  action discovery requires Xcode's `appintentsmetadataprocessor` (`ExtractAppIntentsMetadata`)**,
+  which is absent from Command Line Tools and not run by SwiftPM. `bundle.sh` logs this
+  limitation; exact Xcode build/verification steps are in
+  [docs/APP_INTENTS.md](docs/APP_INTENTS.md). No Shortcuts/menu runtime verification is
+  claimed here.
+- **Global hotkeys:** Carbon `RegisterEventHotKey` manager (no Accessibility permission,
+  no third-party dependencies) with defaults Quiet ⌥⌘1, Aware ⌥⌘2, Immersion ⌥⌘3, Cycle
+  ⌥⌘0, **disabled by default**. The footer Hotkeys button opens a Settings sheet with an
+  enable toggle, per-action record/clear/reset, and visible validation/conflict/OS
+  registration errors. Configuration persists locally at
+  `Application Support/QuietControl/hotkeys.json` (corrupt/version mismatch recovers to
+  disabled defaults with an error). Triggered hotkeys use the same confirmed automation
+  path and unregister cleanly on disable/quit. Explicit test initializers use a no-op
+  registrar and in-memory store; live hotkey smoke remains pending.
+- **Widget:** Foundation-only `WidgetSnapshot` (schema v1: device name, aggregate battery
+  or unknown, confirmed mode including non-preset/`0xFF`/unknown, connected flag,
+  timestamp) is written atomically to
+  `Application Support/QuietControl/widget-snapshot.json` (or an eligible App Group
+  container) when confirmed connection/battery/mode content changes, and triggers an
+  injectable `WidgetCenter.reloadTimelines(ofKind: "QuietControlWidget")` hook. The
+  `QuietControlWidget` SwiftPM executable target (WidgetKit + SwiftUI, small/medium
+  layouts, not-connected state, `quietcontrol://status` deep link, no widget buttons)
+  builds with CLT and `bundle.sh` embeds/signs it at
+  `Contents/PlugIns/QuietControlWidget.appex`. Sandbox/App Group entitlement limits and
+  live widget-gallery smoke remain documented in [docs/APP_INTENTS.md](docs/APP_INTENTS.md).
 
 ### Read-only BLE probe
 
@@ -773,12 +823,17 @@ characteristic is printed. Sanitized hardware notes live in
 
 ### Bundle script
 
-`scripts/bundle.sh` builds the release app and `quietcontrol` CLI binaries, copies the
-CLI into `Contents/Helpers/quietcontrol`, copies the SwiftPM resource bundle and
-`en.lproj/Localizable.strings` into `Contents/Resources`, signs both executables, and
-writes `build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`,
+`scripts/bundle.sh` builds the release app, `quietcontrol` CLI, and
+`QuietControlWidget` widget extension binaries, copies the CLI into
+`Contents/Helpers/quietcontrol`, copies the SwiftPM resource bundle and
+`en.lproj/Localizable.strings` into `Contents/Resources`, embeds the widget appex at
+`Contents/PlugIns/QuietControlWidget.appex`, signs the app/CLI/appex, and writes
+`build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`,
 bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
-`quietcontrol://` URL scheme.
+`quietcontrol://` URL scheme. If the widget target cannot build, the script warns and
+omits the appex rather than leaving a broken bundle. App Intents metadata
+(`Metadata.appintents`) is not generated by SwiftPM/CLT; see
+[docs/APP_INTENTS.md](docs/APP_INTENTS.md) for the Xcode build requirement.
 
 - default: ad-hoc signature; uses `DEVELOPMENT_TEAM` / `SIGNING_IDENTITY` when set
 - `--no-sign`: ad-hoc sign without looking for Developer ID credentials
@@ -793,6 +848,7 @@ plutil -lint build/QuietControl.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 build/QuietControl.app
 test -x build/QuietControl.app/Contents/MacOS/QuietControl
 test -x build/QuietControl.app/Contents/Helpers/quietcontrol
+test -x build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget
 build/QuietControl.app/Contents/Helpers/quietcontrol --version
 ./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
 ```
