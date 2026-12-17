@@ -36,15 +36,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     false
   }
 
+  /// Set while an external termination request is awaiting session shutdown.
+  private var terminationInProgress = false
+
   func applicationShouldTerminate(
     _ sender: NSApplication
   ) -> NSApplication.TerminateReply {
     let model = AppRuntime.sharedModel
+
+    // The footer Quit action already awaited `model.shutdown()` and set
+    // `isQuitting` before calling `NSApp.terminate`. Let that termination
+    // proceed synchronously: returning `.terminateLater` here and replying
+    // from a main-actor Task deadlocks because `NSApp.terminate` blocks the
+    // main actor in a nested event loop waiting for the reply.
+    if model.isQuitting {
+      return .terminateNow
+    }
+
+    // External termination (Cmd-Q / Apple Event / logout): cancel this pass,
+    // shut the session down asynchronously while the main actor is free, then
+    // ask to terminate again. The second pass sees `isQuitting == true` and
+    // returns `.terminateNow`.
+    guard !terminationInProgress else { return .terminateCancel }
+    terminationInProgress = true
     Task { @MainActor in
       await model.shutdown()
-      sender.reply(toApplicationShouldTerminate: true)
+      terminationInProgress = false
+      sender.terminate(nil)
     }
-    return .terminateLater
+    return .terminateCancel
   }
 }
 
