@@ -84,7 +84,9 @@ private func testError(_ description: String) -> NSError {
     (.enabled, true, L10n.launchAtLoginStateOn, false),
     (.notRegistered, false, L10n.launchAtLoginStateOff, false),
     (.requiresApproval, false, L10n.launchAtLoginStateRequiresApproval, true),
-    (.notFound, false, L10n.launchAtLoginStateUnavailable, false),
+    // `.notFound` is the normal pre-registration baseline for a packaged app
+    // on macOS 26+: show off, keep the toggle usable, and offer settings.
+    (.notFound, false, L10n.launchAtLoginStateOff, true),
     (.unknown, false, L10n.launchAtLoginStateUnknown, false),
   ]
 
@@ -108,7 +110,7 @@ private func testError(_ description: String) -> NSError {
     if status == .enabled {
       #expect(presentation.isToggleEnabled)
       #expect(presentation.detailText == "On")
-    } else if status == .notRegistered {
+    } else if status == .notRegistered || status == .notFound {
       #expect(presentation.isToggleEnabled)
       #expect(presentation.detailText == "Off")
     } else if status == .requiresApproval {
@@ -263,17 +265,41 @@ private func testError(_ description: String) -> NSError {
 }
 
 @MainActor
-@Test func launchAtLoginUnavailableStatesIgnoreEnableRequests() async {
-  for status in [LaunchAtLoginServiceStatus.notFound, .unknown] {
-    let service = FakeLaunchAtLoginService(status: status)
-    let manager = LaunchAtLoginManager(service: service)
-    await manager.setEnabled(true)
-    await manager.toggle()
-    #expect(service.registerCalls == 0)
-    #expect(service.unregisterCalls == 0)
-    #expect(manager.status == status)
-    #expect(manager.presentation.isToggleEnabled == false)
-  }
+@Test func launchAtLoginNotFoundBaselineAllowsRegisterAndHandlesFailure() async {
+  let service = FakeLaunchAtLoginService(status: .notFound)
+  let manager = LaunchAtLoginManager(service: service)
+  #expect(manager.presentation.isToggleEnabled)
+  #expect(manager.presentation.detailText == "Off")
+  #expect(manager.presentation.showsOpenLoginItemsButton)
+
+  await manager.setEnabled(true)
+  #expect(service.registerCalls == 1)
+  #expect(manager.status == .enabled)
+  #expect(manager.isOn)
+  #expect(manager.errorMessage == nil)
+
+  let failing = FakeLaunchAtLoginService(status: .notFound)
+  failing.registerError = testError("Operation not permitted")
+  failing.statusOnRegisterError = .notFound
+  let failingManager = LaunchAtLoginManager(service: failing)
+  await failingManager.setEnabled(true)
+  #expect(failing.registerCalls == 1)
+  #expect(failingManager.status == .notFound)
+  #expect(failingManager.isOn == false)
+  #expect(failingManager.errorMessage?.contains("Operation not permitted") == true)
+  #expect(failingManager.presentation.showsOpenLoginItemsButton)
+}
+
+@MainActor
+@Test func launchAtLoginUnknownStateIgnoresEnableRequests() async {
+  let service = FakeLaunchAtLoginService(status: .unknown)
+  let manager = LaunchAtLoginManager(service: service)
+  await manager.setEnabled(true)
+  await manager.toggle()
+  #expect(service.registerCalls == 0)
+  #expect(service.unregisterCalls == 0)
+  #expect(manager.status == .unknown)
+  #expect(manager.presentation.isToggleEnabled == false)
 }
 
 // MARK: - AppModel wiring

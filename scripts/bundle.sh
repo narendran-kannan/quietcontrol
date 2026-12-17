@@ -126,11 +126,15 @@ fi
 
 echo "==> Assembling ${APP_DIR}"
 rm -rf "$APP_DIR"
-mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Helpers" \
+  "${APP_DIR}/Contents/Resources"
 cp "$BINARY" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_DIR}/Contents/MacOS/${APP_NAME}"
-cp "$CLI_BINARY" "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
-chmod +x "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
+# The CLI lives in Contents/Helpers, not Contents/MacOS: APFS is
+# case-insensitive, so `quietcontrol` and `QuietControl` cannot coexist as
+# separate files in the same directory (the CLI would overwrite the app).
+cp "$CLI_BINARY" "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
+chmod +x "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
 printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
 
 # SwiftPM emits localized resources into a resource bundle next to the binary
@@ -210,12 +214,12 @@ case "$SIGN_MODE" in
   identity)
     echo "==> Signing with identity: ${SIGNING_IDENTITY_VALUE}"
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" \
-      "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
+      "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" "$APP_DIR"
     ;;
   adhoc)
     echo "==> Signing ad-hoc (no Developer ID)"
-    codesign --force --sign - --timestamp=none "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
+    codesign --force --sign - --timestamp=none "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
     codesign --force --sign - --timestamp=none "$APP_DIR"
     ;;
   unsigned)
@@ -229,9 +233,15 @@ esac
 
 echo "==> Verifying bundle layout"
 [[ -x "${APP_DIR}/Contents/MacOS/${APP_NAME}" ]] || { echo "error: missing executable" >&2; exit 1; }
-[[ -x "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}" ]] || {
+[[ -x "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}" ]] || {
   echo "error: missing CLI executable" >&2; exit 1
 }
+# Guard against the case-insensitive APFS collision where copying the CLI
+# would overwrite the app executable (both used to land in Contents/MacOS).
+if cmp -s "${APP_DIR}/Contents/MacOS/${APP_NAME}" "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"; then
+  echo "error: app and CLI executables are identical" >&2
+  exit 1
+fi
 [[ -f "${APP_DIR}/Contents/Info.plist" ]] || { echo "error: missing Info.plist" >&2; exit 1; }
 [[ -f "${APP_DIR}/Contents/Resources/en.lproj/Localizable.strings" ]] || {
   echo "error: missing localized strings catalog" >&2; exit 1

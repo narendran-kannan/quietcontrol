@@ -107,16 +107,21 @@ struct LaunchAtLoginPresentation: Equatable, Sendable {
     case .requiresApproval:
       statusDetail = L10n.launchAtLoginStateRequiresApproval
     case .notFound:
-      statusDetail = L10n.launchAtLoginStateUnavailable
+      // On macOS 26+ a packaged app that has never registered reads
+      // `.notFound` as the normal pre-registration baseline (Apple DTS);
+      // treat it as off/not-registered and let register() decide, instead of
+      // disabling the toggle with a misleading "Unavailable" state.
+      statusDetail = L10n.launchAtLoginStateOff
     case .unknown:
       statusDetail = L10n.launchAtLoginStateUnknown
     }
 
     let detailText = isBusy ? L10n.launchAtLoginBusy : statusDetail
-    let isUnavailable = status == .notFound || status == .unknown
+    let isUnavailable = status == .unknown
     let trimmedError = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
     let errorText = (trimmedError?.isEmpty == false) ? trimmedError : nil
-    let showsOpenSettings = status == .requiresApproval || errorText != nil
+    let showsOpenSettings =
+      status == .requiresApproval || status == .notFound || errorText != nil
 
     var accessibility = L10n.launchAtLoginAccessibility(detailText)
     if let errorText {
@@ -163,7 +168,7 @@ final class LaunchAtLoginManager {
 
   var isOn: Bool { status == .enabled }
 
-  var isAvailable: Bool { status != .notFound && status != .unknown }
+  var isAvailable: Bool { status != .unknown }
 
   var presentation: LaunchAtLoginPresentation {
     LaunchAtLoginPresentation.make(

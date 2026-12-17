@@ -49,11 +49,12 @@ jobs:
         run: |
           set -euo pipefail
           test -x build/QuietControl.app/Contents/MacOS/QuietControl
-          test -x build/QuietControl.app/Contents/MacOS/quietcontrol
+          test -x build/QuietControl.app/Contents/Helpers/quietcontrol
           file build/QuietControl.app/Contents/MacOS/QuietControl
-          file build/QuietControl.app/Contents/MacOS/quietcontrol
-          build/QuietControl.app/Contents/MacOS/quietcontrol --version
-          build/QuietControl.app/Contents/MacOS/quietcontrol --help >/dev/null
+          file build/QuietControl.app/Contents/Helpers/quietcontrol
+          test ! -e build/QuietControl.app/Contents/MacOS/quietcontrol
+          build/QuietControl.app/Contents/Helpers/quietcontrol --version
+          build/QuietControl.app/Contents/Helpers/quietcontrol --help >/dev/null
           plutil -p build/QuietControl.app/Contents/Info.plist
           plutil -extract LSUIElement raw build/QuietControl.app/Contents/Info.plist
           plutil -extract CFBundleIdentifier raw build/QuietControl.app/Contents/Info.plist \

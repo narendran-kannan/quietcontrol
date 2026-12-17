@@ -54,7 +54,9 @@ The app's SwiftPM executable product is named `QuietControlApp` (target/module r
 `QuietControl`) because macOS APFS is case-insensitive and SwiftPM cannot keep both
 `QuietControl` and the lowercase `quietcontrol` CLI product in one build directory. The
 bundle script installs the app binary as `QuietControl.app/Contents/MacOS/QuietControl`
-and copies the CLI to `Contents/MacOS/quietcontrol`.
+and copies the CLI to `Contents/Helpers/quietcontrol` (a separate directory: on
+case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two files in
+`Contents/MacOS`).
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
 listening modes, and QC-13 Launch at Login / About / URL / CLI integration. An AppKit
@@ -84,9 +86,11 @@ The footer toggle wraps `SMAppService.mainApp` via `LaunchAtLoginManager` behind
 injectable service protocol. Creating the app reads status only; it never registers or
 prompts automatically. Status is mapped as `.enabled` (“On”), `.notRegistered` (“Off”),
 `.requiresApproval` (“Approval needed in System Settings”, never shown as on),
-`.notFound`/unknown (“Unavailable”/“Status unavailable”, toggle disabled), and register/
-unregister failures show mapped error copy while preserving/refreshing the real service
-status. `.requiresApproval` and errors surface **Open Login Items Settings**
+`.notFound` (“Off” — the normal pre-registration baseline for a packaged app on macOS 26+,
+toggle usable, settings button offered) and `.unknown` (“Status unavailable”, toggle
+disabled), and register/unregister failures show mapped error copy while
+preserving/refreshing the real service status. `.requiresApproval`, `.notFound`, and
+errors surface **Open Login Items Settings**
 (`SMAppService.openSystemSettingsLoginItems()`). State refreshes when the panel opens
 and when the app becomes active (returning from System Settings). Tests inject a fake
 service; unit tests never touch the real login-item registry.
@@ -132,7 +136,7 @@ open "quietcontrol://status"
 ### CLI
 
 The Foundation-only `quietcontrol` CLI (SwiftPM target `QuietControlCLI`) is copied into
-the app bundle at `QuietControl.app/Contents/MacOS/quietcontrol` and signs with the
+the app bundle at `QuietControl.app/Contents/Helpers/quietcontrol` and signs with the
 bundle. It validates arguments with the shared parser and forwards accepted URLs via
 `/usr/bin/open -g <url>` (`-g` keeps Terminal/foreground focus). Invalid input prints a
 helpful error to stderr and exits non-zero (2) without opening anything; an `open`
@@ -149,7 +153,7 @@ quietcontrol --version | -v        # prints quietcontrol 0.1.0 (1)
 Install from the built bundle:
 
 ```sh
-ln -s "$PWD/build/QuietControl.app/Contents/MacOS/quietcontrol" /usr/local/bin/quietcontrol
+ln -s "$PWD/build/QuietControl.app/Contents/Helpers/quietcontrol" /usr/local/bin/quietcontrol
 quietcontrol mode aware
 ```
 
@@ -183,7 +187,7 @@ characteristic is printed. Sanitized hardware notes live in
 ### Bundle script
 
 `scripts/bundle.sh` builds the release app and `quietcontrol` CLI binaries, copies the
-CLI into `Contents/MacOS/quietcontrol`, copies the SwiftPM resource bundle and
+CLI into `Contents/Helpers/quietcontrol`, copies the SwiftPM resource bundle and
 `en.lproj/Localizable.strings` into `Contents/Resources`, signs both executables, and
 writes `build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`,
 bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
@@ -200,8 +204,9 @@ bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and
 ```sh
 plutil -lint build/QuietControl.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 build/QuietControl.app
-test -x build/QuietControl.app/Contents/MacOS/quietcontrol
-build/QuietControl.app/Contents/MacOS/quietcontrol --version
+test -x build/QuietControl.app/Contents/MacOS/QuietControl
+test -x build/QuietControl.app/Contents/Helpers/quietcontrol
+build/QuietControl.app/Contents/Helpers/quietcontrol --version
 ./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
 ```
 

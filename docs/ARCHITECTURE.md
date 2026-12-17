@@ -26,8 +26,10 @@ model tests can import it.
 Because default macOS APFS is case-insensitive, SwiftPM cannot keep `QuietControl`
 and `quietcontrol` product outputs in one build directory. The app's SwiftPM
 product is `QuietControlApp` (target/module stays `QuietControl`); the bundle
-script renames/copies it to `QuietControl.app/Contents/MacOS/QuietControl` next to
-the `quietcontrol` CLI.
+script copies it to `QuietControl.app/Contents/MacOS/QuietControl`. The lowercase
+`quietcontrol` CLI is installed in `QuietControl.app/Contents/Helpers/quietcontrol`
+(a separate directory because the two names collide as files on case-insensitive
+APFS).
 
 ## Header status and battery (QC-11)
 
@@ -197,12 +199,16 @@ the `quietcontrol` CLI.
   injectable `LaunchAtLoginServicing`; the production adapter maps
   `SMAppService.mainApp.status` (`.enabled`, `.notRegistered`,
   `.requiresApproval`, `.notFound`, `@unknown` → `.unknown`) and uses
-  `SMAppService.openSystemSettingsLoginItems()`. Initializer only reads status (no
-  auto-registration/prompt); explicit test `AppModel` initializers default to a
-  no-op `.notRegistered` stub so tests never touch the real service. Register/
-  unregister failures set localized error copy then re-read the service's actual
-  status; `isBusy` disables the toggle during operations/unavailable states;
-  `.requiresApproval` and errors show the Open Login Items Settings button;
+  `SMAppService.openSystemSettingsLoginItems()`. `.notFound` is treated as the
+  normal pre-registration baseline on macOS 26+ (shown as Off with the toggle
+  usable so `register()` can transition to enabled/requiresApproval or surface
+  an error); only `.unknown` is unavailable/disabled. Initializer only reads
+  status (no auto-registration/prompt); explicit test `AppModel` initializers
+  default to a no-op `.notRegistered` stub so tests never touch the real
+  service. Register/unregister failures set localized error copy then re-read
+  the service's actual status; `isBusy` disables the toggle during operations/
+  unavailable states; `.requiresApproval`, `.notFound`, and errors show the
+  Open Login Items Settings button;
   `refresh()` on activation and panel open picks up external changes and clears
   stale errors when status changed. Footer presentation is truthful (`isOn` only
   for `.enabled`) with localized state/error/help/accessibility copy and stable
