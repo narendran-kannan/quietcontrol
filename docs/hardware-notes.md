@@ -273,3 +273,28 @@ never recorded here.
   while in flight, re-ran the fast pass, updated the timestamp, and kept the active
   source/partial host-list error; disconnecting/reconnecting behavior and metadata
   cancellation were not live-exercised beyond the refresh flow.
+
+## 2026-12-17 — Audio Sources switching Gen 1 smoke + 4.12 probe (#17)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2`.
+- **Panel state with Gen 1 fast-pass limitation:** `4.4`/`4.5` still timed out, so no
+  remembered-host rows or Switch/Connect actions were rendered. The Audio Sources
+  section painted cleanly inside the 340×620 panel with the active-source summary
+  (“Playing on <address>” from `5.1`), the partial-error row “Couldn't load remembered
+  sources.”, and Refresh; no remembered devices were guessed and no START commands
+  were sent by the UI.
+- **Controlled `4.12` capability probe (explicit user consent):** After a fresh `5.1`
+  GET confirmed one active Bluetooth source, sent one `4.12` START
+  `[82 <active addr×6>]` (7-byte payload). The headphones replied in ~59 ms with
+  `ERROR [04]` (`FuncNotSupported`). A follow-up `5.1` GET showed the same active
+  address and source type unchanged. This matches the community note that some QC
+  Ultra firmware rejects `4.12`; the switcher marks routing unsupported for the
+  connection generation and never retries `4.12` until reconnect.
+- **Not live-exercised:** Because `4.4`/`4.5` returned no remembered hosts on this
+  firmware there was no UI switch target, so the `4.12` RESULT/STATUS success path,
+  `4.1` connect polling, explicit-consent `4.2` disconnect fallback, two-host warning,
+  Stop Waiting/cancellation, and post-failure reconciliation could not be exercised
+  end-to-end on hardware. All of these transitions and wire-safety assertions (only
+  read GETs plus validated START `4.12`/`4.1`/`4.2`, no silent disconnect, decline
+  sends nothing) are covered by VirtualHeadphone/session/AppModel tests.
