@@ -162,3 +162,43 @@ never recorded here.
   footer Off). `.requiresApproval`, the Open Login Items Settings action, and
   logout/reboot auto-launch were not exercised live (covered by unit tests for
   state mapping/error handling; `SMAppService` contract for login launch).
+
+## 2026-12-17 — Immersive Audio Gen 1 `5.15` GUI smoke (#14)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2`, battery 50%.
+- **Read-only probes:** `5.15` GET returned a single spatial byte; `31.10` GET returned
+  `FuncNotSupported` on Gen 1 (expected). `31.3` GET/pushes and the write used the
+  existing BLE/session path. (`31.6` mode-config GETs timed out on this firmware, so
+  the `ModeConfig` ANC byte was not independently readable.)
+- **Immersion default:** Switching the panel from Aware to Immersion sent `31.3` START
+  `[2, 0]`; the headphones reported mode `0x02` Immersion and `5.15` spatial `2`
+  (Motion). The panel showed the Immersive Audio Still | Motion control with Motion
+  confirmed and Still unselected.
+- **Still write:** Clicking Still sent one validated `5.15` SETGET
+  `[05 0F 02 01 01]`. Read-back `5.15` returned `1` (Still). On this firmware the
+  write also detached the saved Immersion preset: `31.3` became `0xFF`
+  (live-modified). The panel resolved it read-only as “Modified — Immersive (Still)”,
+  with Still confirmed, no Quiet/Aware/Immersion preset checkmark, and no error.
+  `ImmersiveAudioController` was adjusted to accept this observed Gen 1 transition
+  only after the Still/Motion read-back is verified; Gen 2 remains strict (`31.3`
+  must remain `2`).
+- **Motion write:** Clicking Motion from the `0xFF` modified Immersion state sent one
+  `5.15` SETGET `[05 0F 02 01 02]`; read-back was `2` (Motion) and `31.3` returned to
+  `0x02` Immersion. The panel showed Immersion selected and Motion confirmed.
+- **Mode change away:** Selecting Quiet sent `31.3` START `[0, 0]`; `31.3` and `5.15`
+  reported `0x00` and spatial `0` (Off), and the Immersive Audio control was hidden;
+  no `5.15` SETGET was sent.
+- **ANC / safety notes:** On Gen 1 only `5.15` spatial is writable; `31.3` stayed an
+  effective Immersion (preset `0x02` or `0xFF` resolved via read-only `5.15` to
+  modified Immersion), and no sibling/ANC fields are carried by `5.15`. A physical
+  ANC/audio measurement and an independent `ModeConfig` ANC read were not possible on
+  this firmware; only the mode/spatial readback and write sequence were verified.
+- **UI layout:** With the Immersive Audio banner/control visible, the previous 340×500
+  panel clipped the control below the scroll fold; panel and popover height were
+  increased to 620 so header, Listening Mode rows, merged modified banner,
+  Still | Motion control, and footer are visible together.
+- **Not exercised live:** Gen 2/Earbuds 2 guarded `31.10` writes (no Gen 2 hardware;
+  default-gated off, covered by VirtualHeadphone tests including autoCNC refusal,
+  sibling mutation, echo/read-back mismatch, mode-detach rejection), Gen 1 error/rollback
+  paths on hardware, and `0xFF` + Off/unknown resolution.
