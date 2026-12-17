@@ -392,3 +392,39 @@ never recorded here.
   default output was the headphones. No wrong device was selected (safe false
   negative). Matching the headphone’s advertised name / headphone address is a
   follow-up improvement outside #20.
+
+## 2026-12-17 — Rules engine GUI/hardware smoke (#21)
+
+- **Device/environment:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`,
+  firmware `1.6.7+g6ebabd2`; macOS 27. No live microphone/meeting context was
+  triggered during this smoke.
+- **Rules UI:** Footer “Rules” opened the Rules sheet (templates Meeting/Music/
+  Podcasts/On connect, empty state, Focus-gated note, running-app picker entry,
+  mode/EQ pickers, name/bundle-ID fields, validation errors, enable/restore
+  toggles, test button, activity log, delete). A custom app-trigger rule
+  (“ChromeRule”, trigger Chrome bundle ID `com.google.Chrome`, action Aware,
+  restore enabled) saved to `Application Support/QuietControl/rules.json` in the
+  documented schema and loaded back in a fresh app process after relaunch. Test
+  rule was dry-run only and logged “no matching trigger in current context”
+  without headphone writes.
+- **Live frontmost-app trigger + restore:** Activating Chrome fired the rule:
+  the panel’s confirmed Listening Mode changed Quiet → Aware, rule status
+  became Active, and the activity log recorded “Frontmost app:
+  com.google.Chrome” and “ChromeRule applied: Mode: Aware”. Activating OpenCode
+  ended the trigger: the panel returned to confirmed Quiet, rule status became
+  Inactive, and the activity log recorded “ChromeRule restored Mode”.
+- **Manual override:** With the rule active on Chrome, manually selecting Quiet
+  in the panel logged “Manual override: Mode” (and Immersive Audio) and confirmed
+  Quiet. Switching away to OpenCode ended the rule without reverting to Aware —
+  the manual choice remained Quiet and the rule reverted to Inactive.
+- **Footer layout fix (from smoke):** Adding the Rules button to the existing
+  footer row squeezed/clipped GitHub/version/Rules/About/Quit labels in the
+  340pt panel and the clipped Quit button did not fire. `PanelView` footer now
+  puts GitHub/version on one row and Rules/About/Quit on a second row; labels
+  render cleanly and footer Quit exits the app.
+- **Cleanup:** Deleted the test rule through the Rules UI (rules.json returned to
+  an empty rules list) and quit the app; no rules remain in user storage.
+- **Not live-exercised:** microphone/meeting trigger, debounce timing, Focus
+  trigger (gated off by design), Bose audio-output/headphones-connect rule
+  triggers, app running-app picker selection, and rule action failure/unsupported
+  paths; these are covered by fake-clock/VirtualHeadphone/FakeSession tests.
