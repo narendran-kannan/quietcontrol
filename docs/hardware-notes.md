@@ -69,3 +69,39 @@ never recorded here.
     tracked separately (QC-24 / issue #24).
   - Explicit `--characteristic unsecure` path (auto selected secure).
   - `31.3` returning `0xFF` live-modified mode (device reported Quiet, `0x00`).
+
+## 2026-12-17 — App + BmapBLE/session/header hardware smoke (#6, #8, #11)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2` (same device/firmware as 2026-12-16).
+- **Probe via `BmapBLELink` (#6):** `quietcontrol-probe --timeout 15 --trace` exited 0;
+  FEBE service scan found the peripheral in ~1.0 s, connected, selected secure
+  `C65B8F2F-AEE2-4C89-B758-BC4892D6F2D8`, confirmed notifications before the first
+  request, and read `0.3` product ID `0x4066`/variant `0x01`, `0.5` firmware
+  `1.6.7+g6ebabd2`, `2.2` battery 60% (primary, remaining time unknown), and `31.3`
+  mode `0x00` (Quiet). Repeated runs also succeeded with a 10 s timeout.
+- **App bundle smoke (#8, #11):** Launched `build/QuietControl.app`, allowed the macOS
+  Bluetooth prompt, and opened the menu-bar panel. The session reached `ready` in
+  ~1.6 s (secure characteristic, service-scan discovery, RSSI ~-55 dBm).
+  - Header displayed the headphones' custom advertised name, model subtitle
+    `QuietComfort Ultra Headphones (Gen 1) · Firmware 1.6.7+g6ebabd2`, status
+    `Connected`, and battery pill `60%` with a last-updated timestamp.
+  - Menu-bar item showed the template headphones glyph + `60%`; its accessibility
+    title was `Connected, battery 60%`.
+  - Pressing **Refresh** issued a fresh `2.2` read and updated the timestamp from
+    11:04 to 11:05 while keeping `60%`.
+  - First connect attempt while the Bluetooth TCC prompt was unanswered timed out
+    gracefully after 10 s and entered `reconnecting(attempt: 1)` with the panel
+    showing `Battery unavailable` and Cancel; no crash or hang.
+  - Powering the headphones off produced `link closed unexpectedly` →
+    `reconnecting(attempt: 1)` → `ready` again ~2.4 s later once they were back,
+    with the header battery refreshed. During the reconnect window the header showed
+    the stale-state copy (`Battery unavailable`, last known 60% at 11:06 AM).
+- **Quit path:** Pressing footer **Quit** while connected initially exposed an AppKit
+  `terminateLater` deadlock (main actor blocked in `NSApp.terminate` while the reply
+  was scheduled on the main actor). Fixed in `0604a4b`; retested from `Connected`:
+  the process exited cleanly with logs `shutdown requested` → `state -> idle` →
+  `session shut down`, and the probe connected successfully immediately afterward.
+- **Not exercised:** Bluetooth-off/denied-app live toggle (covered by unit tests and
+  the TCC-pending timeout above), low-battery visual styling on hardware, earbuds
+  multi-component UI, physical battery-change push arrival, and RFCOMM fallback.
