@@ -364,3 +364,31 @@ never recorded here.
   the Use this Mac / automatic post-source-switch recovery path and its
   polling/cancel flows, and name-only fallback against a real renamed device.
   These are covered by MacAudio/AppModel VirtualHeadphone/fake-provider tests.
+
+## 2026-12-17 — Earbuds battery/charging smoke (#20, headphones only)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2`. No QC Ultra Earbuds 2 (`0x4062`) hardware was available.
+- **`2.2` battery (GET, read-only):** returned a single 4-byte legacy/primary record
+  (`[percent, FF, FF, component 0]`) with 50% known and minutes unknown; grouped
+  `BatterySnapshot` selected aggregate 50% from the primary record.
+- **`2.5` charging (GET, read-only):** returned STATUS `[00]`; decoded as cable not
+  connected / “On battery”. No writes were sent by battery/charging paths.
+- **UI / menu bar:** Headphones kept the unchanged single battery display — header
+  `Battery 50%, updated …` (no component pills or charging indicator) and menu-bar
+  “Connected, battery 50%”. Battery/charging refresh completed without staling the
+  single pill.
+- **Not live-verified:** QC Ultra Earbuds 2 right/left/case/combined grouped values,
+  unknown `0xFF` rendering, component pill layout, and earbuds charging push/copy
+  (no earbuds hardware); covered by fixtures/VirtualHeadphone/AppModel/presentation
+  tests and remains hardware-verification pending.
+- **Incidental Mac audio finding (for #19 follow-up):** with the Gen 1 headphones
+  connected for Classic audio, macOS exposed a default output named with the user’s
+  custom headphone name and UID `<headphone-Bluetooth-address>:output` (the UID address
+  matched the headphones’ Classic Bluetooth address from system Bluetooth info, not
+  this Mac controller address returned by BMAP `4.9`). Because the output was renamed
+  away from Bose keywords, neither the Mac-address UID rule nor the conservative Bose
+  name heuristic matched, so the app showed “Mac audio unavailable” while the real
+  default output was the headphones. No wrong device was selected (safe false
+  negative). Matching the headphone’s advertised name / headphone address is a
+  follow-up improvement outside #20.
