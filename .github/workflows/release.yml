@@ -1,0 +1,362 @@
+name: Release
+
+# Tag pushes (v*) run tests, build/package universal artifacts, and then wait on
+# the protected GitHub environment named `release` (configure required reviewers
+# in repository Settings -> Environments before pushing a release tag).
+# workflow_dispatch is a dry-run by default: it builds, tests, packages, verifies
+# and uploads workflow artifacts without creating a GitHub Release unless
+# `publish` is explicitly set to true (still gated by the `release` environment).
+# Optional signing/notarization secrets are documented in docs/RELEASING.md;
+# without them artifacts are ad-hoc signed and explicitly NOT notarized.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer version for a dry run or manual publish (e.g. 1.0.0). Blank = 0.0.0-dev."
+        required: false
+        default: ""
+        type: string
+      publish:
+        description: "Create a GitHub Release (leave false for a dry run that only uploads artifacts)."
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-package:
+    name: Test, package, and verify universal artifacts
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcode-select -p || true
+          xcodebuild -version || true
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ "$REF_TYPE" != "tag" || "$REF_NAME" != v* ]]; then
+              echo "error: tag release workflow must run on a v* tag" >&2
+              exit 1
+            fi
+            version="${REF_NAME#v}"
+            tag="$REF_NAME"
+            publish="true"
+          else
+            version="$INPUT_VERSION"
+            if [[ -z "$version" ]]; then
+              version="0.0.0-dev"
+            fi
+            tag="v${version}"
+            publish="$INPUT_PUBLISH"
+            if [[ "$publish" == "true" && "$version" == "0.0.0-dev" ]]; then
+              echo "error: specify a real SemVer version when publish is true" >&2
+              exit 1
+            fi
+          fi
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+          if [[ ! "$version" =~ $semver_re ]]; then
+            echo "error: version '${version}' is not SemVer (expected X.Y.Z[-pre][+build])" >&2
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "publish=${publish}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release metadata: version=${version}, tag=${tag}, publish=${publish}"
+
+      - name: Debug build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Release build
+        run: swift build -c release
+
+      - name: Enforce module import boundaries
+        run: ./scripts/check-imports.sh
+
+      - name: Lint for proprietary markers
+        run: ./scripts/lint-no-proprietary.sh
+
+      - name: Enforce local-only network policy
+        run: ./scripts/check-no-network.sh
+
+      - name: Shell syntax check
+        run: |
+          bash -n scripts/bundle.sh scripts/package-release.sh scripts/verify-release.sh \
+            scripts/check-imports.sh scripts/lint-no-proprietary.sh scripts/check-no-network.sh
+
+      - name: Configure optional signing and notary credentials
+        id: signing
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          SIGNING_IDENTITY_SECRET: ${{ secrets.SIGNING_IDENTITY }}
+          DEVELOPMENT_TEAM_SECRET: ${{ secrets.DEVELOPMENT_TEAM }}
+          NOTARY_PROFILE: ${{ secrets.NOTARYTOOL_KEYCHAIN_PROFILE }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARYTOOL_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARYTOOL_ISSUER_ID }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARYTOOL_KEY_P8_BASE64 }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARYTOOL_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signed="false"
+          notarized="false"
+          signing_identity=""
+          keychain_path=""
+          notary_key_path=""
+
+          cert_count=0
+          for value in "$CERT_P12_BASE64" "$CERT_PASSWORD" "$KEYCHAIN_PASSWORD"; do
+            if [[ -n "$value" ]]; then cert_count=$((cert_count + 1)); fi
+          done
+          if [[ "$cert_count" -gt 0 && "$cert_count" -lt 3 ]]; then
+            echo "error: partial signing certificate configuration; set MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD and MACOS_KEYCHAIN_PASSWORD together" >&2
+            exit 1
+          fi
+          if [[ "$cert_count" -eq 0 && ( -n "$SIGNING_IDENTITY_SECRET" || -n "$DEVELOPMENT_TEAM_SECRET" ) ]]; then
+            echo "error: SIGNING_IDENTITY/DEVELOPMENT_TEAM set without certificate import secrets (MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD, MACOS_KEYCHAIN_PASSWORD)" >&2
+            exit 1
+          fi
+
+          notary_schemes=0
+          if [[ -n "$NOTARY_PROFILE" ]]; then notary_schemes=$((notary_schemes + 1)); fi
+          api_count=0
+          for value in "$NOTARY_KEY_ID" "$NOTARY_ISSUER_ID" "$NOTARY_KEY_P8_BASE64"; do
+            if [[ -n "$value" ]]; then api_count=$((api_count + 1)); fi
+          done
+          if [[ "$api_count" -gt 0 && "$api_count" -lt 3 ]]; then
+            echo "error: partial notary API key secrets; set NOTARYTOOL_KEY_ID, NOTARYTOOL_ISSUER_ID and NOTARYTOOL_KEY_P8_BASE64 together" >&2
+            exit 1
+          fi
+          if [[ "$api_count" -eq 3 ]]; then notary_schemes=$((notary_schemes + 1)); fi
+          apple_count=0
+          for value in "$NOTARY_APPLE_ID" "$NOTARY_TEAM_ID" "$NOTARY_PASSWORD"; do
+            if [[ -n "$value" ]]; then apple_count=$((apple_count + 1)); fi
+          done
+          if [[ "$apple_count" -gt 0 && "$apple_count" -lt 3 ]]; then
+            echo "error: partial notary Apple ID secrets; set NOTARYTOOL_APPLE_ID, NOTARYTOOL_TEAM_ID and NOTARYTOOL_PASSWORD together" >&2
+            exit 1
+          fi
+          if [[ "$apple_count" -eq 3 ]]; then notary_schemes=$((notary_schemes + 1)); fi
+          if [[ "$notary_schemes" -gt 1 ]]; then
+            echo "error: multiple notary credential schemes configured; set only one" >&2
+            exit 1
+          fi
+          if [[ "$notary_schemes" -eq 1 && "$cert_count" -eq 0 ]]; then
+            echo "error: notary credentials configured without Developer ID signing certificate secrets; notarization requires a Developer ID Application signature" >&2
+            exit 1
+          fi
+
+          if [[ "$cert_count" -eq 3 ]]; then
+            signing_dir="${RUNNER_TEMP}/qc-signing"
+            mkdir -p "$signing_dir"
+            chmod 700 "$signing_dir"
+            keychain_path="${signing_dir}/quietcontrol-signing.keychain"
+            cert_path="${signing_dir}/cert.p12"
+            printf '%s' "$CERT_P12_BASE64" | base64 -D > "$cert_path"
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+            security import "$cert_path" -k "$keychain_path" -P "$CERT_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/security
+            security set-key-partition-list -S apple-tool:,apple:,codesign: \
+              -s -k "$KEYCHAIN_PASSWORD" "$keychain_path" >/dev/null
+            security list-keychains -d user -s "$keychain_path"
+            rm -f "$cert_path"
+            signing_identity="$SIGNING_IDENTITY_SECRET"
+            if [[ -z "$signing_identity" ]]; then
+              signing_identity="$(security find-identity -v -p codesigning "$keychain_path" \
+                | sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+[A-F0-9]+[[:space:]]+"(.*)"$/\1/p' \
+                | head -n 1)"
+            fi
+            if [[ -z "$signing_identity" ]]; then
+              echo "error: imported certificate but no codesigning identity was found" >&2
+              exit 1
+            fi
+            if [[ "$signing_identity" != *"Developer ID Application"* ]]; then
+              echo "error: release signing requires a Developer ID Application identity" >&2
+              exit 1
+            fi
+            signed="true"
+          fi
+
+          if [[ "$api_count" -eq 3 ]]; then
+            signing_dir="${RUNNER_TEMP}/qc-signing"
+            mkdir -p "$signing_dir"
+            chmod 700 "$signing_dir"
+            notary_key_path="${signing_dir}/AuthKey.p8"
+            printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 -D > "$notary_key_path"
+            chmod 600 "$notary_key_path"
+          fi
+          if [[ "$notary_schemes" -eq 1 ]]; then
+            notarized="true"
+          fi
+
+          {
+            echo "signed=${signed}"
+            echo "notarized=${notarized}"
+            echo "signing_identity=${signing_identity}"
+            echo "keychain_path=${keychain_path}"
+            echo "notary_key_path=${notary_key_path}"
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$signed" == "true" ]]; then
+            echo "Developer ID signing configured; notarization requested: ${notarized}"
+          else
+            echo "No signing secrets configured; packaging ad-hoc signed (not notarized)"
+          fi
+
+      - name: Build and package release artifacts
+        env:
+          QUIETCONTROL_VERSION: ${{ steps.meta.outputs.version }}
+          QUIETCONTROL_BUILD_NUMBER: ${{ github.run_number }}
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.signing_identity }}
+          NOTARYTOOL_KEYCHAIN_PROFILE: ${{ secrets.NOTARYTOOL_KEYCHAIN_PROFILE }}
+          NOTARYTOOL_KEY_ID: ${{ secrets.NOTARYTOOL_KEY_ID }}
+          NOTARYTOOL_ISSUER_ID: ${{ secrets.NOTARYTOOL_ISSUER_ID }}
+          NOTARYTOOL_KEY_PATH: ${{ steps.signing.outputs.notary_key_path }}
+          NOTARYTOOL_APPLE_ID: ${{ secrets.NOTARYTOOL_APPLE_ID }}
+          NOTARYTOOL_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
+          NOTARYTOOL_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
+            ./scripts/package-release.sh --arch universal --identity "$SIGNING_IDENTITY"
+          else
+            ./scripts/package-release.sh --arch universal --no-sign
+          fi
+
+      - name: Verify packaged artifacts
+        env:
+          NOTARIZED: ${{ steps.signing.outputs.notarized }}
+        run: |
+          set -euo pipefail
+          args=(--dir build/release --arch universal)
+          if [[ "$NOTARIZED" == "true" ]]; then
+            args+=(--expect-notarized)
+          fi
+          ./scripts/verify-release.sh "${args[@]}"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuietControl-${{ steps.meta.outputs.version }}
+          path: |
+            build/release/QuietControl-${{ steps.meta.outputs.version }}.dmg
+            build/release/QuietControl-${{ steps.meta.outputs.version }}.zip
+            build/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean up temporary signing material
+        if: always()
+        env:
+          KEYCHAIN_PATH: ${{ steps.signing.outputs.keychain_path }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYCHAIN_PATH" ]]; then
+            security delete-keychain "$KEYCHAIN_PATH" >/dev/null 2>&1 || true
+          fi
+          rm -rf "${RUNNER_TEMP}/qc-signing"
+
+  publish-release:
+    name: Publish GitHub Release (manual approval gate)
+    needs: build-package
+    if: needs.build-package.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    environment: release
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: QuietControl-${{ needs.build-package.outputs.version }}
+          path: release-assets
+
+      - name: Verify checksums and prepare release notes
+        env:
+          TAG: ${{ needs.build-package.outputs.tag }}
+          VERSION: ${{ needs.build-package.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum -c SHA256SUMS)
+          notes="release-assets/RELEASE_NOTES.md"
+          if [[ -f "docs/release-notes/${TAG}.md" ]]; then
+            cp "docs/release-notes/${TAG}.md" "$notes"
+          else
+            cat > "$notes" <<EOF
+          # QuietControl ${VERSION}
+
+          Release artifacts: \`QuietControl-${VERSION}.dmg\`, \`QuietControl-${VERSION}.zip\`, and \`SHA256SUMS\`.
+
+          ## Hardware verification
+
+          - Live hardware-verified: QC Ultra Headphones Gen 1 (0x4066), firmware 1.6.7+g6ebabd2.
+          - Hardware-unverified: QC Ultra Headphones Gen 2 (0x4082) and QC Ultra Earbuds 2 (0x4062).
+          - See docs/BMAP.md, docs/hardware-notes.md, and issues #22/#23 for pending verification items.
+          EOF
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-package.outputs.tag }}
+          VERSION: ${{ needs.build-package.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          target_args=(--target "$GITHUB_SHA")
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            target_args=(--verify-tag)
+          fi
+          gh release create "$TAG" \
+            "release-assets/QuietControl-${VERSION}.dmg" \
+            "release-assets/QuietControl-${VERSION}.zip" \
+            "release-assets/SHA256SUMS" \
+            --title "QuietControl ${VERSION}" \
+            --notes-file "release-assets/RELEASE_NOTES.md" \
+            "${target_args[@]}"

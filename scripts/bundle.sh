@@ -11,11 +11,25 @@
 #                      identity for the team if one is installed; otherwise ad-hoc
 #   SIGNING_IDENTITY   same as --identity (environment form)
 #
-# Environment overrides:
-#   QUIETCONTROL_VERSION      CFBundleShortVersionString (default 0.1.0)
-#   QUIETCONTROL_BUILD_NUMBER CFBundleVersion            (default 1)
+# Architecture:
+#   --arch native      native host architecture (default; fast local/CI builds)
+#   --arch arm64       arm64-only build (compiled for macOS 14 deployment target)
+#   --arch x86_64      x86_64-only build (compiled for macOS 14 deployment target)
+#   --arch universal   arm64 + x86_64 thin builds combined with lipo; every
+#                      executable in the app/CLI/widget is verified with `lipo -archs`
+#   QUIETCONTROL_ARCH  environment form of --arch
 #
-# The script needs only the Xcode Command Line Tools: `swift`, `plutil`, `codesign`.
+# Environment overrides:
+#   QUIETCONTROL_VERSION      CFBundleShortVersionString (precedence over tag/env)
+#   QUIETCONTROL_BUILD_NUMBER CFBundleVersion
+#   GITHUB_REF_TYPE=tag + GITHUB_REF_NAME=vX.Y.Z derive the version when unset
+#   GITHUB_RUN_NUMBER         used as CFBundleVersion when unset
+#   SOURCE_DATE_EPOCH         timestamp used to normalize bundle contents
+#                             (default 1704067200 = 2024-01-01T00:00:00Z)
+#
+# The script needs only the Xcode Command Line Tools: `swift`, `lipo`, `plutil`,
+# `codesign`. Universal builds use per-architecture `swift build --triple`
+# scratch directories under .build/arch/<arch> and `lipo` to combine binaries.
 
 set -euo pipefail
 
@@ -31,10 +45,9 @@ APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
 WIDGET_APPEX="${APP_DIR}/Contents/PlugIns/${WIDGET_PRODUCT}.appex"
 BUNDLE_ID="io.github.narendran-kannan.quietcontrol"
 WIDGET_BUNDLE_ID="${BUNDLE_ID}.widget"
-VERSION="${QUIETCONTROL_VERSION:-0.1.0}"
-BUILD_NUMBER="${QUIETCONTROL_BUILD_NUMBER:-1}"
 MIN_MACOS="14.0"
 
+ARCH_MODE="${QUIETCONTROL_ARCH:-native}"
 SIGN_MODE="auto"          # auto | adhoc | unsigned | identity
 SIGNING_IDENTITY_VALUE="${SIGNING_IDENTITY:-}"
 
@@ -45,20 +58,31 @@ Usage: $(basename "$0") [options]
 Builds the release app + CLI binaries and assembles ${APP_DIR#"${ROOT_DIR}/"}.
 
 Options:
+  --arch <mode>        native (default) | arm64 | x86_64 | universal
   --no-sign            ad-hoc sign without looking for Developer ID credentials
   --unsigned           skip codesign entirely (unsigned bundle)
   --identity <name>    codesign identity to use (implies hardened runtime signing)
   -h, --help           show this help
 
 Environment:
+  QUIETCONTROL_ARCH    alternative to --arch
   DEVELOPMENT_TEAM     team ID used to find an installed signing identity
   SIGNING_IDENTITY     alternative to --identity
   QUIETCONTROL_VERSION, QUIETCONTROL_BUILD_NUMBER
+  SOURCE_DATE_EPOCH    normalized timestamp for bundle contents
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --arch)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "error: --arch needs a value (native|arm64|x86_64|universal)" >&2
+        exit 2
+      fi
+      ARCH_MODE="$2"
+      shift 2
+      ;;
     --no-sign)
       SIGN_MODE="adhoc"
       shift
@@ -88,6 +112,81 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+case "$ARCH_MODE" in
+  native)
+    HOST_ARCH="$(uname -m)"
+    case "$HOST_ARCH" in
+      arm64|x86_64) TARGET_ARCH="$HOST_ARCH" ;;
+      *)
+        echo "error: unsupported host architecture ${HOST_ARCH}; use --arch arm64|x86_64|universal" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  arm64|x86_64)
+    TARGET_ARCH="$ARCH_MODE"
+    ;;
+  universal)
+    TARGET_ARCH="universal"
+    ;;
+  *)
+    echo "error: unsupported architecture '${ARCH_MODE}' (expected native|arm64|x86_64|universal)" >&2
+    exit 2
+    ;;
+esac
+
+# Version/build resolution: explicit env wins, then a v* GitHub tag or exact git
+# tag, then the historical 0.1.0 / 1 fallback used by unbundled development.
+resolve_version() {
+  if [[ -n "${QUIETCONTROL_VERSION:-}" ]]; then
+    printf '%s' "${QUIETCONTROL_VERSION}"
+    return
+  fi
+  local candidate=""
+  if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+    candidate="${GITHUB_REF_NAME#v}"
+  else
+    local tag=""
+    tag="$(git -C "$ROOT_DIR" describe --tags --exact-match 2>/dev/null || true)"
+    if [[ "$tag" == v* ]]; then
+      candidate="${tag#v}"
+    fi
+  fi
+  if [[ -n "$candidate" && "$candidate" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+    printf '%s' "$candidate"
+    return
+  fi
+  printf '%s' "0.1.0"
+}
+
+resolve_build_number() {
+  if [[ -n "${QUIETCONTROL_BUILD_NUMBER:-}" ]]; then
+    printf '%s' "${QUIETCONTROL_BUILD_NUMBER}"
+    return
+  fi
+  if [[ "${GITHUB_RUN_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+    printf '%s' "${GITHUB_RUN_NUMBER}"
+    return
+  fi
+  printf '%s' "1"
+}
+
+VERSION="$(resolve_version)"
+BUILD_NUMBER="$(resolve_build_number)"
+if [[ ! "$VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z.+-]*$ ]]; then
+  echo "error: invalid version '${VERSION}' (use SemVer characters such as 1.0.0)" >&2
+  exit 2
+fi
+if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  echo "error: invalid build number '${BUILD_NUMBER}' (expected digits, optionally dot-separated)" >&2
+  exit 2
+fi
+SOURCE_DATE_EPOCH_VALUE="${SOURCE_DATE_EPOCH:-1704067200}"
+if [[ ! "$SOURCE_DATE_EPOCH_VALUE" =~ ^[0-9]+$ ]]; then
+  echo "error: SOURCE_DATE_EPOCH must be a non-negative integer" >&2
+  exit 2
+fi
+
 if [[ "$SIGN_MODE" == "auto" ]]; then
   if [[ -n "$SIGNING_IDENTITY_VALUE" ]]; then
     SIGN_MODE="identity"
@@ -111,33 +210,138 @@ if [[ "$SIGN_MODE" == "auto" ]]; then
   fi
 fi
 
-echo "==> Building ${APP_NAME} and ${CLI_PRODUCT} (release)"
-swift build --configuration release --package-path "$ROOT_DIR" --product "$APP_PRODUCT"
-swift build --configuration release --package-path "$ROOT_DIR" --product "$CLI_PRODUCT"
+export COPYFILE_DISABLE=1
 
-# WidgetKit extension: built with SwiftPM/CLT (WidgetKit + SwiftUI are part of
-# the macOS SDK). If a toolchain cannot build it, skip the appex rather than
-# embedding a broken extension; the documented Xcode path remains available.
-echo "==> Building ${WIDGET_PRODUCT} widget extension (release)"
+echo "==> Building ${APP_NAME} ${VERSION} (${BUILD_NUMBER}), architecture ${TARGET_ARCH}"
+
+ARCH_SCRATCH_BASE="${ROOT_DIR}/.build/arch"
+FAT_BIN_DIR="${BUILD_DIR}/bundle-bin-${ARCH_MODE}"
+rm -rf "$FAT_BIN_DIR"
+mkdir -p "$FAT_BIN_DIR"
+
+ARM_BIN_DIR=""
+ARM_WIDGET_OK=0
+X86_BIN_DIR=""
+X86_WIDGET_OK=0
+NATIVE_BIN_DIR=""
+NATIVE_WIDGET_OK=0
 WIDGET_BUILT=0
-if swift build --configuration release --package-path "$ROOT_DIR" --product "$WIDGET_PRODUCT"; then
-  WIDGET_BUILT=1
+
+build_native_products() {
+  echo "==> Building ${APP_NAME} and ${CLI_PRODUCT} (release, native)"
+  swift build --configuration release --package-path "$ROOT_DIR" --product "$APP_PRODUCT"
+  swift build --configuration release --package-path "$ROOT_DIR" --product "$CLI_PRODUCT"
+
+  # WidgetKit extension: built with SwiftPM/CLT (WidgetKit + SwiftUI are part of
+  # the macOS SDK). If a toolchain cannot build it, skip the appex rather than
+  # embedding a broken extension; the documented Xcode path remains available.
+  echo "==> Building ${WIDGET_PRODUCT} widget extension (release, native)"
+  if swift build --configuration release --package-path "$ROOT_DIR" --product "$WIDGET_PRODUCT"; then
+    NATIVE_WIDGET_OK=1
+  else
+    NATIVE_WIDGET_OK=0
+    echo "warning: ${WIDGET_PRODUCT} failed to build; continuing without widget extension" >&2
+  fi
+
+  NATIVE_BIN_DIR="$(swift build --configuration release --package-path "$ROOT_DIR" --show-bin-path | tail -n 1)"
+}
+
+build_arch_products() {
+  local arch="$1"
+  local triple="${arch}-apple-macosx${MIN_MACOS}"
+  local scratch="${ARCH_SCRATCH_BASE}/${arch}"
+  local widget_ok=0
+
+  echo "==> Building ${APP_NAME} and ${CLI_PRODUCT} (release, ${arch})"
+  swift build --configuration release --package-path "$ROOT_DIR" \
+    --triple "$triple" --scratch-path "$scratch" --product "$APP_PRODUCT"
+  swift build --configuration release --package-path "$ROOT_DIR" \
+    --triple "$triple" --scratch-path "$scratch" --product "$CLI_PRODUCT"
+
+  echo "==> Building ${WIDGET_PRODUCT} widget extension (release, ${arch})"
+  if swift build --configuration release --package-path "$ROOT_DIR" \
+    --triple "$triple" --scratch-path "$scratch" --product "$WIDGET_PRODUCT"; then
+    widget_ok=1
+  else
+    widget_ok=0
+    echo "warning: ${WIDGET_PRODUCT} failed to build for ${arch}; continuing without widget extension" >&2
+  fi
+
+  local bin_dir
+  bin_dir="$(swift build --configuration release --package-path "$ROOT_DIR" \
+    --triple "$triple" --scratch-path "$scratch" --show-bin-path | tail -n 1)"
+  if [[ "$arch" == "arm64" ]]; then
+    ARM_BIN_DIR="$bin_dir"
+    ARM_WIDGET_OK="$widget_ok"
+  else
+    X86_BIN_DIR="$bin_dir"
+    X86_WIDGET_OK="$widget_ok"
+  fi
+}
+
+if [[ "$ARCH_MODE" == "native" ]]; then
+  build_native_products
+  PRIMARY_BIN_DIR="$NATIVE_BIN_DIR"
+  WIDGET_BUILT="$NATIVE_WIDGET_OK"
 else
-  echo "warning: ${WIDGET_PRODUCT} failed to build; continuing without widget extension" >&2
+  if [[ "$ARCH_MODE" == "universal" ]]; then
+    build_arch_products arm64
+    build_arch_products x86_64
+  elif [[ "$TARGET_ARCH" == "arm64" ]]; then
+    build_arch_products arm64
+  else
+    build_arch_products x86_64
+  fi
+
+  if [[ "$TARGET_ARCH" == "arm64" ]]; then
+    PRIMARY_BIN_DIR="$ARM_BIN_DIR"
+    WIDGET_BUILT="$ARM_WIDGET_OK"
+  elif [[ "$TARGET_ARCH" == "x86_64" ]]; then
+    PRIMARY_BIN_DIR="$X86_BIN_DIR"
+    WIDGET_BUILT="$X86_WIDGET_OK"
+  else
+    PRIMARY_BIN_DIR="$ARM_BIN_DIR"
+    if [[ "$ARM_WIDGET_OK" == "1" && "$X86_WIDGET_OK" == "1" ]]; then
+      WIDGET_BUILT=1
+    else
+      WIDGET_BUILT=0
+      echo "warning: ${WIDGET_PRODUCT} was not built for both architectures; omitting it from the universal bundle" >&2
+    fi
+  fi
+
+  if [[ "$TARGET_ARCH" == "universal" ]]; then
+    echo "==> Combining architectures with lipo (arm64 + x86_64)"
+    lipo -create "${ARM_BIN_DIR}/${APP_PRODUCT}" "${X86_BIN_DIR}/${APP_PRODUCT}" \
+      -output "${FAT_BIN_DIR}/${APP_PRODUCT}"
+    lipo -create "${ARM_BIN_DIR}/${CLI_PRODUCT}" "${X86_BIN_DIR}/${CLI_PRODUCT}" \
+      -output "${FAT_BIN_DIR}/${CLI_PRODUCT}"
+    chmod +x "${FAT_BIN_DIR}/${APP_PRODUCT}" "${FAT_BIN_DIR}/${CLI_PRODUCT}"
+    if [[ "$WIDGET_BUILT" == "1" ]]; then
+      lipo -create "${ARM_BIN_DIR}/${WIDGET_PRODUCT}" "${X86_BIN_DIR}/${WIDGET_PRODUCT}" \
+        -output "${FAT_BIN_DIR}/${WIDGET_PRODUCT}"
+      chmod +x "${FAT_BIN_DIR}/${WIDGET_PRODUCT}"
+    fi
+  fi
 fi
 
-BIN_DIR="$(swift build --configuration release --package-path "$ROOT_DIR" --show-bin-path)"
-BINARY="${BIN_DIR}/${APP_PRODUCT}"
+if [[ "$ARCH_MODE" == "native" || "$TARGET_ARCH" != "universal" ]]; then
+  BINARY="${PRIMARY_BIN_DIR}/${APP_PRODUCT}"
+  CLI_BINARY="${PRIMARY_BIN_DIR}/${CLI_PRODUCT}"
+  WIDGET_BINARY="${PRIMARY_BIN_DIR}/${WIDGET_PRODUCT}"
+else
+  BINARY="${FAT_BIN_DIR}/${APP_PRODUCT}"
+  CLI_BINARY="${FAT_BIN_DIR}/${CLI_PRODUCT}"
+  WIDGET_BINARY="${FAT_BIN_DIR}/${WIDGET_PRODUCT}"
+fi
+
 if [[ ! -x "$BINARY" ]]; then
   echo "error: release binary not found at ${BINARY}" >&2
   exit 1
 fi
-CLI_BINARY="${BIN_DIR}/${CLI_PRODUCT}"
 if [[ ! -x "$CLI_BINARY" ]]; then
   echo "error: release CLI binary not found at ${CLI_BINARY}" >&2
   exit 1
 fi
-WIDGET_BINARY="${BIN_DIR}/${WIDGET_PRODUCT}"
 if [[ "$WIDGET_BUILT" == "1" && ! -x "$WIDGET_BINARY" ]]; then
   echo "error: release widget binary not found at ${WIDGET_BINARY}" >&2
   exit 1
@@ -160,7 +364,7 @@ printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
 # (e.g. QuietControl_QuietControl.bundle/en.lproj/Localizable.strings). Copy the
 # whole bundle for Bundle.module lookups and mirror the lproj into the standard
 # Contents/Resources location for main-bundle localization.
-RESOURCE_BUNDLE="${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle"
+RESOURCE_BUNDLE="${PRIMARY_BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 if [[ -d "$RESOURCE_BUNDLE" ]]; then
   cp -R "$RESOURCE_BUNDLE" "${APP_DIR}/Contents/Resources/"
   LPROJ_SRC="${RESOURCE_BUNDLE}/Contents/Resources/en.lproj"
@@ -200,8 +404,12 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
   <key>CFBundleVersion</key>
   <string>${BUILD_NUMBER}</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key>
   <string>${MIN_MACOS}</string>
   <key>LSUIElement</key>
@@ -210,8 +418,10 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <string>QuietControl connects to your Bose headphones and earbuds over Bluetooth to read and change listening modes, battery and audio settings.</string>
   <key>NSBluetoothPeripheralUsageDescription</key>
   <string>QuietControl connects to your Bose headphones and earbuds over Bluetooth to read and change listening modes, battery and audio settings.</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>MIT licensed. Not affiliated with Bose Corporation.</string>
+  <string>Copyright (c) 2026 QuietControl contributors. MIT licensed. Not affiliated with Bose Corporation.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -250,6 +460,10 @@ if [[ "$WIDGET_BUILT" == "1" ]]; then
   <string>${WIDGET_BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+  </array>
   <key>CFBundleName</key>
   <string>${WIDGET_PRODUCT}</string>
   <key>CFBundlePackageType</key>
@@ -264,6 +478,8 @@ if [[ "$WIDGET_BUILT" == "1" ]]; then
   </array>
   <key>LSMinimumSystemVersion</key>
   <string>${MIN_MACOS}</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright (c) 2026 QuietControl contributors. MIT licensed. Not affiliated with Bose Corporation.</string>
   <key>NSExtension</key>
   <dict>
     <key>NSExtensionPointIdentifier</key>
@@ -273,6 +489,14 @@ if [[ "$WIDGET_BUILT" == "1" ]]; then
 </plist>
 PLIST
   plutil -lint "${WIDGET_APPEX}/Contents/Info.plist" >/dev/null
+fi
+
+# Deterministic contents best-effort: drop Finder/AppleDouble leftovers and
+# extended attributes, and normalize timestamps before signing.
+find "$APP_DIR" \( -name '.DS_Store' -o -name '.AppleDouble' -o -name '._*' \) \
+  -prune -exec rm -rf {} +
+if command -v xattr >/dev/null 2>&1; then
+  xattr -cr "$APP_DIR" 2>/dev/null || true
 fi
 
 case "$SIGN_MODE" in
@@ -303,6 +527,9 @@ case "$SIGN_MODE" in
     ;;
 esac
 
+MTIME_STAMP="$(TZ=UTC date -u -r "$SOURCE_DATE_EPOCH_VALUE" "+%Y%m%d%H%M.%S")"
+TZ=UTC find "$APP_DIR" -exec touch -t "$MTIME_STAMP" {} +
+
 echo "==> Verifying bundle layout"
 [[ -x "${APP_DIR}/Contents/MacOS/${APP_NAME}" ]] || { echo "error: missing executable" >&2; exit 1; }
 [[ -x "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}" ]] || {
@@ -316,12 +543,40 @@ if cmp -s "${APP_DIR}/Contents/MacOS/${APP_NAME}" "${APP_DIR}/Contents/Helpers/$
 fi
 [[ -f "${APP_DIR}/Contents/Info.plist" ]] || { echo "error: missing Info.plist" >&2; exit 1; }
 [[ -f "${APP_DIR}/Contents/Resources/en.lproj/Localizable.strings" ]] || {
-  echo "error: missing localized strings catalog" >&2; exit 1
+  echo "error: missing localized strings catalog" >&2
+  exit 1
 }
+
+verify_architectures() {
+  local path="$1"
+  local archs
+  archs="$(lipo -archs "$path" 2>/dev/null)" || {
+    echo "error: could not read architectures for ${path}" >&2
+    exit 1
+  }
+  if [[ "$TARGET_ARCH" == "universal" ]]; then
+    if [[ " $archs " != *" arm64 "* || " $archs " != *" x86_64 "* ]]; then
+      echo "error: ${path} is not universal (found: ${archs}; expected arm64 and x86_64)" >&2
+      exit 1
+    fi
+  elif [[ " $archs " != *" ${TARGET_ARCH} "* ]]; then
+    echo "error: ${path} has architecture [${archs}], expected ${TARGET_ARCH}" >&2
+    exit 1
+  fi
+  echo "    archs: ${archs} ($(basename "$path"))"
+}
+
+verify_architectures "${APP_DIR}/Contents/MacOS/${APP_NAME}"
+verify_architectures "${APP_DIR}/Contents/Helpers/${CLI_PRODUCT}"
+if [[ "$WIDGET_BUILT" == "1" ]]; then
+  verify_architectures "${WIDGET_APPEX}/Contents/MacOS/${WIDGET_PRODUCT}"
+fi
 
 if [[ "$SIGN_MODE" != "unsigned" ]]; then
   codesign --verify --deep --strict "$APP_DIR"
   echo "    signature: valid ($SIGN_MODE)"
+else
+  echo "    signature: skipped (unsigned)"
 fi
 
 # App Intents metadata: Xcode's appintentsmetadataprocessor is not part of the
