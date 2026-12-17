@@ -647,6 +647,14 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   await model.panelDidDisappear()
   await model.panelDidAppear()
   #expect(await fake.count(of: "readBattery") == baseline + 1)
+  // Wait for the final scheduled task to register its VirtualClock sleeper
+  // before advancing time; otherwise the advance can land first and the
+  // sleeper's deadline shifts by another debounce interval.
+  let secondDebounceDeadline = VirtualClock.nanoseconds(.milliseconds(200)) * 2
+  try await waitUntil("second debounce sleeper registered") {
+    clock.sleeperCount == 1
+      && clock.hasSleeper(deadline: secondDebounceDeadline)
+  }
   clock.advance(by: .milliseconds(200))
   try await waitForReadBatteryCount(fake, atLeast: baseline + 2)
   #expect(await fake.count(of: "readBattery") == baseline + 2)
