@@ -24,6 +24,8 @@ protocol HeadphoneSessionControlling: Sendable {
   func readEQ() async throws -> EQReadResult
   func setEQBand(_ band: EQBand, value: Int) async throws -> EQBandWriteResult
   func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult
+  func readAudioSourcesFast() async throws -> AudioSourcesFastResult
+  func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -96,6 +98,14 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
     try await session.applyEQ(targets)
   }
 
+  func readAudioSourcesFast() async throws -> AudioSourcesFastResult {
+    try await session.readAudioSourcesFast()
+  }
+
+  func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult {
+    try await session.readHostMetadata(address: address)
+  }
+
   func activate() async {
     await session.activate()
   }
@@ -151,6 +161,8 @@ final class AppModel {
   private(set) var isRefreshingImmersive = false
   private(set) var eqStatus: EQStatus = .empty
   private(set) var isRefreshingEQ = false
+  private(set) var audioSourcesStatus: AudioSourcesStatus = .empty
+  private(set) var isRefreshingAudioSources = false
   private(set) var eqDraftValues: [EQBand: Int] = [:]
   private(set) var customEQPresets: [CustomEQPreset] = []
   private(set) var customPresetError: CustomEQPresetValidationError?
@@ -202,6 +214,12 @@ final class AppModel {
   @ObservationIgnored private var eqUpdateSerial: UInt64 = 0
   @ObservationIgnored private var eqEpoch: UInt64 = 0
   @ObservationIgnored private var activeEQOperationToken: UUID?
+  @ObservationIgnored private var audioSourcesRefreshInFlight = false
+  @ObservationIgnored private var audioSourcesRefreshQueued = false
+  @ObservationIgnored private var audioSourcesUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var audioSourcesEpoch: UInt64 = 0
+  @ObservationIgnored private var audioSourcesProductID: UInt16?
+  @ObservationIgnored private var audioSourcesMetadataTask: Task<Void, Never>?
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
@@ -260,6 +278,14 @@ final class AppModel {
       customPresets: customEQPresets,
       isReady: isReady,
       isRefreshing: isRefreshingEQ
+    )
+  }
+
+  var audioSources: AudioSourcesPresentation {
+    AudioSourcesPresentation.make(
+      status: audioSourcesStatus,
+      isReady: isReady,
+      isRefreshing: isRefreshingAudioSources
     )
   }
 
@@ -435,6 +461,7 @@ final class AppModel {
         || (modeProductID != nil && modeProductID != info.productID)
         || (immersiveProductID != nil && immersiveProductID != info.productID)
         || (eqProductID != nil && eqProductID != info.productID)
+        || (audioSourcesProductID != nil && audioSourcesProductID != info.productID)
       knownProductID = info.productID
       if !sameReadyConnection || productChanged {
         lastReadyGeneration = snapshot.connectionGeneration
@@ -454,6 +481,11 @@ final class AppModel {
           eqProductID = nil
           eqUpdateSerial &+= 1
           eqEpoch &+= 1
+          cancelAudioSourcesMetadataPass()
+          audioSourcesStatus = .empty
+          audioSourcesProductID = nil
+          audioSourcesUpdateSerial &+= 1
+          audioSourcesEpoch &+= 1
         }
         if !battery.isEmpty {
           battery = battery.markedStale(failure: .notReady)
@@ -473,6 +505,13 @@ final class AppModel {
         }
         eqUpdateSerial &+= 1
         eqEpoch &+= 1
+        cancelAudioSourcesMetadataPass()
+        if !audioSourcesStatus.isEmpty {
+          audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
+        }
+        audioSourcesProductID = info.productID
+        audioSourcesUpdateSerial &+= 1
+        audioSourcesEpoch &+= 1
         cancelDebouncedPanelRefresh()
         let expectedGeneration = snapshot.connectionGeneration
         let expectedProductID = info.productID
@@ -496,6 +535,13 @@ final class AppModel {
             self.currentConnectionGeneration == expectedGeneration
           else { return }
           await self.refreshEQ()
+        }
+        Task { [weak self] in
+          guard let self, !self.isQuitting, case .ready(let current) = self.state,
+            current.productID == expectedProductID,
+            self.currentConnectionGeneration == expectedGeneration
+          else { return }
+          await self.refreshAudioSources()
         }
       }
       if sameReadyConnection && !productChanged {
@@ -529,6 +575,12 @@ final class AppModel {
         eqDraftValues.removeAll()
         eqUpdateSerial &+= 1
         eqEpoch &+= 1
+      }
+      cancelAudioSourcesMetadataPass()
+      if audioSourcesStatus.isStale == false || !audioSourcesStatus.isEmpty {
+        audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
+        audioSourcesUpdateSerial &+= 1
+        audioSourcesEpoch &+= 1
       }
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
@@ -1108,6 +1160,189 @@ final class AppModel {
       }
       if !eqRefreshQueued { break }
     }
+  }
+
+  // MARK: Audio Sources read model (QC-16)
+
+  /// Refreshes the read-only Audio Sources fast pass (`4.4` + `5.1` + cached
+  /// `4.9`) then starts the sequential metadata pass (`4.5` per remembered
+  /// host). A new refresh supersedes/cancels any metadata pass still running;
+  /// stale generation/product/epoch results are discarded. No writes are
+  /// issued and real names/addresses are never logged.
+  func refreshAudioSources() async {
+    guard !isQuitting, case .ready = state else { return }
+    if audioSourcesRefreshInFlight {
+      audioSourcesRefreshQueued = true
+      return
+    }
+
+    audioSourcesRefreshInFlight = true
+    isRefreshingAudioSources = true
+    defer {
+      audioSourcesRefreshInFlight = false
+      isRefreshingAudioSources = false
+    }
+
+    while true {
+      audioSourcesRefreshQueued = false
+      guard !isQuitting, case .ready(let info) = state else { break }
+      let expectedGeneration = currentConnectionGeneration
+      let expectedProductID = info.productID
+      let startSerial = audioSourcesUpdateSerial
+
+      // Supersede any prior metadata pass before starting a fresh fast pass.
+      cancelAudioSourcesMetadataPass()
+      audioSourcesEpoch &+= 1
+      let epoch = audioSourcesEpoch
+
+      do {
+        let result = try await session.readAudioSourcesFast()
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == expectedProductID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          audioSourcesUpdateSerial == startSerial,
+          audioSourcesEpoch == epoch
+        else {
+          if audioSourcesRefreshQueued { continue }
+          break
+        }
+        if let audioSourcesProductID, audioSourcesProductID != current.productID {
+          cancelAudioSourcesMetadataPass()
+          audioSourcesStatus = .empty
+          self.audioSourcesProductID = nil
+        }
+        audioSourcesStatus = AudioSourcesStatus(
+          snapshot: result.snapshot,
+          lastUpdated: now(),
+          isStale: false,
+          failure: nil,
+          metadataPassInProgress: !result.snapshot.remembered.isEmpty
+        )
+        audioSourcesProductID = current.productID
+        audioSourcesUpdateSerial &+= 1
+        startAudioSourcesMetadataPass(
+          addresses: result.snapshot.remembered.map(\.address),
+          generation: expectedGeneration,
+          productID: current.productID,
+          epoch: epoch
+        )
+      } catch {
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == expectedProductID,
+          currentConnectionGeneration == expectedGeneration,
+          audioSourcesEpoch == epoch,
+          audioSourcesUpdateSerial == startSerial
+        else {
+          if audioSourcesRefreshQueued { continue }
+          break
+        }
+        let failure = AudioSourcesFailure.map(error)
+        if failure == .cancelled {
+          if audioSourcesRefreshQueued { continue }
+          break
+        }
+        if failure.isUnsupported {
+          audioSourcesStatus = AudioSourcesStatus(
+            snapshot: nil,
+            lastUpdated: nil,
+            isStale: false,
+            failure: .unsupported,
+            metadataPassInProgress: false
+          )
+        } else {
+          audioSourcesStatus = audioSourcesStatus.markedStale(failure: failure)
+        }
+        audioSourcesProductID = current.productID
+        audioSourcesUpdateSerial &+= 1
+      }
+      if !audioSourcesRefreshQueued { break }
+    }
+  }
+
+  private func cancelAudioSourcesMetadataPass() {
+    audioSourcesMetadataTask?.cancel()
+    audioSourcesMetadataTask = nil
+    audioSourcesEpoch &+= 1
+    if audioSourcesStatus.metadataPassInProgress {
+      audioSourcesStatus = audioSourcesStatus.withMetadataPassInProgress(false)
+    }
+  }
+
+  private func startAudioSourcesMetadataPass(
+    addresses: [DeviceAddress],
+    generation: UInt64,
+    productID: UInt16,
+    epoch: UInt64
+  ) {
+    audioSourcesMetadataTask?.cancel()
+    audioSourcesMetadataTask = nil
+    guard !addresses.isEmpty else {
+      if audioSourcesEpoch == epoch {
+        audioSourcesStatus = audioSourcesStatus.withMetadataPassInProgress(false)
+      }
+      return
+    }
+    audioSourcesStatus = audioSourcesStatus.withMetadataPassInProgress(true)
+    audioSourcesMetadataTask = Task { [weak self] in
+      guard let self else { return }
+      for address in addresses {
+        if Task.isCancelled { return }
+        guard self.isAudioSourcesCurrent(generation: generation, productID: productID, epoch: epoch)
+        else { return }
+        do {
+          let result = try await self.session.readHostMetadata(address: address)
+          if Task.isCancelled { return }
+          guard self.isAudioSourcesCurrent(
+            generation: generation, productID: productID, epoch: epoch),
+            result.connectionGeneration == generation
+          else { return }
+          self.applyHostMetadataResult(result, epoch: epoch)
+        } catch {
+          if Task.isCancelled { return }
+          let failure = AudioSourcesFailure.map(error)
+          if failure == .cancelled { return }
+          guard self.isAudioSourcesCurrent(
+            generation: generation, productID: productID, epoch: epoch)
+          else { return }
+          self.applyHostMetadataFailure(address: address, failure: failure, epoch: epoch)
+        }
+      }
+      if self.isAudioSourcesCurrent(generation: generation, productID: productID, epoch: epoch) {
+        self.audioSourcesStatus = self.audioSourcesStatus.withMetadataPassInProgress(false)
+        self.audioSourcesMetadataTask = nil
+      }
+    }
+  }
+
+  private func isAudioSourcesCurrent(
+    generation: UInt64,
+    productID: UInt16,
+    epoch: UInt64
+  ) -> Bool {
+    guard !isQuitting, case .ready(let current) = state,
+      current.productID == productID,
+      currentConnectionGeneration == generation,
+      audioSourcesEpoch == epoch,
+      !audioSourcesStatus.isStale
+    else { return false }
+    return true
+  }
+
+  private func applyHostMetadataResult(_ result: HostMetadataReadResult, epoch: UInt64) {
+    guard audioSourcesEpoch == epoch, let snapshot = audioSourcesStatus.snapshot else { return }
+    let updated = snapshot.updatingHostMetadata(address: result.address, info: result.info)
+    audioSourcesStatus = audioSourcesStatus.withSnapshot(updated)
+  }
+
+  private func applyHostMetadataFailure(
+    address: DeviceAddress,
+    failure: AudioSourcesFailure,
+    epoch: UInt64
+  ) {
+    guard audioSourcesEpoch == epoch, let snapshot = audioSourcesStatus.snapshot else { return }
+    let updated = snapshot.markingHostMetadataFailed(address: address, failure: failure)
+    audioSourcesStatus = audioSourcesStatus.withSnapshot(updated)
   }
 
   /// Sets one band through the verified session path. Out-of-range/invalid
@@ -1918,6 +2153,7 @@ final class AppModel {
     await refreshBattery()
     await refreshMode()
     await refreshEQ()
+    await refreshAudioSources()
   }
 
   // MARK: Lifecycle hooks
@@ -1942,6 +2178,7 @@ final class AppModel {
   func panelDidDisappear() async {
     panelOpen = false
     cancelDebouncedPanelRefresh()
+    cancelAudioSourcesMetadataPass()
     await session.panelDidClose()
   }
 
@@ -1975,6 +2212,10 @@ final class AppModel {
     eqDraftValues.removeAll()
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    cancelAudioSourcesMetadataPass()
+    audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
+    audioSourcesUpdateSerial &+= 1
+    audioSourcesEpoch &+= 1
   }
 
   /// Explicit user disconnect: cancels discovery/connect/backoff and closes the
@@ -1993,6 +2234,10 @@ final class AppModel {
     eqDraftValues.removeAll()
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    cancelAudioSourcesMetadataPass()
+    audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
+    audioSourcesUpdateSerial &+= 1
+    audioSourcesEpoch &+= 1
   }
 
   /// App activation hook. Returning from System Settings after toggling
@@ -2026,6 +2271,9 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelAudioSourcesMetadataPass()
+    audioSourcesUpdateSerial &+= 1
+    audioSourcesEpoch &+= 1
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
@@ -2039,6 +2287,9 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelAudioSourcesMetadataPass()
+    audioSourcesUpdateSerial &+= 1
+    audioSourcesEpoch &+= 1
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
@@ -2243,6 +2494,8 @@ final class AppModel {
     await refreshMode()
     guard !isQuitting, case .ready = state else { return }
     await refreshEQ()
+    guard !isQuitting, case .ready = state else { return }
+    await refreshAudioSources()
   }
 }
 

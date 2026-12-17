@@ -19,6 +19,11 @@ import Foundation
 /// EQ (QC-15): `eqReadTimeout` bounds each read-only `1.7` GET (initial read,
 /// read-back after a write, and reconciliation reads) and `eqWriteTimeout`
 /// bounds each `1.7` SETGET write step. Both default to 4 s.
+///
+/// Audio Sources (QC-16): `audioSourcesListTimeout` bounds each fast-pass GET
+/// (`4.4`, `5.1`, and the once-per-connection `4.9`; default 4 s) and
+/// `audioSourcesMetadataTimeout` bounds each sequential `4.5` metadata GET
+/// (default 3 s). All requests are GET-only.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -38,6 +43,11 @@ public struct SessionConfiguration: Equatable, Sendable {
   public var eqReadTimeout: Duration
   /// Timeout for a verified `1.7` EQ SETGET write step (QC-15).
   public var eqWriteTimeout: Duration
+  /// Per-request timeout for fast-pass audio-source GETs `4.4`/`5.1`/`4.9`
+  /// (QC-16).
+  public var audioSourcesListTimeout: Duration
+  /// Per-request timeout for each sequential `4.5` host metadata GET (QC-16).
+  public var audioSourcesMetadataTimeout: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -53,7 +63,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     immersiveReadTimeout: Duration = .seconds(4),
     immersiveWriteTimeout: Duration = .seconds(4),
     eqReadTimeout: Duration = .seconds(4),
-    eqWriteTimeout: Duration = .seconds(4)
+    eqWriteTimeout: Duration = .seconds(4),
+    audioSourcesListTimeout: Duration = .seconds(4),
+    audioSourcesMetadataTimeout: Duration = .seconds(3)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -69,6 +81,8 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.immersiveWriteTimeout = immersiveWriteTimeout
     self.eqReadTimeout = eqReadTimeout
     self.eqWriteTimeout = eqWriteTimeout
+    self.audioSourcesListTimeout = audioSourcesListTimeout
+    self.audioSourcesMetadataTimeout = audioSourcesMetadataTimeout
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

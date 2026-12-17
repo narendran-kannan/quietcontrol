@@ -277,8 +277,40 @@
 
 /* Placeholder feature sections */
 "section.audioSources.title" = "Audio Sources";
-"section.audioSources.detail" = "Placeholder — active, connected, and remembered audio sources are coming in a later update.";
+"section.audioSources.detail" = "Read-only remembered, connected, and active audio sources.";
 "section.placeholderBadge" = "Coming soon";
+
+/* Audio Sources (QC-16, read-only) */
+"audioSources.refreshButton" = "Refresh";
+"audioSources.refreshHelp" = "Refresh audio sources";
+"audioSources.status.unavailable" = "Connect to your headphones to view audio sources.";
+"audioSources.status.loading" = "Loading audio sources…";
+"audioSources.status.unsupported" = "Audio sources are not supported on this device.";
+"audioSources.status.stale" = "Audio sources may be out of date.";
+"audioSources.status.failed" = "Couldn't read audio sources. Try again.";
+"audioSources.status.updatedFormat" = "Updated %@";
+"audioSources.status.metadataLoading" = "Loading device details…";
+"audioSources.active.playingFormat" = "Playing on %@";
+"audioSources.active.auxiliary" = "Playing on auxiliary input";
+"audioSources.active.none" = "No active source";
+"audioSources.active.notReported" = "Active stream not reported";
+"audioSources.hostList.unsupported" = "Remembered sources aren't supported on this device.";
+"audioSources.hostList.failed" = "Couldn't load remembered sources.";
+"audioSources.activeSource.unsupported" = "Active source isn't supported on this device.";
+"audioSources.activeSource.failed" = "Couldn't read the active source.";
+"audioSources.localAddress.failed" = "Couldn't identify this Mac.";
+"audioSources.empty" = "No remembered sources";
+"audioSources.badge.active" = "Playing";
+"audioSources.badge.connected" = "Connected";
+"audioSources.badge.remembered" = "Remembered";
+"audioSources.badge.thisMac" = "This Mac";
+"audioSources.metadata.loading" = "Loading name…";
+"audioSources.metadata.failed" = "Name unavailable";
+"audioSources.metadata.unsupported" = "Details unavailable";
+"audioSources.unnamed" = "Unnamed device";
+"audioSources.accessibility.label" = "Audio Sources";
+"audioSources.row.accessibilityFormat" = "%@, %@";
+"audioSources.sectionAccessibilityFormat" = "Audio Sources, %@";
 
 /* Footer / Launch at Login (QC-13) */
 "footer.launchAtLogin" = "Launch at Login";

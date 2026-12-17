@@ -60,8 +60,9 @@ case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two f
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
 listening modes, QC-13 Launch at Login / About / URL / CLI integration, QC-14
-Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution, and
-QC-15 manual 3-band EQ with verified presets and reset. An
+Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution,
+QC-15 manual 3-band EQ with verified presets and reset, and QC-16 read-only
+Audio Sources fast/metadata read model with reconciliation. An
 AppKit status item (same template headphones glyph, optional low-battery warning glyph,
 and fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
 replaces SwiftUI's `MenuBarExtra` so `quietcontrol://status` and the CLI `show` command
@@ -78,8 +79,11 @@ a Still | Motion control appears under Listening Mode; `0xFF` resolved read-only
 Still/Motion merges into “Modified — Immersive (Still/Motion)” without highlighting a
 preset. The **Sound** section provides the 3-band equalizer (Bass/Mid/Treble) with
 verified read-back/pending/error states, built-in and custom presets, Reset Flat, and a
-Save Preset sheet; a clearly-marked placeholder remains for Audio Sources. The
-footer has a real Launch at Login toggle with state detail/approval/error handling and
+Save Preset sheet. The **Audio Sources** section is read-only for QC-16: it paints
+remembered/active/connected/This Mac state from a fast pass then merges per-host
+metadata asynchronously, with honest unreported/unsupported/partial-error states and
+no switching/routing/pairing actions yet (deferred to QC-17/QC-18). No placeholder
+sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
@@ -196,6 +200,60 @@ write verified:
   initializers default to an in-memory/no-op store so tests never touch disk. There are
   no network calls.
 
+### Audio Sources read model (QC-16)
+
+QC-16 adds a strictly read-only, two-pass audio-sources read model. No `4.1`/`4.2`/
+`4.8`/`4.12` START, no SET/SETGET, no `4.14` writes, pairing, or routing commands are
+sent; the app only sends GETs expecting STATUS for `4.4`, `5.1`, `4.9`, and `4.5`.
+
+- **Defensive decoders (`BmapCore`):** `HostList` (`4.4`) canonicalizes host order
+  by raw six-byte address (deduplicated, stable across shuffled reads; `rawAddresses`
+  keeps wire order; header byte variants preserved; misaligned trailing bytes
+  rejected). `HostInfo` (`4.5`) preserves raw `status`/`flags` (only bit 0 is
+  documented linked) and decodes names safely to `String?` (NUL/empty/whitespace/
+  invalid UTF-8 -> nil, never throws/crashes; raw bytes preserved for diagnostics).
+  `AudioSource` (`5.1`) accepts documented type 0 none / 1 Bluetooth / 2 auxiliary
+  and firmware that uses byte 2 as an address count (e.g. type 2 with two complete
+  addresses or count 3 with three): whole 6-byte addresses are parsed, `activeAddress`
+  is the deterministic first Bluetooth address, `activeAddresses` keeps all,
+  `auxiliaryActive` is true only for aux, and `activeReported` is false for unknown/
+  address-less payloads so the UI says “Active stream not reported” instead of
+  guessing. Partial trailing addresses are rejected. `LocalAddress` (`4.9`) requires
+  exactly six bytes.
+- **Reader/session:** `AudioSourcesReader` implements the **fast pass** (`4.4` + `5.1`
+  + cached/once-per-connection `4.9`) with per-request timeouts
+  (`audioSourcesListTimeout` default 4 s) and **partial failure indicators** (host
+  list vs active source vs local address failures recorded separately; cancellation
+  aborts without stale results). `4.9` successes/unsupported/malformed results are
+  cached for the connection generation; reconnect resets the cache and refreshes.
+  `HeadphoneSession.readAudioSourcesFast()` and
+  `readHostMetadata(address:)` (`audioSourcesMetadataTimeout` default 3 s) run under
+  the serialized `withLink` FIFO gate, tag results with `connectionGeneration`, stay
+  ready on errors, and map failures to typed `AudioSourcesFailure` (`notReady`,
+  `disconnected`, `cancelled`, `timeout`, `unsupported`, `malformedResponse`, device/
+  protocol errors). `4.14` is not used by the app; `BmapRequests` exposes a
+  documented read-only probe helper only, and the probe CLI accepts `--probe-4-14`
+  for optional raw hardware investigation.
+- **App state/UI:** `AppModel` owns `AudioSourcesStatus` (reconciled snapshot,
+  freshness, stale/error/unsupported state, metadata pass in progress) and derives
+  `AudioSourcesPresentation` + read-only `AudioSourcesSectionView` below Sound.
+  Auto-refresh runs on ready/reconnect (including the shared 200 ms panel-open
+  debounce after battery/mode/EQ), plus an explicit Refresh button. The sequential
+  metadata pass (`4.5` per canonical host) publishes per-host updates merged in place
+  without reordering or losing active/This Mac selection fields; unsupported/failed
+  metadata marks only that host failed without dropping it. Closing the panel or a
+  new refresh cancels/supersedes the metadata pass; stale generation/product/serial
+  results are ignored; product changes clear retained sources; disconnect/reconnect
+  mark retained data stale. A refresh/whole-pass error or partial failure never
+  blanks the panel. Rows show active/playing, connected, remembered, and This Mac
+  markers plus per-host metadata loading/failed indicators and accessibility
+  identifiers (`section.audioSources`, `audioSources.refreshButton`,
+  `audioSources.status`, `audioSources.active`, `audioSources.thisMac`,
+  `audioSources.metadataLoading*`, `audioSources.error.*`, `audioSources.row.*`).
+  Names/addresses are synthetic in tests and are displayed locally only; the app
+  does not log real names/addresses. Switching/routing/pairing remain deferred to
+  QC-17/QC-18.
+
 ### Launch at Login
 
 The footer toggle wraps `SMAppService.mainApp` via `LaunchAtLoginManager` behind an
@@ -284,7 +342,9 @@ LaunchServices (`open` launches it if not running).
 
 `quietcontrol-probe` is a read-only CoreBluetooth probe for the `FEBE` GATT service. It
 sends only BMAP GET requests (`0.3` product ID, `0.5` firmware, `2.2` battery, `31.3`
-listening mode) and prints raw hex plus decoded fields. There are no write, START, STOP,
+listening mode; optional `--probe-4-14` raw read-only probe for the undocumented
+audio-sources metadata address, treated as informational and never depended on by the
+app) and prints raw hex plus decoded fields. There are no write, START, STOP,
 or mode-switching commands.
 
 ```sh
@@ -292,6 +352,7 @@ swift build
 ./.build/debug/quietcontrol-probe --help
 ./.build/debug/quietcontrol-probe --timeout 10 --trace
 ./.build/debug/quietcontrol-probe --characteristic secure --trace
+./.build/debug/quietcontrol-probe --timeout 10 --probe-4-14 --trace
 ```
 
 On first use macOS asks for Bluetooth permission for the terminal/probe process. In
@@ -335,7 +396,9 @@ Tests can import the Foundation-only `VirtualHeadphone` library: a deterministic
 in-memory BMAP headphone implementing `BmapTransport` with default responders for
 product/firmware/battery/modes/EQ/Immersive/hosts/sources/pairing/now-playing, fault
 injection (delay, error, drop, silence, duplicate, malformed, unsolicited push),
-scripted responses, a shared `VirtualClock`, and a wire traffic log. See
+scripted responses, a shared `VirtualClock`, and a wire traffic log. QC-16 adds
+per-operation `4.4`/`4.5`/`4.9`/`5.1` capability flags for unsupported-path tests and
+`rawNameBytes` for NUL/empty/invalid-UTF-8 host-name fixtures. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
@@ -367,8 +430,13 @@ preset/multi-band `applyEQ(_:)` over `EQController` (fresh read, device-range va
 SETGET reply validation (echo or updated profile) plus read-back/sibling verification,
 diffing in Bass → Mid → Treble order,
 stop-on-first-failure `.partialApply`, single-flight `.busy` write token, bounded
-`eqReadTimeout`/`eqWriteTimeout`). All mode/EQ results/pushes carry the connection
-generation. Transports are injected through
+`eqReadTimeout`/`eqWriteTimeout`). QC-16 adds read-only
+`readAudioSourcesFast()` and `readHostMetadata(address:)` over `AudioSourcesReader`
+with `4.4`/`5.1`/`4.9` fast pass, sequential `4.5` metadata, per-connection `4.9`
+caching, partial-failure snapshot indicators, cancellation/generation guards, and
+bounded `audioSourcesListTimeout`/`audioSourcesMetadataTimeout`; no writes are
+possible through these APIs. All mode/EQ/audio-sources results/pushes carry the
+connection generation. Transports are injected through
 `HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)

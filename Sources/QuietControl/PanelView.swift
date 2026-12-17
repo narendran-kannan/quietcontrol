@@ -45,6 +45,12 @@ struct PanelView: View {
             }
           )
           SoundSectionView(model: model)
+          AudioSourcesSectionView(
+            presentation: model.audioSources,
+            onRefresh: {
+              Task { await model.refreshAudioSources() }
+            }
+          )
           ForEach(model.placeholders, id: \.id) { section in
             PlaceholderSectionView(section: section)
           }
@@ -1037,6 +1043,233 @@ private struct SaveEQPresetSheet: View {
     .frame(width: 280)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("eq.savePresetSheet")
+  }
+}
+
+/// Audio Sources section (QC-16, read-only): fast-pass remembered hosts with
+/// active/connected/remembered/This-Mac markers, per-host metadata loading/
+/// failure, honest active-stream summary, partial-failure warnings, and an
+/// explicit Refresh button. Switching/routing/pairing actions are deferred to
+/// QC-17/QC-18; no write commands are exposed here.
+struct AudioSourcesSectionView: View {
+  let presentation: AudioSourcesPresentation
+  let onRefresh: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Image(systemName: "hifispeaker.2")
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Button(action: onRefresh) {
+          HStack(spacing: 4) {
+            if presentation.refresh.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+            } else {
+              Image(systemName: presentation.refresh.systemImage)
+                .accessibilityHidden(true)
+            }
+            Text(presentation.refresh.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.refresh.isEnabled)
+        .help(presentation.refresh.help)
+        .accessibilityLabel(Text(presentation.refresh.title))
+        .accessibilityHint(Text(presentation.refresh.help))
+        .accessibilityIdentifier(presentation.refresh.accessibilityIdentifier)
+      }
+
+      if let statusText = presentation.statusText,
+        let statusIdentifier = presentation.statusIdentifier
+      {
+        HStack(spacing: 6) {
+          if presentation.showsLoading {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityHidden(true)
+          } else if presentation.isUnavailable || presentation.isUnsupported
+            || presentation.isStale
+          {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+          }
+          Text(statusText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(statusIdentifier)
+      }
+
+      if let activeText = presentation.activeSummaryText,
+        let activeIdentifier = presentation.activeSummaryIdentifier
+      {
+        HStack(spacing: 6) {
+          Image(systemName: "waveform")
+            .font(.caption)
+            .foregroundStyle(presentation.rows.contains(where: \.isActive) ? .primary : .secondary)
+            .accessibilityHidden(true)
+          Text(activeText)
+            .font(.callout.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(activeIdentifier)
+      }
+
+      if let metadataText = presentation.metadataLoadingText,
+        let metadataIdentifier = presentation.metadataLoadingIdentifier
+      {
+        HStack(spacing: 6) {
+          ProgressView()
+            .controlSize(.mini)
+            .accessibilityHidden(true)
+          Text(metadataText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(metadataIdentifier)
+      }
+
+      if !presentation.rows.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(presentation.rows, id: \.identifier) { row in
+            AudioSourceRowView(row: row)
+          }
+        }
+        .opacity(presentation.isStale ? 0.72 : 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("audioSources.rows")
+      } else if let emptyText = presentation.emptyText,
+        let emptyIdentifier = presentation.emptyIdentifier
+      {
+        Text(emptyText)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(emptyIdentifier)
+      }
+
+      if !presentation.issues.isEmpty {
+        VStack(alignment: .leading, spacing: 4) {
+          ForEach(presentation.issues, id: \.accessibilityIdentifier) { issue in
+            HStack(alignment: .top, spacing: 6) {
+              Image(systemName: "exclamationmark.triangle")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+              Text(issue.message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(issue.accessibilityIdentifier)
+          }
+        }
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.03),
+      in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityValue(Text(presentation.sectionAccessibilityValue))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
+  }
+}
+
+private struct AudioSourceRowView: View {
+  let row: AudioSourcesRowPresentation
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(alignment: .top, spacing: 6) {
+        Image(systemName: row.isActive ? "waveform" : "hifispeaker")
+          .font(.caption)
+          .frame(width: 18)
+          .foregroundStyle(row.isActive ? Color.primary : Color.secondary)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(row.displayName)
+            .font(.callout.weight(.medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+          if row.displayName != row.addressText {
+            Text(row.addressText)
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+          }
+        }
+        Spacer(minLength: 4)
+      }
+
+      if !row.badges.isEmpty {
+        HStack(spacing: 4) {
+          ForEach(row.badges, id: \.accessibilityIdentifier) { badge in
+            HStack(spacing: 3) {
+              Image(systemName: badge.systemImage)
+                .font(.caption2)
+                .accessibilityHidden(true)
+              Text(badge.title)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(
+              Color.primary.opacity(0.06),
+              in: Capsule()
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(badge.accessibilityIdentifier)
+          }
+        }
+      }
+
+      if let metadataText = row.metadataText {
+        HStack(spacing: 4) {
+          if row.isMetadataLoading {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityHidden(true)
+          }
+          Text(metadataText)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(row.metadataIdentifier ?? "audioSources.metadata")
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.035),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(row.accessibilityLabel))
+    .accessibilityValue(Text(row.accessibilityValue))
+    .accessibilityIdentifier(row.identifier)
   }
 }
 

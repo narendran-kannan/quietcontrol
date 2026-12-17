@@ -191,7 +191,9 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
 
   let pendingPackets = await headphone.sentPackets()
   #expect(pendingPackets.filter { $0.operator == .start }.count == 1)
-  #expect(pendingPackets.filter { $0.operator == .get }.count == 0)
+  #expect(
+    pendingPackets.filter { $0.operator == .get && !isAudioSourcesReadAddress($0.address) }.count
+      == 0)
 
   clock.advance(by: .seconds(1))
   await switchTask.value
@@ -207,7 +209,9 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
 
   let finalPackets = await headphone.sentPackets()
   #expect(finalPackets.filter { $0.operator == .start }.count == 1)
-  #expect(finalPackets.filter { $0.operator == .get }.count == 0)
+  #expect(
+    finalPackets.filter { $0.operator == .get && !isAudioSourcesReadAddress($0.address) }.count
+      == 0)
   #expect(await headphone.currentState().currentMode == 0)  // scripted RESULT only
 
   await harness.model.panelDidDisappear()
@@ -412,8 +416,13 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   #expect(row(harness.model.listeningMode, .quiet).isConfirmed == false)
   let packets = await headphone.sentPackets()
   // QC-14: refreshing into Immersion also performs a read-only resolution
-  // (fresh 31.3 GET + 5.15 GET), for three read-only GETs total.
-  #expect(packets.filter { $0.operator == .get }.count == 3)
+  // (fresh 31.3 GET + 5.15 GET), for three read-only GETs total. QC-16's
+  // background Audio Sources read GETs are filtered out of this mode-focused
+  // count.
+  let modeAndImmersiveGETs = packets.filter {
+    $0.operator == .get && !isAudioSourcesReadAddress($0.address)
+  }
+  #expect(modeAndImmersiveGETs.count == 3)
   #expect(packets.contains { $0.address == BmapRequests.currentModeAddress && $0.operator == .get })
   #expect(packets.contains { $0.address == BmapRequests.spatialGen1Address && $0.operator == .get })
   #expect(packets.filter { $0.operator == .start }.count == 0)
@@ -899,4 +908,12 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   #expect(model.listeningModeStatus.isStale)
   #expect(model.listeningMode.rows.allSatisfy { !$0.isConfirmed && !$0.isEnabled })
   await fake.finish()
+}
+
+
+private func isAudioSourcesReadAddress(_ address: BmapAddress) -> Bool {
+  address == BmapRequests.hostListAddress
+    || address == BmapRequests.hostInfoAddress
+    || address == BmapRequests.localAddressAddress
+    || address == BmapRequests.activeSourceAddress
 }

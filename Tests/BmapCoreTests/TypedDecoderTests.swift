@@ -381,9 +381,11 @@ private func modeConfigPayload(
   #expect(list.contains(address1))
   #expect(!list.contains(try DeviceAddress(parsing: "02:00:00:00:00:03")))
 
-  // Order independence: reversed payload still contains the same addresses.
+  // Order independence: reversed payload canonicalizes to the same sorted
+  // address order (never rely on wire order), while rawAddresses preserves it.
   let reversed = try HostList(payload: [0x01] + address2.bytes + address1.bytes)
-  #expect(reversed.addresses == [address2, address1])
+  #expect(reversed.addresses == [address1, address2])
+  #expect(reversed.rawAddresses == [address2, address1])
   #expect(Set(list.addresses) == Set(reversed.addresses))
 
   let empty = try HostList(payload: [])
@@ -419,20 +421,29 @@ private func modeConfigPayload(
   #expect(unlinked.status == 0x02)
   #expect(!unlinked.isLinked)
   #expect(unlinked.reservedBytes == [0xAA, 0xBB])
-  #expect(unlinked.name == "")
+  #expect(unlinked.name == nil)
+  #expect(unlinked.flags == 0x02)
+  #expect(unlinked.rawFlags == 0x02)
 
   let nulName = try HostInfo(
     payload: address.bytes + [0x03, 0x00, 0x00] + Array("Synthetic".utf8) + [0]
       + Array("Ignored".utf8))
   #expect(nulName.isLinked)
   #expect(nulName.name == "Synthetic")
+  #expect(nulName.status == 0x03)
+  #expect(nulName.flags == 0x03)
+
+  // Empty, whitespace-only, NUL-only, and invalid UTF-8 names decode nil
+  // instead of throwing or inventing a name.
+  let nulOnly = try HostInfo(payload: address.bytes + [0x00, 0x00, 0x00, 0x00, 0x41])
+  #expect(nulOnly.name == nil)
+  let invalidUTF8 = try HostInfo(payload: address.bytes + [0x01, 0x00, 0x00, 0xFF])
+  #expect(invalidUTF8.name == nil)
+  #expect(invalidUTF8.isLinked)
 
   #expect(throws: BmapDecodeError.malformedPayload(
     field: "host info", expectedAtLeast: 9, actual: 8)) {
     try HostInfo(payload: Array(linkedPayload.prefix(8)))
-  }
-  #expect(throws: BmapDecodeError.invalidUTF8(field: "host name")) {
-    try HostInfo(payload: address.bytes + [0x01, 0x00, 0x00, 0xFF])
   }
 }
 
@@ -541,6 +552,7 @@ private func modeConfigPayload(
     _ = try? HostList(payload: bytes)
     _ = try? HostInfo(payload: bytes)
     _ = try? AudioSource(payload: bytes)
+    _ = try? LocalAddress(payload: bytes)
     _ = try? PairingState(payload: bytes)
     _ = try? ChargingState(payload: bytes)
     _ = try? BmapPacket(decoding: bytes)

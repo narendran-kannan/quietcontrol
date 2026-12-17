@@ -30,7 +30,7 @@ import VirtualHeadphone
     let info = try HostInfo(payload: infoResponse.payload)
     #expect(info.address == host.address)
     #expect(info.isLinked == host.linked)
-    #expect(info.name == host.name)
+    #expect(info.name == (host.name.isEmpty ? nil : host.name))
     if host.address == VirtualAddress.tablet {
       #expect(info.reservedBytes == [0xAA, 0xBB])
       #expect(info.status == 0x00)

@@ -530,6 +530,13 @@ private func sentEQPackets(_ headphone: VirtualHeadphone) async -> [BmapPacket] 
   await timeoutHarness.headphone.injectFault(
     .silence, for: BmapRequests.eqAddress, op: .setGet)
   let task = Task { try await timeoutHarness.session.setEQBand(.treble, value: 3) }
+  // Wait for the SETGET to be on the wire before advancing to its timeout so
+  // the clock wake-up cannot race the initial read-only GET's timeout timer.
+  try await waitUntil("EQ SETGET sent") {
+    await timeoutHarness.headphone.sentPackets().contains { packet in
+      packet.address == BmapRequests.eqAddress && packet.operator == .setGet
+    }
+  }
   try await waitForSleeper(timeoutHarness.clock, deadline: SessionFakeClock.seconds(1))
   timeoutHarness.clock.advance(by: .seconds(1))
   let timeoutFailure = await expectEQFailure { try await task.value }

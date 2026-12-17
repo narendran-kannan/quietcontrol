@@ -108,6 +108,16 @@ enum FakeEQApplyOutcome: Sendable {
   case failure(EQFailure)
 }
 
+enum FakeAudioSourcesFastOutcome: Sendable {
+  case success(AudioSourcesFastResult)
+  case failure(AudioSourcesFailure)
+}
+
+enum FakeHostMetadataOutcome: Sendable {
+  case success(HostMetadataReadResult)
+  case failure(AudioSourcesFailure)
+}
+
 struct RecordedEQBandWrite: Equatable, Sendable {
   let band: EQBand
   let value: Int
@@ -185,6 +195,16 @@ actor FakeSession: HeadphoneSessionControlling {
   private var pendingEQApplies: [CheckedContinuation<EQApplyResult, Error>] = []
   private var eqApplyTargetsStorage: [[EQBand: Int]] = []
   private var currentEQProfile: EQProfile = makeEQProfile()
+  private var audioSourcesFastOutcomes: [FakeAudioSourcesFastOutcome] = []
+  private var manualAudioSourcesFast = false
+  private var pendingAudioSourcesFast:
+    [(id: UUID, continuation: CheckedContinuation<AudioSourcesFastResult, Error>)] = []
+  private var hostMetadataOutcomes: [DeviceAddress: [FakeHostMetadataOutcome]] = [:]
+  private var manualHostMetadataReads = false
+  private var pendingHostMetadata:
+    [(id: UUID, address: DeviceAddress, continuation: CheckedContinuation<HostMetadataReadResult, Error>)] = []
+  private var requestedHostMetadataAddressesStorage: [DeviceAddress] = []
+  private var audioSourcesFastRequestCount = 0
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -796,6 +816,158 @@ actor FakeSession: HeadphoneSessionControlling {
     eqApplyTargetsStorage
   }
 
+  // MARK: Audio Sources (QC-16)
+
+  private func defaultAudioSourcesSnapshot() -> AudioSourcesSnapshot {
+    AudioSourcesSnapshot(
+      remembered: [],
+      activeAddress: nil,
+      activeAddresses: [],
+      auxiliaryActive: false,
+      thisMacAddress: nil,
+      activeReported: true,
+      lastUpdated: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+  }
+
+  private func defaultHostInfo(for address: DeviceAddress) -> HostInfo? {
+    let suffix = String(format: "%02X", address.bytes.last ?? 0)
+    let payload = address.bytes + [0x01, 0x00, 0x00] + Array("Synthetic Host \(suffix)".utf8)
+    return try? HostInfo(payload: payload)
+  }
+
+  func readAudioSourcesFast() async throws -> AudioSourcesFastResult {
+    callLog.append("readAudioSourcesFast")
+    audioSourcesFastRequestCount += 1
+    if !audioSourcesFastOutcomes.isEmpty {
+      let outcome = audioSourcesFastOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result): return result
+      case .failure(let failure): throw failure
+      }
+    }
+    if manualAudioSourcesFast {
+      let id = UUID()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          pendingAudioSourcesFast.append((id: id, continuation: continuation))
+        }
+      } onCancel: {
+        Task { await self.cancelPendingAudioSourcesFast(id: id) }
+      }
+    }
+    return AudioSourcesFastResult(
+      snapshot: defaultAudioSourcesSnapshot(),
+      connectionGeneration: currentSnapshot.connectionGeneration
+    )
+  }
+
+  func enqueueAudioSourcesFastOutcome(_ outcome: FakeAudioSourcesFastOutcome) {
+    audioSourcesFastOutcomes.append(outcome)
+  }
+
+  func setAudioSourcesFastManual(_ manual: Bool) {
+    manualAudioSourcesFast = manual
+  }
+
+  func pendingAudioSourcesFastCount() -> Int {
+    pendingAudioSourcesFast.count
+  }
+
+  func audioSourcesFastCount() -> Int {
+    audioSourcesFastRequestCount
+  }
+
+  @discardableResult
+  func resolveNextPendingAudioSourcesFast(_ outcome: FakeAudioSourcesFastOutcome) -> Bool {
+    guard !pendingAudioSourcesFast.isEmpty else { return false }
+    let pending = pendingAudioSourcesFast.removeFirst()
+    switch outcome {
+    case .success(let result):
+      pending.continuation.resume(returning: result)
+    case .failure(let failure):
+      pending.continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  private func cancelPendingAudioSourcesFast(id: UUID) {
+    guard let index = pendingAudioSourcesFast.firstIndex(where: { $0.id == id }) else { return }
+    let pending = pendingAudioSourcesFast.remove(at: index)
+    pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
+  }
+
+  func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult {
+    callLog.append("readHostMetadata")
+    requestedHostMetadataAddressesStorage.append(address)
+    if var queue = hostMetadataOutcomes[address], !queue.isEmpty {
+      let outcome = queue.removeFirst()
+      hostMetadataOutcomes[address] = queue
+      switch outcome {
+      case .success(let result): return result
+      case .failure(let failure): throw failure
+      }
+    }
+    if manualHostMetadataReads {
+      let id = UUID()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          pendingHostMetadata.append((id: id, address: address, continuation: continuation))
+        }
+      } onCancel: {
+        Task { await self.cancelPendingHostMetadata(id: id) }
+      }
+    }
+    guard let info = defaultHostInfo(for: address) else {
+      throw AudioSourcesFailure.malformedResponse
+    }
+    return HostMetadataReadResult(
+      address: address,
+      info: info,
+      rawPayload: info.rawPayload,
+      connectionGeneration: currentSnapshot.connectionGeneration
+    )
+  }
+
+  func enqueueHostMetadataOutcome(_ outcome: FakeHostMetadataOutcome, for address: DeviceAddress) {
+    hostMetadataOutcomes[address, default: []].append(outcome)
+  }
+
+  func setHostMetadataReadsManual(_ manual: Bool) {
+    manualHostMetadataReads = manual
+  }
+
+  func pendingHostMetadataCount() -> Int {
+    pendingHostMetadata.count
+  }
+
+  func pendingHostMetadataAddresses() -> [DeviceAddress] {
+    pendingHostMetadata.map(\.address)
+  }
+
+  func requestedHostMetadataAddresses() -> [DeviceAddress] {
+    requestedHostMetadataAddressesStorage
+  }
+
+  @discardableResult
+  func resolveNextPendingHostMetadata(_ outcome: FakeHostMetadataOutcome) -> Bool {
+    guard !pendingHostMetadata.isEmpty else { return false }
+    let pending = pendingHostMetadata.removeFirst()
+    switch outcome {
+    case .success(let result):
+      pending.continuation.resume(returning: result)
+    case .failure(let failure):
+      pending.continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  private func cancelPendingHostMetadata(id: UUID) {
+    guard let index = pendingHostMetadata.firstIndex(where: { $0.id == id }) else { return }
+    let pending = pendingHostMetadata.remove(at: index)
+    pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -822,6 +994,7 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
+    finishPendingAudioSourcesWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
@@ -862,9 +1035,23 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
+    finishPendingAudioSourcesWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
+  }
+
+  private func finishPendingAudioSourcesWork() {
+    let fast = pendingAudioSourcesFast
+    pendingAudioSourcesFast.removeAll()
+    for pending in fast {
+      pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
+    }
+    let metadata = pendingHostMetadata
+    pendingHostMetadata.removeAll()
+    for pending in metadata {
+      pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
+    }
   }
 
   private func finishPendingEQWork() {

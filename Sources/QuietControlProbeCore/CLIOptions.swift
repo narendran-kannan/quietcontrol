@@ -11,17 +11,22 @@ public struct ProbeOptions: Equatable, Sendable {
   public var trace: Bool
   public var characteristic: CharacteristicPreference
   public var serviceUUID: String
+  /// Optional read-only `4.14` probe for hardware investigation only
+  /// (undocumented payload; no decoded semantics and never used by the app).
+  public var probeAudioSourcesMetadata: Bool
 
   public init(
     timeout: TimeInterval = 15,
     trace: Bool = false,
     characteristic: CharacteristicPreference = .auto,
-    serviceUUID: String = ProbeArgumentParser.defaultServiceUUID
+    serviceUUID: String = ProbeArgumentParser.defaultServiceUUID,
+    probeAudioSourcesMetadata: Bool = false
   ) {
     self.timeout = timeout
     self.trace = trace
     self.characteristic = characteristic
     self.serviceUUID = serviceUUID
+    self.probeAudioSourcesMetadata = probeAudioSourcesMetadata
   }
 }
 
@@ -50,8 +55,8 @@ public enum ProbeArgumentParser {
   public static let unsecureCharacteristicUUID = "D417C028-9818-4354-99D1-2AC09D074591"
 
   public static let shortUsage = """
-    Usage: quietcontrol-probe [--timeout <seconds>] [--trace] [--characteristic secure|unsecure|auto] [--service <uuid>] [--help]
-    Read-only BMAP probe: sends GET requests only (0.3, 0.5, 2.2, 31.3).
+    Usage: quietcontrol-probe [--timeout <seconds>] [--trace] [--characteristic secure|unsecure|auto] [--service <uuid>] [--probe-4-14] [--help]
+    Read-only BMAP probe: sends GET requests only (0.3, 0.5, 2.2, 31.3; optional 4.14 probe).
     """
 
   public static let usage = """
@@ -70,6 +75,8 @@ public enum ProbeArgumentParser {
       --characteristic secure|unsecure|auto
                                          Characteristic preference (default: auto)
       --service <uuid>                   GATT service UUID (default: FEBE)
+      --probe-4-14                       Optional read-only 4.14 probe (undocumented
+                                         audio-sources metadata; raw payload only)
       --help, -h                         Show this help
 
     No write, START, STOP, or mode-switching commands are implemented.
@@ -88,6 +95,9 @@ public enum ProbeArgumentParser {
         index += 1
       case "--trace":
         options.trace = true
+        index += 1
+      case "--probe-4-14":
+        options.probeAudioSourcesMetadata = true
         index += 1
       case "--timeout":
         index += 1

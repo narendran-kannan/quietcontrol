@@ -21,6 +21,11 @@ public enum BmapRequests {
   public static let pairingAddress = BmapAddress(block: 4, function: 8)
   public static let localAddressAddress = BmapAddress(block: 4, function: 9)
   public static let routeSourceAddress = BmapAddress(block: 4, function: 12)
+  /// `4.14` is referenced by community/third-party logs as "Audio Sources
+  /// Metadata" but its payload/role is undocumented/unverified. It is exposed
+  /// only for explicit read-only hardware probing; the app does not depend on
+  /// it or send it.
+  public static let audioSourcesMetadataAddress = BmapAddress(block: 4, function: 14)
   public static let activeSourceAddress = BmapAddress(block: 5, function: 1)
   public static let spatialGen1Address = BmapAddress(block: 5, function: 15)
   public static let currentModeAddress = BmapAddress(block: 31, function: 3)
@@ -106,6 +111,13 @@ public enum BmapRequests {
 
   public static func getActiveSource() -> BmapPacket {
     get(activeSourceAddress)
+  }
+
+  /// Read-only `4.14` probe request for manual hardware investigation only.
+  /// No payload semantics are assumed and production code must not depend on
+  /// the response.
+  public static func getAudioSourcesMetadataReadOnlyProbe() -> BmapPacket {
+    get(audioSourcesMetadataAddress)
   }
 
   public static func getPairingState() -> BmapPacket {

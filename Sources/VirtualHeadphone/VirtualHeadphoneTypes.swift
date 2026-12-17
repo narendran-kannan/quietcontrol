@@ -101,19 +101,24 @@ public struct VirtualHost: Equatable, Sendable {
   public var linked: Bool
   public var playing: Bool
   public var reservedBytes: [UInt8]
+  /// Optional raw name bytes override for testing NUL-padded, empty, or
+  /// invalid UTF-8 `4.5` names. When nil, `name.utf8` is used.
+  public var rawNameBytes: [UInt8]?
 
   public init(
     address: DeviceAddress,
     name: String,
     linked: Bool = false,
     playing: Bool = false,
-    reservedBytes: [UInt8] = [0x00, 0x00]
+    reservedBytes: [UInt8] = [0x00, 0x00],
+    rawNameBytes: [UInt8]? = nil
   ) {
     self.address = address
     self.name = name
     self.linked = linked
     self.playing = playing
     self.reservedBytes = reservedBytes
+    self.rawNameBytes = rawNameBytes
   }
 
   public var statusByte: UInt8 {
@@ -123,7 +128,8 @@ public struct VirtualHost: Equatable, Sendable {
   /// `4.5` STATUS payload: `[addr×6, status, reserved×2, name...]`.
   public func infoPayload() -> [UInt8] {
     let paddedReserved = Array((reservedBytes + [0x00, 0x00]).prefix(2))
-    return address.bytes + [statusByte] + paddedReserved + Array(name.utf8)
+    let nameBytes = rawNameBytes ?? Array(name.utf8)
+    return address.bytes + [statusByte] + paddedReserved + nameBytes
   }
 }
 
@@ -278,6 +284,12 @@ public struct VirtualCapabilities: Equatable, Sendable {
   public var nowPlayingSupported: Bool
   public var immersivePaths: Set<VirtualImmersivePath>
   public var routing4_12: VirtualRoute412Behavior
+  /// Per-operation overrides for audio-sources reads; `audioSourcesSupported`
+  /// remains the master switch for all `4.4`/`4.5`/`4.9`/`5.1` responders.
+  public var hostListSupported: Bool
+  public var hostInfoSupported: Bool
+  public var localAddressSupported: Bool
+  public var activeSourceSupported: Bool
 
   public init(
     listeningModesSupported: Bool = true,
@@ -286,7 +298,11 @@ public struct VirtualCapabilities: Equatable, Sendable {
     modeConfigSupported: Bool = true,
     nowPlayingSupported: Bool = true,
     immersivePaths: Set<VirtualImmersivePath> = [],
-    routing4_12: VirtualRoute412Behavior = .result
+    routing4_12: VirtualRoute412Behavior = .result,
+    hostListSupported: Bool = true,
+    hostInfoSupported: Bool = true,
+    localAddressSupported: Bool = true,
+    activeSourceSupported: Bool = true
   ) {
     self.listeningModesSupported = listeningModesSupported
     self.audioSourcesSupported = audioSourcesSupported
@@ -295,6 +311,10 @@ public struct VirtualCapabilities: Equatable, Sendable {
     self.nowPlayingSupported = nowPlayingSupported
     self.immersivePaths = immersivePaths
     self.routing4_12 = routing4_12
+    self.hostListSupported = hostListSupported
+    self.hostInfoSupported = hostInfoSupported
+    self.localAddressSupported = localAddressSupported
+    self.activeSourceSupported = activeSourceSupported
   }
 }
 

@@ -905,7 +905,7 @@ public actor VirtualHeadphone: BmapTransport {
     guard packet.operator == .get else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }
-    guard state.capabilities.audioSourcesSupported else {
+    guard state.capabilities.audioSourcesSupported, state.capabilities.hostListSupported else {
       return [errorPacket(for: packet, code: .funcNotSupported)]
     }
     var payload: [UInt8] = [state.behavior.hostListHeaderByte]
@@ -919,7 +919,7 @@ public actor VirtualHeadphone: BmapTransport {
     guard packet.operator == .get else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }
-    guard state.capabilities.audioSourcesSupported else {
+    guard state.capabilities.audioSourcesSupported, state.capabilities.hostInfoSupported else {
       return [errorPacket(for: packet, code: .funcNotSupported)]
     }
     guard packet.payload.count == DeviceAddress.byteCount,
@@ -937,7 +937,7 @@ public actor VirtualHeadphone: BmapTransport {
     guard packet.operator == .get else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }
-    guard state.capabilities.audioSourcesSupported else {
+    guard state.capabilities.audioSourcesSupported, state.capabilities.localAddressSupported else {
       return [errorPacket(for: packet, code: .funcNotSupported)]
     }
     return [statusPacket(packet, state.localAddress.bytes)]
@@ -1109,7 +1109,7 @@ public actor VirtualHeadphone: BmapTransport {
     guard packet.operator == .get else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }
-    guard state.capabilities.audioSourcesSupported else {
+    guard state.capabilities.audioSourcesSupported, state.capabilities.activeSourceSupported else {
       return [errorPacket(for: packet, code: .funcNotSupported)]
     }
     let mask = state.activeSourceSupportedMask

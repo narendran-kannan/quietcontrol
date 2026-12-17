@@ -56,10 +56,14 @@ do {
       emitter.emit(
         "characteristic: \(link.info.characteristicRole.rawValue) \(link.info.characteristicUUID)"
       )
+      let reads =
+        options.probeAudioSourcesMetadata
+        ? ProbeRead.allWithAudioSourcesMetadataProbe : ProbeRead.all
       let runner = ProbeRunner(
         transport: link,
         timeout: options.timeout,
         traceEnabled: options.trace,
+        reads: reads,
         output: { emitter.emit($0) }
       )
       let exitCode = await runner.run()

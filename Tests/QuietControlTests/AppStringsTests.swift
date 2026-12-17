@@ -253,6 +253,36 @@ import Testing
     "eq.failure.partialApplyFormat",
     "eq.failure.failedFormat",
     "section.audioSources.title",
+    "audioSources.refreshButton",
+    "audioSources.refreshHelp",
+    "audioSources.status.unavailable",
+    "audioSources.status.loading",
+    "audioSources.status.unsupported",
+    "audioSources.status.stale",
+    "audioSources.status.failed",
+    "audioSources.status.updatedFormat",
+    "audioSources.status.metadataLoading",
+    "audioSources.active.playingFormat",
+    "audioSources.active.auxiliary",
+    "audioSources.active.none",
+    "audioSources.active.notReported",
+    "audioSources.hostList.unsupported",
+    "audioSources.hostList.failed",
+    "audioSources.activeSource.unsupported",
+    "audioSources.activeSource.failed",
+    "audioSources.localAddress.failed",
+    "audioSources.empty",
+    "audioSources.badge.active",
+    "audioSources.badge.connected",
+    "audioSources.badge.remembered",
+    "audioSources.badge.thisMac",
+    "audioSources.metadata.loading",
+    "audioSources.metadata.failed",
+    "audioSources.metadata.unsupported",
+    "audioSources.unnamed",
+    "audioSources.accessibility.label",
+    "audioSources.row.accessibilityFormat",
+    "audioSources.sectionAccessibilityFormat",
     "footer.launchAtLogin",
     "footer.launchAtLoginHelp",
     "launchAtLogin.state.on",
@@ -358,6 +388,28 @@ import Testing
   #expect(L10n.eqCancelButton == "Cancel")
   #expect(L10n.eqPending("+4").contains("+4"))
   #expect(L10n.eqErrorDetail(target: "Bass +4", reason: "timed out").contains("Bass +4"))
+
+  // QC-16 Audio Sources read-only copy.
+  #expect(L10n.sectionAudioSourcesTitle == "Audio Sources")
+  #expect(L10n.audioSourcesRefreshButton == "Refresh")
+  #expect(L10n.audioSourcesUnavailable == "Connect to your headphones to view audio sources.")
+  #expect(L10n.audioSourcesLoading == "Loading audio sources…")
+  #expect(L10n.audioSourcesUnsupported == "Audio sources are not supported on this device.")
+  #expect(L10n.audioSourcesStale == "Audio sources may be out of date.")
+  #expect(L10n.audioSourcesFailed == "Couldn't read audio sources. Try again.")
+  #expect(L10n.audioSourcesActiveNone == "No active source")
+  #expect(L10n.audioSourcesActiveNotReported == "Active stream not reported")
+  #expect(L10n.audioSourcesActiveAuxiliary == "Playing on auxiliary input")
+  #expect(L10n.audioSourcesActivePlaying("Phone").contains("Phone"))
+  #expect(L10n.audioSourcesUpdated("12:00").contains("12:00"))
+  #expect(L10n.audioSourcesBadgeActive == "Playing")
+  #expect(L10n.audioSourcesBadgeConnected == "Connected")
+  #expect(L10n.audioSourcesBadgeRemembered == "Remembered")
+  #expect(L10n.audioSourcesBadgeThisMac == "This Mac")
+  #expect(L10n.audioSourcesMetadataLoading == "Loading name…")
+  #expect(L10n.audioSourcesMetadataFailed == "Name unavailable")
+  #expect(L10n.audioSourcesEmpty == "No remembered sources")
+  #expect(L10n.audioSourcesRowAccessibility(name: "Phone", state: "Playing").contains("Phone"))
 
   // QC-13 Launch at Login / acknowledgements copy.
   #expect(L10n.footerLaunchAtLogin == "Launch at Login")

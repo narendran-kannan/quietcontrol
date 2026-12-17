@@ -1545,8 +1545,10 @@ struct ImmersiveAudioPresentation: Equatable, Sendable {
   }
 }
 
-/// Clearly-marked placeholder section for features delivered by later M3+
-/// issues. Wired to `AppModel.placeholders`.
+/// Placeholder for a section delivered by a later issue. QC-16 replaced the
+/// final Audio Sources placeholder with the read-only Audio Sources section,
+/// so no placeholders remain in the panel. Kept for future milestones and
+/// wired to `AppModel.placeholders`.
 struct PlaceholderSection: Equatable, Sendable {
   let id: String
   let title: String
@@ -1554,13 +1556,6 @@ struct PlaceholderSection: Equatable, Sendable {
   let systemImage: String
 
   static func defaults() -> [PlaceholderSection] {
-    [
-      PlaceholderSection(
-        id: "audioSources",
-        title: L10n.sectionAudioSourcesTitle,
-        detail: L10n.sectionAudioSourcesDetail,
-        systemImage: "hifispeaker.2"
-      )
-    ]
+    []
   }
 }

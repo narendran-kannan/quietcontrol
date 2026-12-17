@@ -258,8 +258,9 @@ APFS).
   `eq.preset.active.*`, `eq.preset.delete.*`), Reset Flat
   (`eq.resetFlatButton`), Save Preset sheet (`eq.savePresetButton`,
   `eq.presetNameField`, `eq.saveCustomPresetConfirm`, `eq.cancelCustomPreset`),
-  and error row (`eq.error`, `eq.retryButton`, `eq.cancelButton`). Only the
-  Audio Sources placeholder remains in `PlaceholderSection.defaults()`.
+  and error row (`eq.error`, `eq.retryButton`, `eq.cancelButton`).
+  `PlaceholderSection.defaults()` became empty when QC-16 replaced the final
+  Audio Sources placeholder.
 - **Tests:** `EQSessionTests` (19 tests) cover signed read/device range,
   malformed payload matrix, unsupported error 4/5/3 mapping, timeout/
   disconnect/shutdown/reconnect generation guards, exact signed SETGET wire
@@ -284,6 +285,112 @@ APFS).
   signed EQ state/responders (`eqMin`/`eqMax`/`eqLevels`, out-of-range
   `InvalidData`, ignored write/echo old value), so no simulator state changes
   were needed; tests use its faults and scripts.
+
+## Audio Sources read model (QC-16)
+
+- **Decoders (Foundation-only `BmapCore`):**
+  - `HostList` (`4.4`) preserves the firmware header byte (any value), keeps wire
+    order in `rawAddresses`, and exposes canonical `addresses` (deduplicated,
+    sorted by raw six-byte address) so shuffled reads compare/merge stably. A
+    trailing partial 6-byte record is rejected with `invalidLength`; empty/
+    header-only payloads decode as empty lists.
+  - `HostInfo` (`4.5`) decodes `[addr×6, status, reserved×2, name...]`, preserves
+    `status`/`flags`/`reservedBytes` without inventing meaning beyond bit 0
+    (`isLinked`), and decodes names strictly defensively to `String?`: bytes after
+    the first NUL are ignored; empty/whitespace/NUL-only/invalid UTF-8 -> nil;
+    `rawNameBytes`/`rawPayload` are retained. Hash/equality never include actual
+    names in logs; `description` omits names/addresses for privacy.
+  - `AudioSource` (`5.1`) parses `[mask_hi, mask_lo, typeByte, addr×6...]`.
+    Documented types 0 none / 1 Bluetooth / 2 auxiliary are supported plus the
+    firmware count-style quirk: type 2 with two complete addresses (or type >2
+    equal to the complete address count) is interpreted as Bluetooth count-style
+    (`interpretedAsAddressCount == true`, `rawTypeByte` preserved). Whole 6-byte
+    addresses are parsed; misaligned trailing bytes throw `invalidLength`;
+    `activeAddress` is the deterministic first Bluetooth address,
+    `activeAddresses` keeps all parsed addresses, `auxiliaryActive` is true only
+    for aux, and `activeReported` is false when the payload is unknown or BT has
+    no address, so the UI shows “Active stream not reported” rather than
+    guessing. `isNone` etc. remain convenience predicates.
+  - `LocalAddress` (`4.9`) requires exactly six bytes. Unsupported/malformed
+    `4.9` maps to an unknown `thisMacAddress` (`nil`), not a failure of the whole
+    fast pass.
+  - `4.14` is documented as unknown/unverified; `BmapRequests` exposes only a
+    read-only probe helper (`getAudioSourcesMetadataReadOnlyProbe()`), the app
+    never sends it, and the probe CLI has an optional `--probe-4-14` raw,
+    informational read-only flag.
+- **Reader/session:** `BmapSession/AudioSources.swift` defines
+  `AudioSourcesFailure` (notReady, disconnected, cancelled, timeout, unsupported,
+  malformedResponse, device/protocol/unexpected/failed), `HostMetadataState`
+  (`.loading`, `.loaded`, `.failed`), `RememberedHost` (`address`, optional
+  `name`, `isConnected`/`isConnectionKnown`, `isActive`, `isThisMac`, raw
+  `flags`, metadata state), `AudioSourcesSnapshot` (`remembered`,
+  `activeAddress`, `activeAddresses`, `auxiliaryActive`, `thisMacAddress`,
+  `activeReported`, `lastUpdated`, plus separate `hostListFailure`,
+  `activeSourceFailure`, `localAddressFailure`), and `AudioSourcesReader`.
+  `readFast` issues only GETs expecting STATUS for `4.4` (list), `5.1` (active),
+  and `4.9` (local, skipped when a cached entry for the connection generation
+  exists); each request has `audioSourcesListTimeout` (default 4 s) and captures
+  its failure independently so partial snapshots paint. Successful,
+  unsupported, and malformed `4.9` results are cached scoped to the connection
+  generation; transient failures are not sticky. Cancellation aborts the pass
+  with `.cancelled` so callers never apply stale results.
+  `readHostMetadata(address:)` issues one GET expecting STATUS for `4.5`
+  (`audioSourcesMetadataTimeout` default 3 s), validates that the embedded host
+  address matches the requested address, and maps decode/transport errors to
+  `AudioSourcesFailure`. `HeadphoneSession.readAudioSourcesFast()` and
+  `readHostMetadata(address:)` wrap the reader in a serialized `withLink`
+  closure, tag results with `connectionGeneration`, clear the `4.9` cache when
+  links detach/reconnect, stay ready on timeout/error, and reject stale
+  shutdown/generation results. Only GET traffic is possible; no SET/SETGET/
+  START/pairing/routing/4.14 requests are constructed by these APIs.
+- **App state/UI:** `AudioSourcesStatus` holds the snapshot, app-side
+  `lastUpdated`, `isStale`, whole-pass `failure`, and `metadataPassInProgress`.
+  `AppModel` mirrors ready/reconnect and runs `refreshAudioSources()` after
+  battery/mode/EQ on ready and the shared 200 ms panel-open debounce; explicit
+  Refresh calls the same path. Each refresh supersedes/cancels the prior
+  metadata task and increments an epoch/serial; metadata updates apply only when
+  the ready product/generation/epoch/serial still match, so stale or cancelled
+  result writes are dropped. The metadata task walks canonical snapshot
+  addresses sequentially via `session.readHostMetadata`, merging each result
+  (`updatingHostMetadata`) or failure (`markingHostMetadataFailed`) in place;
+  order, `isActive`, and `isThisMac` are preserved and failed/unsupported hosts
+  remain listed. Panel close cancels the metadata pass; disconnect/reconnect
+  mark retained data stale; product change clears it; unsupported fast passes
+  surface an unavailable state. No real names/addresses are logged.
+  `AudioSourcesPresentation` + `AudioSourcesSectionView` render a read-only
+  section below Sound (panel stays 340×620 and scrollable): fast rows with
+  metadata loading per host, active/playing wave marker, connected/linked,
+  remembered, This Mac, metadata failure/unsupported indicators, an honest
+  active summary (`Playing on …`, `Playing on auxiliary input`, `No active
+  source`, `Active stream not reported`), partial-failure issue rows, refreshed
+  timestamp, stale/unsupported/error/unavailable copy, and an explicit Refresh
+  button. No row actions/buttons exist yet (QC-17 owns switching/routing,
+  QC-18 pairing). Accessibility identifiers include `section.audioSources`,
+  `audioSources.refreshButton`, `audioSources.status`, `audioSources.active`,
+  `audioSources.row.<address>`, `audioSources.activeBadge`,
+  `audioSources.connected`, `audioSources.remembered`, `audioSources.thisMac`,
+  `audioSources.metadataLoading`/per-row loading, `audioSources.metadataFailed*`,
+  `audioSources.error.*`, `audioSources.empty`, and `audioSources.unavailable`.
+  `PlaceholderSection.defaults()` is now empty, and existing placeholder tests
+  assert no placeholders remain.
+- **Tests:** `AudioSourcesDecoderTests` cover canonical shuffled/duplicate/
+  malformed `4.4`, raw `4.5` flags/name edge cases, `5.1` types/count-style/
+  malformed/active derivation, exact `4.9`, and `4.14` probe helper bytes.
+  `VirtualHeadphoneAudioSourcesReadModelTests` cover shuffled responders, flags/
+  NUL/invalid names, this-Mac, auxiliary/none/count-style, per-op unsupported
+  flags, 4.14 rejection, faults/scripts/cancellation. `AudioSourcesSessionTests`
+  cover fast-before-metadata, canonical order, 4.9 caching/reset on reconnect,
+  partial failures, malformed/timeout/unsupported/cancelled metadata, shutdown/
+  notReady, generation tags, read-only wire logs, and a direct reader test.
+  `AudioSourcesAppModelTests` cover FakeSession streaming metadata/cancel/
+  supersede/panel close/stale generation/product clear/refresh/partial/error/
+  unsupported/disconnect and read-only assertions; `AudioSourcesPresentationTests`
+  cover row badges/metadata summaries/identifiers/copy; `AppStringsTests` cover
+  every new localized key. Existing live Immersive/Listening Mode tests were
+  adjusted only to ignore QC-16's background read-only Audio Sources GETs in
+  their write-count assertions, and one pre-existing EQ timeout test now waits
+  for its SETGET to be on the wire before advancing the fake clock to avoid a
+  timer race.
 
 ## Listening modes (QC-12)
 
@@ -326,7 +433,8 @@ APFS).
   session call returns); mismatched pushes while pending are ignored. `refreshMode()`
   coalesces single-flight with one queued follow-up and skips while a switch is pending.
 - **UI section:** `ListeningModePresentation` + `ListeningModeSectionView` replace the
-  old Listening Mode placeholder (Sound and Audio Sources remain placeholders). The
+  old Listening Mode placeholder (Sound landed in QC-15 and Audio Sources in QC-16;
+  no placeholders remain). The
   section title is “Listening Mode” with an accessible Refresh button, three rows with
   distinct SF Symbols (`speaker.slash.fill` Quiet / `ear` Aware / `waveform` Immersion),
   exact spec titles/descriptions, confirmed checkmark (`mode.checkmark.*`) or pending
@@ -462,8 +570,13 @@ let reply = try await link.request(BmapRequests.getBattery(), expecting: .status
   detach to `0xFF`, supported paths);
 - capabilities (feature enable flags, Immersive paths, `4.12` style);
 - remembered hosts (synthetic addresses via `VirtualAddress.synthetic`,
-  names, linked/playing), local address (`4.9`), active source (`5.1`),
-  pairing byte (`4.8`), synthetic now-playing records (`5.6`);
+  names, linked/playing, optional `rawNameBytes` for NUL/empty/invalid-UTF-8
+  `4.5` fixtures), local address (`4.9`), active source (`5.1`), pairing byte
+  (`4.8`), synthetic now-playing records (`5.6`);
+- capabilities include per-operation audio-sources switches
+  (`hostListSupported`, `hostInfoSupported`, `localAddressSupported`,
+  `activeSourceSupported`, all default true under master
+  `audioSourcesSupported`) for unsupported-path tests;
 - responder behavior: PROCESSING toggles, host link update delay, pairing
   result delay, host-list header, ignored SETGET addresses, empty now-playing
   error mode.
@@ -487,7 +600,7 @@ Every operation in the simulator parses incoming bytes with
 | `1.7` | GET → 12-byte signed EQ profile; SETGET `[signed, band]` applies and echoes updated profile in simulators (`[signed, band]` or full 12-byte profile are both accepted by the controller; Gen 1 hardware returns the full profile); ignored/out-of-range writes echo old value or ERROR InvalidData |
 | `2.2`, `2.5` | GET → multi-component battery / charging byte |
 | `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
-| `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address |
+| `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address; each gated by master `audioSourcesSupported` + its per-op capability flag; `4.14` is intentionally unknown (ERROR FuncNotSupported) |
 | `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay) |
 | `4.12` | START `[0x82, addr×6]` → RESULT, STATUS, or ERROR FuncNotSupported per capability; success updates host/active source |
 | `5.1` | GET → `[mask_hi, mask_lo, type, addr×6...]` |
@@ -518,6 +631,12 @@ Documented in code and intentionally centralized:
   this Mac").
 - **`4.5` status**: only documented bit 0 (linked) is set; other bits stay zero.
   `playing` is simulator state reflected by `5.1`, not an invented bit.
+  `rawNameBytes` lets tests emit NUL padding or invalid UTF-8 without inventing
+  new wire fields.
+- **`4.14` audio-sources metadata** is undocumented/unverified; the simulator
+  rejects it like any unknown function in block 4, the app never sends it, and
+  `quietcontrol-probe --probe-4-14` can send one optional read-only GET for raw
+  hardware observation at the orchestrator's discretion.
 - **Default `31.6` mode names/fields and `5.6` record content** are synthetic.
 
 ### Fault injection

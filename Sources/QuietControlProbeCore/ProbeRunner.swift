@@ -20,8 +20,13 @@ public struct ProbeRead: Equatable, Sendable {
   public static let firmware = ProbeRead(block: 0, function: 5, name: "firmware")
   public static let battery = ProbeRead(block: 2, function: 2, name: "battery")
   public static let listeningMode = ProbeRead(block: 31, function: 3, name: "listening mode")
+  /// Undocumented community-logged "Audio Sources Metadata" address;
+  /// probe-only, raw payload output with no assumed semantics.
+  public static let audioSourcesMetadata = ProbeRead(
+    block: 4, function: 14, name: "audio sources metadata (undocumented probe)")
 
   public static let all: [ProbeRead] = [.productID, .firmware, .battery, .listeningMode]
+  public static let allWithAudioSourcesMetadataProbe: [ProbeRead] = all + [.audioSourcesMetadata]
 }
 
 public enum ProbeRequestError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -156,17 +161,20 @@ public final class ProbeRunner {
   private let timeout: TimeInterval
   private let traceEnabled: Bool
   private let output: (String) -> Void
+  private let reads: [ProbeRead]
   private let inbox: ProbeNotificationInbox
 
   public init(
     transport: any BmapTransport,
     timeout: TimeInterval,
     traceEnabled: Bool,
+    reads: [ProbeRead] = ProbeRead.all,
     output: @escaping (String) -> Void
   ) {
     self.transport = transport
     self.timeout = timeout
     self.traceEnabled = traceEnabled
+    self.reads = reads
     self.output = output
     self.inbox = ProbeNotificationInbox(stream: transport.notifications)
   }
@@ -175,8 +183,8 @@ public final class ProbeRunner {
   /// Firmware `0.5` being absent/unsupported is treated as informational.
   public func run() async -> Int {
     var failures = 0
-    for read in ProbeRead.all {
-      let isOptional = read == .firmware
+    for read in reads {
+      let isOptional = read == .firmware || read == .audioSourcesMetadata
       switch await perform(read) {
       case .success(let packet):
         let failure = report(packet: packet, for: read)

@@ -643,6 +643,61 @@ enum L10n {
     format("eq.failure.failedFormat", detail)
   }
 
+  // MARK: Audio Sources (QC-16, read-only)
+
+  static var audioSourcesRefreshButton: String { string("audioSources.refreshButton") }
+  static var audioSourcesRefreshHelp: String { string("audioSources.refreshHelp") }
+  static var audioSourcesUnavailable: String { string("audioSources.status.unavailable") }
+  static var audioSourcesLoading: String { string("audioSources.status.loading") }
+  static var audioSourcesUnsupported: String { string("audioSources.status.unsupported") }
+  static var audioSourcesStale: String { string("audioSources.status.stale") }
+  static var audioSourcesFailed: String { string("audioSources.status.failed") }
+  static var audioSourcesMetadataLoadingAll: String {
+    string("audioSources.status.metadataLoading")
+  }
+  static var audioSourcesActiveAuxiliary: String { string("audioSources.active.auxiliary") }
+  static var audioSourcesActiveNone: String { string("audioSources.active.none") }
+  static var audioSourcesActiveNotReported: String {
+    string("audioSources.active.notReported")
+  }
+  static var audioSourcesHostListUnsupported: String {
+    string("audioSources.hostList.unsupported")
+  }
+  static var audioSourcesHostListFailed: String { string("audioSources.hostList.failed") }
+  static var audioSourcesActiveUnsupported: String { string("audioSources.activeSource.unsupported") }
+  static var audioSourcesActiveFailed: String { string("audioSources.activeSource.failed") }
+  static var audioSourcesLocalAddressFailed: String {
+    string("audioSources.localAddress.failed")
+  }
+  static var audioSourcesEmpty: String { string("audioSources.empty") }
+  static var audioSourcesBadgeActive: String { string("audioSources.badge.active") }
+  static var audioSourcesBadgeConnected: String { string("audioSources.badge.connected") }
+  static var audioSourcesBadgeRemembered: String { string("audioSources.badge.remembered") }
+  static var audioSourcesBadgeThisMac: String { string("audioSources.badge.thisMac") }
+  static var audioSourcesMetadataLoading: String { string("audioSources.metadata.loading") }
+  static var audioSourcesMetadataFailed: String { string("audioSources.metadata.failed") }
+  static var audioSourcesMetadataUnsupported: String { string("audioSources.metadata.unsupported") }
+  static var audioSourcesUnnamed: String { string("audioSources.unnamed") }
+  static var audioSourcesAccessibilityLabel: String {
+    string("audioSources.accessibility.label")
+  }
+
+  static func audioSourcesUpdated(_ time: String) -> String {
+    format("audioSources.status.updatedFormat", time)
+  }
+
+  static func audioSourcesActivePlaying(_ name: String) -> String {
+    format("audioSources.active.playingFormat", name)
+  }
+
+  static func audioSourcesRowAccessibility(name: String, state: String) -> String {
+    format("audioSources.row.accessibilityFormat", name, state)
+  }
+
+  static func audioSourcesSectionAccessibility(_ summary: String) -> String {
+    format("audioSources.sectionAccessibilityFormat", summary)
+  }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }

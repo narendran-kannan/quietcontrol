@@ -62,6 +62,7 @@ private func responseNotifications(
     "--trace",
     "--characteristic", "secure",
     "--service", "0000febe-0000-1000-8000-00805f9b34fb",
+    "--probe-4-14",
   ])
   guard case .run(let parsed) = options else {
     Issue.record("expected run command")
@@ -71,6 +72,58 @@ private func responseNotifications(
   #expect(parsed.trace)
   #expect(parsed.characteristic == .secure)
   #expect(parsed.serviceUUID == "0000FEBE-0000-1000-8000-00805F9B34FB")
+  #expect(parsed.probeAudioSourcesMetadata)
+}
+
+@Test func runnerOptional414ProbeIsReadOnlyAndOptionalOnError() async {
+  let table: [BmapAddress: [UInt8]] = [
+    BmapAddress(block: 0, function: 3): [0x40, 0x66, 0x00],
+    BmapAddress(block: 0, function: 5): Array("1.6.7".utf8),
+    BmapAddress(block: 2, function: 2): [50, 0xFF, 0xFF, 0],
+    BmapAddress(block: 31, function: 3): [0],
+    BmapAddress(block: 4, function: 14): [0xDE, 0xAD],
+  ]
+  let transport = FakeTransport { bytes in
+    responseNotifications(for: bytes, table: table)
+  }
+  var lines: [String] = []
+  let runner = ProbeRunner(
+    transport: transport,
+    timeout: 0.5,
+    traceEnabled: false,
+    reads: ProbeRead.allWithAudioSourcesMetadataProbe,
+    output: { lines.append($0) }
+  )
+  let exitCode = await runner.run()
+  #expect(exitCode == 0)
+  #expect(transport.sent.last == [0x04, 0x0E, 0x01, 0x00])
+  #expect(transport.sent.count == 5)
+  let text = lines.joined(separator: "\n")
+  #expect(text.contains("[4.14] payload: DE AD"))
+  #expect(text.contains("[4.14] raw payload only"))
+
+  // Missing/unsupported 4.14 response is informational (optional probe).
+  let missing = FakeTransport { bytes in
+    guard bytes.count >= 4 else { return [] }
+    let address = BmapAddress(block: bytes[0], function: bytes[1])
+    if address == BmapAddress(block: 4, function: 14) {
+      let packet = BmapPacket(
+        block: 4, function: 14, operator: .error, payload: [4])
+      return [(try? packet.encoded()) ?? []]
+    }
+    return responseNotifications(for: bytes, table: table)
+  }
+  var missingLines: [String] = []
+  let missingRunner = ProbeRunner(
+    transport: missing,
+    timeout: 0.5,
+    traceEnabled: false,
+    reads: ProbeRead.allWithAudioSourcesMetadataProbe,
+    output: { missingLines.append($0) }
+  )
+  let missingExit = await missingRunner.run()
+  #expect(missingExit == 0)
+  #expect(missingLines.joined(separator: "\n").contains("[4.14] error: 4 (FuncNotSupported)"))
 }
 
 @Test func argumentParserRefusesUnknownAndInvalidArguments() {

@@ -131,6 +131,10 @@ public actor HeadphoneSession {
   /// concurrent set/apply calls are rejected with `.busy` so overlapping
   /// SETGET sequences can never be active at once.
   private var activeEQWriteToken: UUID?
+  /// Per-connection cache for `4.9` local address (QC-16). Only deterministic
+  /// results (success/unsupported/malformed) are stored; transient failures
+  /// are retried on the next fast pass.
+  private var audioSourcesLocalAddressCache: AudioSourcesLocalAddressCache?
 
   // MARK: - Serialized withLink gate (QC-14)
   //
@@ -794,6 +798,86 @@ public actor HeadphoneSession {
     }
   }
 
+  // MARK: - Audio Sources read model (QC-16)
+
+  /// Fast audio-sources pass: `4.4` GET + `5.1` GET (+ cached/one-time `4.9`
+  /// GET) over one serialized `withLink` closure with bounded per-request
+  /// timeouts. Partial failures are preserved in the snapshot; no writes are
+  /// ever sent. The session stays ready on timeout/error; all failures map to
+  /// `AudioSourcesFailure`.
+  public func readAudioSourcesFast(timeout: Duration? = nil) async throws -> AudioSourcesFastResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw AudioSourcesFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let cached = audioSourcesLocalAddressCache
+    let reader = AudioSourcesReader(
+      listTimeout: timeout ?? configuration.audioSourcesListTimeout,
+      metadataTimeout: configuration.audioSourcesMetadataTimeout
+    )
+    do {
+      let pass = try await withLink { link in
+        try await reader.readFast(
+          using: link,
+          cachedLocalAddress: cached,
+          connectionGeneration: generation,
+          now: Date()
+        )
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw AudioSourcesFailure.notReady
+      }
+      if let cacheUpdate = pass.localAddressCache, cacheUpdate.isSticky,
+        cacheUpdate.connectionGeneration == generation
+      {
+        audioSourcesLocalAddressCache = cacheUpdate
+      }
+      return AudioSourcesFastResult(
+        snapshot: pass.snapshot,
+        connectionGeneration: generation
+      )
+    } catch {
+      throw AudioSourcesFailure.map(error)
+    }
+  }
+
+  /// Sequential single-host metadata GET (`4.5`) bounded by
+  /// `audioSourcesMetadataTimeout`. Read-only; the session stays ready on
+  /// error/timeout and failures map to `AudioSourcesFailure`.
+  public func readHostMetadata(
+    address: DeviceAddress,
+    timeout: Duration? = nil
+  ) async throws -> HostMetadataReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw AudioSourcesFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let reader = AudioSourcesReader(
+      listTimeout: configuration.audioSourcesListTimeout,
+      metadataTimeout: timeout ?? configuration.audioSourcesMetadataTimeout
+    )
+    do {
+      let info = try await withLink { link in
+        try await reader.readHostMetadata(address: address, using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw AudioSourcesFailure.notReady
+      }
+      return HostMetadataReadResult(
+        address: address,
+        info: info,
+        rawPayload: info.rawPayload,
+        connectionGeneration: generation
+      )
+    } catch {
+      throw AudioSourcesFailure.map(error)
+    }
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -1061,6 +1145,7 @@ public actor HeadphoneSession {
     currentLink = link
     currentLinkID = linkID
     currentLinkGeneration &+= 1
+    audioSourcesLocalAddressCache = nil
     currentLinkAttemptNumber = descriptor.number
     linkEventsTask = makeLinkEventsTask(link: link, linkID: linkID)
     log(.debug, "link attached; reading identity (GET-only)")
@@ -1220,6 +1305,7 @@ public actor HeadphoneSession {
     currentLinkID = nil
     currentLinkAttemptNumber = 0
     linkEventsTask = nil
+    audioSourcesLocalAddressCache = nil
     guard isActivated else {
       await link?.close()
       return
@@ -1258,6 +1344,7 @@ public actor HeadphoneSession {
     currentLinkAttemptNumber = 0
     linkEventsTask?.cancel()
     linkEventsTask = nil
+    audioSourcesLocalAddressCache = nil
     return link
   }
 
