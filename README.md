@@ -363,9 +363,12 @@ and `HeadphoneSession`) and a `pairingEvents` stream:
   >2-byte payloads -> malformed; unknown phase bytes rejected without guessing).
 - **Confirmation:** a START RESULT `[state, 1]` confirms only when the phase
   matches the request and the confirmation byte is `1` (a one-byte `[state]`
-  RESULT is accepted defensively); mismatched phase/confirmation is a typed
-  `.unconfirmed`, and malformed payloads are `.malformedResponse`. If START
-  times out (for example PROCESSING-only firmware), the controller polls
+  RESULT is accepted defensively). Real Gen 1 hardware answers cancel-while-pairing
+  with RESULT `[state, 7]`; the controller does not guess vendor-specific non-zero
+  confirmation bytes and instead confirms them through a bounded `4.8` GET read-back
+  before reporting success. A zero confirmation byte, mismatched phase, or failed
+  read-back is a typed `.unconfirmed`; malformed payloads are `.malformedResponse`.
+  If START times out (for example PROCESSING-only firmware), the controller polls
   read-only `4.8` GET every `pairingPollInterval` (default 500 ms) up to
   `pairingConfirmTimeout` (default 5 s): pairing confirms start only on phase
   `pairing`, and cancel confirms stop only on phase `idle`. A read-back that

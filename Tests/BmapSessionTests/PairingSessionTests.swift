@@ -480,6 +480,82 @@ private func assertAllowedPairingTraffic(
   await harness.stop()
 }
 
+@Test func cancelVendorConfirmationResultConfirmsViaGetReadback() async throws {
+  // Real Gen 1 hardware answers `4.8` cancel-while-pairing with PROCESSING then
+  // RESULT `[00 07]` (vendor confirmation byte 7). The phase matches idle, but
+  // the app must not guess that byte means success: bounded GET readback [00]
+  // confirms the stop.
+  let harness = makePairingHarness()
+  await harness.session.activate()
+  try await waitForReady(harness.session)
+  _ = try await harness.session.startPairing()
+  await harness.headphone.clearWireLog()
+  await harness.headphone.enqueueCustomResponse(
+    for: BmapRequests.pairingAddress,
+    op: .start,
+    packets: [
+      BmapPacket(block: 4, function: 8, operator: .processing, payload: []),
+      BmapPacket(block: 4, function: 8, operator: .result, payload: [0x00, 0x07]),
+    ])
+  await harness.headphone.enqueueCustomResponse(
+    for: BmapRequests.pairingAddress,
+    op: .get,
+    packet: BmapPacket(block: 4, function: 8, operator: .status, payload: [0x00]))
+
+  let result = try await harness.session.cancelPairing()
+  #expect(result.operation == .cancel)
+  #expect(result.outcome == .pairingStopped)
+  #expect(result.confirmation == .readback)
+  #expect(result.phase == .idle)
+  #expect(result.status.stage == .idle)
+  #expect(result.status.confirmedPhase == .idle)
+  let starts = await pairingStartPackets(harness.headphone)
+  #expect(starts.count == 1)
+  #expect(starts.first?.payload == [0x00])
+  #expect(await pairingGetPackets(harness.headphone).count == 1)
+  await assertAllowedPairingTraffic(harness.headphone)
+  await harness.stop()
+
+  // Same vendor confirmation byte with a read-back that still reports
+  // pairing must fail truthfully, never report stopped.
+  let failing = makePairingHarness(
+    confirmTimeout: .milliseconds(100), pollInterval: .milliseconds(50))
+  await failing.session.activate()
+  try await waitForReady(failing.session)
+  _ = try await failing.session.startPairing()
+  await failing.headphone.clearWireLog()
+  await failing.headphone.enqueueCustomResponse(
+    for: BmapRequests.pairingAddress,
+    op: .start,
+    packets: [
+      BmapPacket(block: 4, function: 8, operator: .result, payload: [0x00, 0x07])
+    ])
+  let task = Task { try await failing.session.cancelPairing() }
+  try await waitForPairingStart(failing.headphone, payload: [0x00])
+  try await waitForSleeper(failing.clock, at: SessionFakeClock.nanoseconds(.milliseconds(50)))
+  failing.clock.advance(by: .milliseconds(50))
+  // Wait for the second read-back GET to be answered before advancing the
+  // fake clock again; otherwise the short remaining request timeout expires
+  // and the late STATUS arrives as an unsolicited push instead of a reply.
+  try await waitUntil("second cancel readback GET") {
+    await pairingGetPackets(failing.headphone).count >= 2
+  }
+  try await waitForSleeper(failing.clock, at: SessionFakeClock.nanoseconds(.milliseconds(100)))
+  failing.clock.advance(by: .milliseconds(50))
+  do {
+    _ = try await task.value
+    Issue.record("expected cancel unconfirmed")
+  } catch let failure as PairingFailure {
+    #expect(failure == .unconfirmed(.cancelNotConfirmed(lastObserved: .pairing)))
+    let status = await failing.session.snapshot().pairingStatus
+    #expect(status.stage == .failed(failure))
+    #expect(status.confirmedPhase == .pairing)
+  }
+  #expect(await pairingStartPackets(failing.headphone).count == 1)  // cancel after log clear
+  await assertAllowedPairingTraffic(failing.headphone)
+  await failing.stop()
+}
+
 @Test func cancelProcessingOnlyConfirmsViaGetReadback() async throws {
   let harness = makePairingHarness()
   await harness.session.activate()

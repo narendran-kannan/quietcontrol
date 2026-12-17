@@ -580,13 +580,17 @@ APFS).
   `[state]`). `BmapCore.PairingState` defensively decodes 1- or 2-byte payloads
   (empty/>2 malformed; phase bytes other than 0/1 preserved as `.unknown` and
   rejected without guessing). START uses `.result`
-  (`pairingCommandTimeout` default 4 s). A RESULT is accepted only when the
-  phase matches the requested phase and any confirmation byte is `1`; a
-  one-byte `[state]` RESULT is accepted defensively. Mismatched phase/
-  confirmation -> `.unconfirmed(.unexpectedPhase/.unexpectedConfirmation)`,
-  malformed payload -> `.malformedResponse`, unknown phase ->
-  `.unexpectedResponse`. On START timeout (PROCESSING-only firmware), the
-  controller polls `4.8` GET every `pairingPollInterval` (default 500 ms) up to
+  (`pairingCommandTimeout` default 4 s). A RESULT is accepted directly only
+  when the phase matches the requested phase and any confirmation byte is `1`;
+  a one-byte `[state]` RESULT is accepted defensively. Real Gen 1 hardware
+  answers cancel-while-pairing (`4.8` START `[00]`) with PROCESSING then
+  RESULT `[00 07]`; non-zero vendor confirmation bytes other than `1` trigger
+  the bounded `4.8` GET read-back path (never guessed as success), while a zero
+  confirmation byte, mismatched phase, or failed read-back is
+  `.unconfirmed(.unexpectedPhase/.unexpectedConfirmation/.startNotConfirmed/
+  .cancelNotConfirmed)`. Malformed payload -> `.malformedResponse`, unknown
+  phase -> `.unexpectedResponse`. On START timeout (PROCESSING-only firmware),
+  the controller polls `4.8` GET every `pairingPollInterval` (default 500 ms) up to
   `pairingConfirmTimeout` (default 5 s) using `pairingReadTimeout` (default 4 s)
   as the per-request cap. Read-back confirms start on `.pairing` and cancel on
   `.idle`; sustained opposite phase -> `.unconfirmed(.startNotConfirmed/
@@ -652,7 +656,9 @@ APFS).
   FuncNotSupported, custom scripts, and pairing pushes.
   `PairingSessionTests` cover timeout defaults, notReady/stay-ready-on-failure,
   start RESULT confirmation/events/hooks, PROCESSING-only read-back success,
-  unconfirmed/timeout/mismatched/malformed/unknown results, capability-profile
+  Gen 1 cancel RESULT `[00 07]` vendor confirmation confirmed via GET read-back
+  (and failure when read-back still reports pairing), unconfirmed/timeout/
+  mismatched/malformed/unknown results, capability-profile
   and device unsupported with no repeated writes, cancel RESULT/read-back,
   cancel unconfirmed/timeout/rejected truth + Retry/Dismiss, idle cancel and
   double-start no-ops, busy overlap rejection, task cancellation during

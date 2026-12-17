@@ -838,8 +838,25 @@ actor PairingController {
         tag: "pairing.\(operation.rawValue)"
       )
       try checkCancelled(handle)
-      try validateStartResult(response, expectedPhase: expectedPhase)
-      return .result
+      let disposition = try validateStartResult(
+        response, expectedPhase: expectedPhase)
+      switch disposition {
+      case .confirmed:
+        return .result
+      case .needsReadback:
+        // Real Gen 1 hardware returns vendor-specific non-zero confirmation
+        // bytes on some START transitions (for example `4.8` cancel while
+        // pairing answers RESULT `[00 07]`). The phase byte already matches;
+        // do not guess what the second byte means or report success from it
+        // alone — confirm through bounded read-only `4.8` GET polling.
+        _ = try await confirmPhase(
+          desired: expectedPhase,
+          operation: operation,
+          handle: handle,
+          using: link
+        )
+        return .readback
+      }
     } catch {
       let mapped = PairingFailure.map(error, operation: operation)
       if mapped == .cancelled { throw PairingFailure.cancelled }
@@ -856,10 +873,15 @@ actor PairingController {
     }
   }
 
+  private enum StartResultDisposition {
+    case confirmed
+    case needsReadback
+  }
+
   private func validateStartResult(
     _ response: BmapResponse,
     expectedPhase: PairingPhase
-  ) throws {
+  ) throws -> StartResultDisposition {
     let decoded: PairingState
     do {
       decoded = try PairingState(payload: response.payload)
@@ -870,14 +892,26 @@ actor PairingController {
       throw PairingFailure.unexpectedResponse(
         "unknown pairing phase \(decoded.phase.rawValue)")
     }
-    if let confirmation = decoded.confirmation, confirmation != 1 {
-      throw PairingFailure.unconfirmed(
-        .unexpectedConfirmation(expected: 1, observed: confirmation))
+    if let confirmation = decoded.confirmation {
+      if confirmation == 0 {
+        throw PairingFailure.unconfirmed(
+          .unexpectedConfirmation(expected: 1, observed: confirmation))
+      }
+      if confirmation != 1 {
+        // Non-zero vendor-specific confirmation byte: only accept after the
+        // phase matches and a bounded GET read-back confirms it.
+        guard decoded.phase == expectedPhase else {
+          throw PairingFailure.unconfirmed(
+            .unexpectedPhase(expected: expectedPhase, observed: decoded.phase))
+        }
+        return .needsReadback
+      }
     }
     guard decoded.phase == expectedPhase else {
       throw PairingFailure.unconfirmed(
         .unexpectedPhase(expected: expectedPhase, observed: decoded.phase))
     }
+    return .confirmed
   }
 
   private func decodeReadResponse(
