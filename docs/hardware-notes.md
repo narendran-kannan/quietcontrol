@@ -202,3 +202,43 @@ never recorded here.
   default-gated off, covered by VirtualHeadphone tests including autoCNC refusal,
   sibling mutation, echo/read-back mismatch, mode-detach rejection), Gen 1 error/rollback
   paths on hardware, and `0xFF` + Off/unknown resolution.
+
+## 2026-12-17 — Manual 3-band EQ Gen 1 GUI smoke (#15)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2`. `1.7` GET returned `[min, max, current, band] × 3` with
+  signed `-10...10` and initial values Bass 0 / Mid 0 / Treble 0 (Flat). Panel read
+  matched the independent probe, showed Flat selected, and no preset was written on
+  connect.
+- **SETGET reply shape (fix):** On this firmware `1.7` SETGET responds with the updated
+  12-byte EQ profile (`[F6 0A 04 00 F6 0A 00 01 F6 0A 00 02]` for Bass +4), not the
+  two-byte `[value, band]` echo assumed in the first implementation. Applying Bass+
+  initially changed Bass to +4 on the headphones but the controller reported
+  “headphones did not echo the change” after the first band. `BmapLink` now supports
+  `.setGetStatus` (returns the matching STATUS payload for caller validation, while
+  ERROR still fails) and `EQController` accepts either the exact two-byte echo or the
+  updated 12-byte profile only when it confirms the target and unchanged siblings, then
+  still performs the independent read-back check. Reported error state truthfully kept
+  the reconciled hardware values (Bass +4, Mid 0, Treble 0) instead of the unconfirmed
+  preset.
+- **Preset apply:** With the fix, applying Bass+ sent sequential SETGETs and confirmed
+  Bass +4 / Mid +1 / Treble +2 by `1.7` read-back and independent probe; the panel showed
+  Bass+ selected with signed values `+4 / +1 / +2`.
+- **Individual band + negative value:** Dragging the Bass slider and releasing sent one
+  SETGET for the target band; independent probe read Bass −3 (`0xFD`), Mid +1, Treble
+  +2. The panel showed confirmed `−3` and no built-in preset selected.
+- **Reset Flat:** Clicking Reset Flat confirmed Bass/Mid/Treble `0 / 0 / 0` on read-back
+  and probe, and Flat selected.
+- **Custom presets + relaunch:** Applied Bright (`0 / +1 / +4`), saved it as a custom
+  preset from confirmed values; JSON was written under
+  `Application Support/QuietControl/custom-eq-presets.json` and the custom pill appeared.
+  After quitting and relaunching, the panel read Bass 0 / Mid +1 / Treble +4 with Bright
+  selected and the custom preset still listed. A second unique custom preset (Deep
+  Bass, +6/0/0, written with one slider drag) was reset then re-applied through its
+  custom pill, confirmed by read-back/probe `+6/0/0` and selected as the active preset.
+  Deleting both custom presets updated the list and store; the test presets were removed
+  and the headphones were reset to Flat (verified `0/0/0`) before quitting.
+- **Not exercised live:** write failure/rollback on hardware (reconciliation, retry,
+  cancel, ignored-write/unconfirmed and unsupported paths covered by VirtualHeadphone
+  tests), device-reported range narrower than −10…+10, and an audible listening check
+  (read-back and independent `1.7` probes were used instead).
