@@ -9,7 +9,7 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 
 ## Why another Bose Mac app?
 
-- **BLE-first, with Classic fallback planned.** Talks BMAP over the `FEBE` GATT service so it can coexist with the Bose phone app and inspect state without waking the Mac audio link.
+- **BLE-first, with opt-in Classic fallback.** Talks BMAP over the `FEBE` GATT service so it can coexist with the Bose phone app and inspect state without waking the Mac audio link. An off-by-default Classic Bluetooth RFCOMM fallback can be enabled in Connection settings (diagnostics explain the wake/audio and channel-busy trade-offs).
 - **Context rules.** Automatically switch to Aware for meetings, Quiet + EQ for music, and restore your previous mode afterwards.
 - **Private Smart EQ.** Optional track-aware EQ driven by local mappings and the headphones' own now-playing metadata, with no cloud relay.
 - **Native macOS automation.** Shortcuts / App Intents, URL scheme, CLI, hotkeys, and a widget.
@@ -112,15 +112,33 @@ App Shortcuts actions using the same confirmed AppModel flows, Carbon global
 hotkeys with a Settings sheet (disabled by default, record/clear, conflict and
 registration errors, local `hotkeys.json`), a versioned local widget snapshot
 with WidgetKit reload hooks, a small/medium WidgetKit extension embedded by the
-bundle script, and `quietcontrol://cycle`. CLT-only builds compile/test the
+bundle script, and `quietcontrol://cycle`. QC-24 adds an optional,
+off-by-default Classic RFCOMM fallback behind the footer **Connection** sheet:
+`BmapRFCOMM` owns IOBluetooth (no CoreBluetooth imports), writes raw BMAP bytes
+without BLE segmentation, feeds inbound RFCOMM bytes through
+`PacketStreamParser`, resolves paired devices/channels via SDP `0x1101` with a
+channel-2 fallback, retries safe first-write `kIOReturnUnderrun` a bounded
+number of times, and enforces one RFCOMM client at a time. BLE stays the default
+and RFCOMM is tried only after a BLE failure when **Allow Classic fallback** is
+enabled (or via the explicit **Connect via Classic** action); preference is
+stored at `Application Support/QuietControl/connection.json` (default off,
+corrupt recovery), diagnostics show active transport (BLE/RFCOMM/unknown) and
+the last fallback failure, and busy/refused/not-paired errors surface clear
+copy with no retry loop. Real RFCOMM open/busy/mode-switch hardware smoke is
+still pending (see `docs/ARCHITECTURE.md` and issue #24); no hardware
+verification is claimed here. CLT-only builds compile/test the
 intent types and widget extension but cannot run Xcode's
 `appintentsmetadataprocessor`, so Shortcuts metadata/discovery requires a full
 Xcode build (documented in `docs/APP_INTENTS.md`); live hotkey/Shortcuts/widget
 smoke is still pending. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
-an “Open Login Items Settings” button when needed, plus repository, version, About
-(with non-affiliation/MIT copy and an Acknowledgements link to
+an “Open Login Items Settings” button when needed, plus repository, version,
+Connection (off-by-default Classic RFCOMM fallback toggle, trade-off copy,
+transport/last-fallback diagnostics, explicit Connect via Classic), Rules, Hotkeys,
+About (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
-`CBCentralManager` is created lazily only when the panel opens and the session connects.
+`CBCentralManager` is created lazily only when the panel opens and the session connects,
+and the RFCOMM adapter/central is created lazily only when the selection policy
+requests Classic fallback.
 Battery reads are read-only `2.2` GETs plus read-only `2.5` charging GETs;
 unknown (`0xFF`) readings show `—`, never `0%`.
 

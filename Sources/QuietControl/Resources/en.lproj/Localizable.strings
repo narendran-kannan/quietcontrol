@@ -454,6 +454,45 @@
 "footer.repositoryAccessibilityLabel" = "Open the QuietControl repository on GitHub";
 "footer.repositoryHelp" = "Project repository and issue tracker";
 
+/* Connection settings / Classic RFCOMM fallback (QC-24) */
+"footer.connectionButton" = "Connection";
+"footer.connectionButtonHelp" = "Connection settings and Classic fallback diagnostics";
+"footer.connectionButtonAccessibilityLabel" = "Open Connection Settings";
+"connection.title" = "Connection";
+"connection.subtitle" = "QuietControl uses Bluetooth Low Energy first. Classic Bluetooth (RFCOMM) is an optional fallback and is off by default.";
+"connection.accessibilityLabel" = "Connection settings";
+"connection.closeButton" = "Done";
+"connection.closeHelp" = "Close Connection settings";
+"connection.toggle.title" = "Allow Classic fallback (RFCOMM)";
+"connection.toggle.help" = "When enabled, QuietControl still tries Bluetooth LE first and only tries Classic RFCOMM if BLE cannot connect. Off by default; no Classic connection is made at launch or while idle.";
+"connection.toggle.on" = "On";
+"connection.toggle.off" = "Off";
+"connection.tradeoff" = "Classic fallback uses Bluetooth Classic (RFCOMM). Opening RFCOMM can wake the headphones and bring up the Classic audio link. It also fails while the Bose app, a phone, or another tool holds the Classic control channel. Leave this off unless you need the fallback.";
+"connection.persistence" = "Saved locally to Application Support/QuietControl/connection.json";
+"connection.diagnostics.title" = "Diagnostics";
+"connection.activeTransport.label" = "Active transport";
+"connection.activeTransport.ble" = "Bluetooth LE (default)";
+"connection.activeTransport.rfcomm" = "Classic Bluetooth (RFCOMM)";
+"connection.activeTransport.unknown" = "Unknown transport";
+"connection.activeTransport.notActive" = "No active connection";
+"connection.lastFallback.label" = "Last fallback failure";
+"connection.lastFallback.none" = "None";
+"connection.explicitNote" = "Connect via Classic opens RFCOMM immediately and replaces any active connection. Later reconnects return to the BLE-first policy; BLE remains the default.";
+"connection.connectViaClassicButton" = "Connect via Classic";
+"connection.connectViaClassicHelp" = "Connect using the Classic RFCOMM fallback now";
+"connection.storeCorruptFormat" = "Saved connection settings were unreadable and defaults were loaded: %@";
+"connection.storeSaveFailedFormat" = "Couldn't save connection settings: %@";
+"connection.failure.channelBusy" = "Classic channel busy. Quit the Bose app or another tool that may hold the Classic channel, or use Bluetooth LE.";
+"connection.failure.refusedFormat" = "Classic connection refused: %@";
+"connection.failure.notPaired" = "Headphones are not paired for Classic Bluetooth. Pair them in System Settings > Bluetooth, then try again.";
+"connection.failure.channelUnavailableFormat" = "Classic RFCOMM channel unavailable: %@";
+"connection.failure.timeoutFormat" = "Classic connection timed out: %@";
+"connection.failure.unavailableFormat" = "Classic Bluetooth unavailable: %@";
+"connection.onboarding.title" = "Couldn't connect over Classic Bluetooth";
+"connection.onboarding.messageFormat" = "Bluetooth LE couldn't connect, and the Classic fallback failed: %@.";
+"connection.onboarding.guidance" = "Quit the Bose app or another tool that may hold the Classic control channel, or switch back to Bluetooth LE and retry. Opening Classic fallback can also wake the headphones or bring up the Classic audio link.";
+"header.status.classicFallbackFormat" = "Classic fallback failed: %@";
+
 /* About */
 "about.title" = "About QuietControl";
 "about.tagline" = "Unofficial open-source Bose QuietComfort Ultra control for macOS.";

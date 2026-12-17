@@ -1090,6 +1090,78 @@ enum L10n {
     format("macAudio.confirmByNameFormat", name)
   }
 
+  // MARK: Connection settings / Classic RFCOMM fallback (QC-24)
+
+  static var footerConnectionButton: String { string("footer.connectionButton") }
+  static var footerConnectionButtonHelp: String { string("footer.connectionButtonHelp") }
+  static var footerConnectionButtonAccessibilityLabel: String {
+    string("footer.connectionButtonAccessibilityLabel")
+  }
+  static var connectionTitle: String { string("connection.title") }
+  static var connectionSubtitle: String { string("connection.subtitle") }
+  static var connectionAccessibilityLabel: String { string("connection.accessibilityLabel") }
+  static var connectionCloseButton: String { string("connection.closeButton") }
+  static var connectionCloseHelp: String { string("connection.closeHelp") }
+  static var connectionToggleTitle: String { string("connection.toggle.title") }
+  static var connectionToggleHelp: String { string("connection.toggle.help") }
+  static var connectionToggleOn: String { string("connection.toggle.on") }
+  static var connectionToggleOff: String { string("connection.toggle.off") }
+  static var connectionTradeoffNote: String { string("connection.tradeoff") }
+  static var connectionPersistenceNote: String { string("connection.persistence") }
+  static var connectionDiagnosticsTitle: String { string("connection.diagnostics.title") }
+  static var connectionActiveTransportLabel: String { string("connection.activeTransport.label") }
+  static var connectionTransportBLE: String { string("connection.activeTransport.ble") }
+  static var connectionTransportRFCOMM: String { string("connection.activeTransport.rfcomm") }
+  static var connectionTransportUnknown: String { string("connection.activeTransport.unknown") }
+  static var connectionTransportNotActive: String {
+    string("connection.activeTransport.notActive")
+  }
+  static var connectionLastFallbackLabel: String { string("connection.lastFallback.label") }
+  static var connectionLastFallbackNone: String { string("connection.lastFallback.none") }
+  static var connectionExplicitNote: String { string("connection.explicitNote") }
+  static var connectionConnectViaClassicButton: String {
+    string("connection.connectViaClassicButton")
+  }
+  static var connectionConnectViaClassicHelp: String {
+    string("connection.connectViaClassicHelp")
+  }
+  static var connectionFailureChannelBusy: String { string("connection.failure.channelBusy") }
+  static var connectionFailureNotPaired: String { string("connection.failure.notPaired") }
+  static var connectionOnboardingTitle: String { string("connection.onboarding.title") }
+  static var connectionOnboardingGuidance: String { string("connection.onboarding.guidance") }
+
+  static func connectionStoreCorrupt(_ detail: String) -> String {
+    format("connection.storeCorruptFormat", detail)
+  }
+
+  static func connectionStoreSaveFailed(_ detail: String) -> String {
+    format("connection.storeSaveFailedFormat", detail)
+  }
+
+  static func connectionFailureRefused(_ detail: String) -> String {
+    format("connection.failure.refusedFormat", detail)
+  }
+
+  static func connectionFailureChannelUnavailable(_ detail: String) -> String {
+    format("connection.failure.channelUnavailableFormat", detail)
+  }
+
+  static func connectionFailureTimeout(_ operation: String) -> String {
+    format("connection.failure.timeoutFormat", operation)
+  }
+
+  static func connectionFailureUnavailable(_ detail: String) -> String {
+    format("connection.failure.unavailableFormat", detail)
+  }
+
+  static func connectionOnboardingMessage(_ failure: String) -> String {
+    format("connection.onboarding.messageFormat", failure)
+  }
+
+  static func headerClassicFallbackStatus(_ failure: String) -> String {
+    format("header.status.classicFallbackFormat", failure)
+  }
+
   // MARK: Footer
 
   static var footerLaunchAtLogin: String { string("footer.launchAtLogin") }

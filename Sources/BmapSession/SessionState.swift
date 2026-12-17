@@ -39,6 +39,7 @@ public enum SessionFailureReason: Equatable, Sendable, CustomStringConvertible {
   case capabilityProbeFailed(String)
   case protocolViolation(String)
   case unexpected(String)
+  case classicFallback(ClassicFallbackFailure)
 
   public var description: String {
     switch self {
@@ -50,6 +51,8 @@ public enum SessionFailureReason: Equatable, Sendable, CustomStringConvertible {
       "Protocol violation: \(detail)"
     case .unexpected(let detail):
       "Unexpected failure: \(detail)"
+    case .classicFallback(let failure):
+      "Classic fallback failed: \(failure)"
     }
   }
 }
@@ -112,6 +115,7 @@ public enum SessionError: Error, Equatable, Sendable, LocalizedError, CustomStri
   case protocolError(BmapResponseError)
   case notReady
   case unexpected(String)
+  case classicFallbackFailed(ClassicFallbackFailure)
 
   public var errorDescription: String? { description }
 
@@ -145,6 +149,8 @@ public enum SessionError: Error, Equatable, Sendable, LocalizedError, CustomStri
       "Headphone session is not ready"
     case .unexpected(let detail):
       "Unexpected session failure: \(detail)"
+    case .classicFallbackFailed(let failure):
+      "Classic RFCOMM fallback failed: \(failure)"
     }
   }
 }
@@ -169,6 +175,9 @@ public struct SessionSnapshot: Equatable, Sendable {
   /// (QC-18). Cleared/reset on reconnect; disconnect/shutdown never leaves a
   /// stale pairing stage active.
   public let pairingStatus: PairingStatus
+  /// Last Classic RFCOMM fallback failure observed for the current attempt
+  /// (QC-24). Cleared on the next fresh activation or successful connect.
+  public let lastFallbackFailure: ClassicFallbackFailure?
 
   public init(
     state: SessionState,
@@ -177,7 +186,8 @@ public struct SessionSnapshot: Equatable, Sendable {
     lastError: SessionError?,
     connectionGeneration: UInt64 = 0,
     audioSourceRoutingCapability: RoutingCapability = .unknown,
-    pairingStatus: PairingStatus = .initial
+    pairingStatus: PairingStatus = .initial,
+    lastFallbackFailure: ClassicFallbackFailure? = nil
   ) {
     self.state = state
     self.deviceInfo = deviceInfo
@@ -186,5 +196,12 @@ public struct SessionSnapshot: Equatable, Sendable {
     self.connectionGeneration = connectionGeneration
     self.audioSourceRoutingCapability = audioSourceRoutingCapability
     self.pairingStatus = pairingStatus
+    self.lastFallbackFailure = lastFallbackFailure
+  }
+
+  /// Active transport kind derived from the ready link's redacted diagnostics.
+  public var transportKind: TransportKind {
+    guard deviceInfo != nil else { return .unknown }
+    return TransportKind(transport: deviceInfo?.diagnostics.transport)
   }
 }

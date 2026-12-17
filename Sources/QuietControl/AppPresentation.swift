@@ -701,6 +701,8 @@ struct DeviceHeaderPresentation: Equatable, Sendable {
         return L10n.headerFailedProtocolStatus(detail: detail)
       case .unexpected(let detail):
         return L10n.headerFailedUnexpectedStatus(detail: detail)
+      case .classicFallback(let failure):
+        return L10n.headerClassicFallbackStatus(ConnectionSettingsPresentation.describe(failure))
       }
     }
   }
@@ -891,6 +893,7 @@ struct OnboardingPresentation: Equatable, Sendable {
     case capabilityProbeFailed
     case protocolViolation
     case unexpected
+    case classicFallback
     case ready
   }
 
@@ -1100,6 +1103,20 @@ struct OnboardingPresentation: Equatable, Sendable {
         title: L10n.onboardingFailedUnexpectedTitle,
         message: L10n.onboardingFailedUnexpectedMessage(detail: detail),
         guidance: L10n.onboardingFailedUnexpectedGuidance,
+        showsProgress: false,
+        showsRetry: true,
+        retryEnabled: true,
+        showsOpenBluetoothSettings: false
+      )
+
+    case .classicFallback(let failure):
+      return OnboardingPresentation(
+        kind: .classicFallback,
+        systemImage: "exclamationmark.triangle",
+        title: L10n.connectionOnboardingTitle,
+        message: L10n.connectionOnboardingMessage(
+          ConnectionSettingsPresentation.describe(failure)),
+        guidance: L10n.connectionOnboardingGuidance,
         showsProgress: false,
         showsRetry: true,
         retryEnabled: true,

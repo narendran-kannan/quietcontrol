@@ -5,16 +5,19 @@ import Testing
 @testable import QuietControl
 
 /// Views, `AppModel`, `AppPresentation`, and the app entry point must stay
-/// free of direct CoreBluetooth/IOBluetooth/BmapBLE imports; only the BLE
-/// connection adapter (`BLEHeadphoneConnectionFactory.swift`) may import
-/// `BmapBLE`/CoreBluetooth.
+/// free of direct CoreBluetooth/IOBluetooth/BmapBLE/BmapRFCOMM imports; only
+/// the connection adapter files may import their transport modules:
+/// - `BLEHeadphoneConnectionFactory.swift` may import `BmapBLE`;
+/// - `ClassicHeadphoneConnectionFactory.swift` may import `BmapRFCOMM`.
+/// Neither app adapter imports CoreBluetooth/IOBluetooth directly.
 @Test func quietControlViewsAndModelDoNotImportBluetoothFrameworks() throws {
   let repositoryRoot = URL(filePath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .deletingLastPathComponent()
   let appSources = repositoryRoot.appending(path: "Sources/QuietControl")
-  let allowedAdapter = "BLEHeadphoneConnectionFactory.swift"
+  let allowedBLEAdapter = "BLEHeadphoneConnectionFactory.swift"
+  let allowedRFCOMMAdapter = "ClassicHeadphoneConnectionFactory.swift"
   let fileManager = FileManager.default
 
   guard let enumerator = fileManager.enumerator(
@@ -28,7 +31,6 @@ import Testing
 
   var scanned = 0
   for case let file as URL in enumerator where file.pathExtension == "swift" {
-    if file.lastPathComponent == allowedAdapter { continue }
     let contents = try String(contentsOf: file, encoding: .utf8)
     // Ignore doc/line comments when checking for direct API usage.
     let code = contents
@@ -39,11 +41,21 @@ import Testing
       }
       .joined(separator: "\n")
     let source = code.lowercased()
-    for framework in ["corebluetooth", "iobluetooth", "bmapble", "coreaudio"] {
+    for framework in ["corebluetooth", "iobluetooth", "coreaudio"] {
       #expect(
         !source.contains("import \(framework)"),
         "\(file.lastPathComponent) must not import \(framework)"
       )
+    }
+    if file.lastPathComponent != allowedBLEAdapter {
+      #expect(
+        !source.contains("import bmapble"),
+        "\(file.lastPathComponent) must not import BmapBLE")
+    }
+    if file.lastPathComponent != allowedRFCOMMAdapter {
+      #expect(
+        !source.contains("import bmaprfcomm"),
+        "\(file.lastPathComponent) must not import BmapRFCOMM")
     }
     #expect(
       !source.contains("cbcentralmanager"),
@@ -52,6 +64,90 @@ import Testing
     scanned += 1
   }
   #expect(scanned > 0, "Expected QuietControl Swift sources to be scanned")
+}
+
+/// QC-24: `BmapRFCOMM` owns IOBluetooth and must stay free of CoreBluetooth/
+/// BmapBLE; `BmapBLE` stays free of IOBluetooth/BmapRFCOMM; the Foundation
+/// modules and MacAudio stay free of both Bluetooth transport modules.
+@Test func bluetoothFrameworkImportsStayIsolatedToTheirModules() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let sources = repositoryRoot.appending(path: "Sources")
+  let fileManager = FileManager.default
+
+  func swiftFiles(in module: String) throws -> [URL] {
+    let directory = sources.appending(path: module)
+    guard
+      let enumerator = fileManager.enumerator(
+        at: directory,
+        includingPropertiesForKeys: [.isRegularFileKey],
+        options: [.skipsHiddenFiles]
+      )
+    else {
+      return []
+    }
+    var files: [URL] = []
+    for case let file as URL in enumerator where file.pathExtension == "swift" {
+      files.append(file)
+    }
+    return files
+  }
+
+  // BmapRFCOMM may import IOBluetooth, never CoreBluetooth/BmapBLE.
+  let rfcommFiles = try swiftFiles(in: "BmapRFCOMM")
+  #expect(!rfcommFiles.isEmpty)
+  var rfcommImportsIOBluetooth = false
+  for file in rfcommFiles {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    if contents.contains("import IOBluetooth") {
+      rfcommImportsIOBluetooth = true
+    }
+    for forbidden in ["CoreBluetooth", "BmapBLE", "SwiftUI", "AppKit", "CoreAudio"] {
+      #expect(
+        !contents.contains("import \(forbidden)"),
+        "BmapRFCOMM/\(file.lastPathComponent) must not import \(forbidden)")
+    }
+  }
+  #expect(rfcommImportsIOBluetooth, "BmapRFCOMM production adapter should import IOBluetooth")
+
+  // BmapBLE stays CoreBluetooth-only (no IOBluetooth/BmapRFCOMM).
+  for file in try swiftFiles(in: "BmapBLE") {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    for forbidden in ["IOBluetooth", "BmapRFCOMM"] {
+      #expect(
+        !contents.contains("import \(forbidden)"),
+        "BmapBLE/\(file.lastPathComponent) must not import \(forbidden)")
+    }
+  }
+
+  // Foundation-only modules and MacAudio never import Bluetooth frameworks.
+  let nonBluetoothModules = [
+    "BmapCore", "BmapLink", "BmapSession", "VirtualHeadphone",
+    "QuietControlAutomation", "QuietControlCLI", "MacAudio",
+    "QuietControlProbeCore", "QuietControlWidget",
+  ]
+  for module in nonBluetoothModules {
+    for file in try swiftFiles(in: module) {
+      let contents = try String(contentsOf: file, encoding: .utf8)
+      for forbidden in ["CoreBluetooth", "IOBluetooth", "BmapBLE", "BmapRFCOMM"] {
+        #expect(
+          !contents.contains("import \(forbidden)"),
+          "\(module)/\(file.lastPathComponent) must not import \(forbidden)")
+      }
+    }
+  }
+  // The read-only probe intentionally links BmapBLE (never raw Bluetooth
+  // frameworks or the optional BmapRFCOMM fallback).
+  for file in try swiftFiles(in: "QuietControlProbe") {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    for forbidden in ["CoreBluetooth", "IOBluetooth", "BmapRFCOMM"] {
+      #expect(
+        !contents.contains("import \(forbidden)"),
+        "QuietControlProbe/\(file.lastPathComponent) must not import \(forbidden)")
+    }
+  }
 }
 
 /// Foundation-only modules must not import CoreAudio/MacAudio; CoreAudio stays
@@ -106,17 +202,23 @@ import Testing
 @Test func productionModelAndMenuBarPresentationDoNotCreateCentralAtLaunch() async {
   let factory = BLEHeadphoneConnectionFactory()
   #expect(factory.hasCreatedCentral == false)
+  let rfcommFactory = RFCOMMHeadphoneConnectionFactory()
+  #expect(rfcommFactory.hasCreatedCentral == false)
 
   let idle = MenuBarPresentation.make(
     for: .idle, battery: BatteryStatus.empty)
   #expect(idle.percentageText == nil)
   #expect(factory.hasCreatedCentral == false)
+  #expect(rfcommFactory.hasCreatedCentral == false)
 
   let model = AppModel()
   #expect(model.state == .idle)
   #expect(model.menuBar.percentageText == nil)
   #expect(model.header.battery.isUnavailable)
+  #expect(model.connectionSettings.classicFallbackEnabled == false)
+  #expect(model.connectionSettingsPresentation.activeTransportText == L10n.connectionTransportNotActive)
   #expect(factory.hasCreatedCentral == false)
+  #expect(rfcommFactory.hasCreatedCentral == false)
   await model.shutdown()
 }
 

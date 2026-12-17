@@ -10,6 +10,8 @@
 //   VirtualHeadphone Foundation + BmapCore/BmapLink (no Bluetooth imports);
 //                deterministic in-memory BMAP headphone simulator for tests.
 //   BmapBLE      CoreBluetooth + BmapCore.
+//   BmapRFCOMM   IOBluetooth + Foundation + BmapCore; optional Classic fallback
+//                transport (no CoreBluetooth/BmapBLE imports).
 //   MacAudio     CoreAudio + Foundation + BmapCore (no Bluetooth/CoreBluetooth/
 //                IOBluetooth/BmapLink/BmapSession/SwiftUI imports).
 //   QuietControlAutomation Foundation only; shared URL grammar, CLI parser/driver,
@@ -44,6 +46,7 @@ let package = Package(
   .library(name: "BmapSession", targets: ["BmapSession"]),
   .library(name: "VirtualHeadphone", targets: ["VirtualHeadphone"]),
   .library(name: "BmapBLE", targets: ["BmapBLE"]),
+  .library(name: "BmapRFCOMM", targets: ["BmapRFCOMM"]),
   .library(name: "MacAudio", targets: ["MacAudio"]),
   .library(name: "QuietControlAutomation", targets: ["QuietControlAutomation"]),
 
@@ -67,6 +70,7 @@ let package = Package(
   .target(name: "BmapSession", dependencies: ["BmapCore", "BmapLink"]),
   .target(name: "VirtualHeadphone", dependencies: ["BmapCore", "BmapLink"]),
   .target(name: "BmapBLE", dependencies: ["BmapCore"]),
+  .target(name: "BmapRFCOMM", dependencies: ["BmapCore"]),
   .target(name: "MacAudio", dependencies: ["BmapCore"]),
   .target(name: "QuietControlAutomation"),
   .target(name: "QuietControlProbeCore", dependencies: ["BmapCore"]),
@@ -76,7 +80,8 @@ let package = Package(
   .executableTarget(
     name: "QuietControl",
     dependencies: [
-      "BmapCore", "BmapLink", "BmapSession", "BmapBLE", "MacAudio", "QuietControlAutomation",
+      "BmapCore", "BmapLink", "BmapSession", "BmapBLE", "BmapRFCOMM", "MacAudio",
+      "QuietControlAutomation",
     ],
     resources: [.process("Resources")]
   ),
@@ -108,6 +113,12 @@ let package = Package(
     name: "BmapBLETests", dependencies: ["BmapBLE", "BmapCore", "BmapLink", "VirtualHeadphone"],
     swiftSettings: testSwiftSettings),
   .testTarget(
+    name: "BmapRFCOMMTests",
+    dependencies: [
+      "BmapRFCOMM", "BmapCore", "BmapLink", "BmapSession", "VirtualHeadphone",
+    ],
+    swiftSettings: testSwiftSettings),
+  .testTarget(
     name: "MacAudioTests", dependencies: ["MacAudio", "BmapCore"], swiftSettings: testSwiftSettings),
   .testTarget(
     name: "QuietControlAutomationTests", dependencies: ["QuietControlAutomation"],
@@ -116,7 +127,7 @@ let package = Package(
     name: "QuietControlTests",
     dependencies: [
       "QuietControl", "QuietControlAutomation", "BmapCore", "BmapLink", "BmapSession", "BmapBLE",
-      "MacAudio", "VirtualHeadphone",
+      "BmapRFCOMM", "MacAudio", "VirtualHeadphone",
     ],
     swiftSettings: testSwiftSettings),
   ],

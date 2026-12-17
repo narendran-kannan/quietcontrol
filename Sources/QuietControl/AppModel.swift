@@ -47,6 +47,8 @@ protocol HeadphoneSessionControlling: Sendable {
   func panelDidClose() async
   func deactivate() async
   func shutdown() async
+  func setClassicFallbackEnabled(_ enabled: Bool) async
+  func connectViaClassic() async
 }
 
 /// Thin adapter exposing `HeadphoneSession` through the async protocol above.
@@ -189,6 +191,14 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
   func shutdown() async {
     await session.shutdown()
   }
+
+  func setClassicFallbackEnabled(_ enabled: Bool) async {
+    await session.setClassicFallbackEnabled(enabled)
+  }
+
+  func connectViaClassic() async {
+    await session.connectViaClassic()
+  }
 }
 
 /// UI bridge between SwiftUI and `HeadphoneSession` (QC-10 shell, QC-11
@@ -214,6 +224,7 @@ final class AppModel {
   private(set) var deviceInfo: DeviceInfo?
   private(set) var capabilities: DeviceCapabilities?
   private(set) var lastError: SessionError?
+  private(set) var lastFallbackFailure: ClassicFallbackFailure?
   private(set) var battery: BatteryStatus = .empty
   private(set) var isRefreshingBattery = false
   private(set) var listeningModeStatus: ListeningModeStatus = .empty
@@ -246,6 +257,12 @@ final class AppModel {
   private(set) var ruleEditorError: RuleValidationError?
   private(set) var runningApps: [RunningAppOption] = []
 
+  // MARK: Connection settings (QC-24)
+
+  var connectionSettings: ConnectionSettings = .default
+  var connectionStoreError: String?
+  var showingConnectionSettings = false
+
   // MARK: App/panel state
 
   private(set) var panelOpen = false
@@ -265,8 +282,9 @@ final class AppModel {
   let about: AboutInfo
   let launchAtLogin: LaunchAtLoginManager
 
-  @ObservationIgnored private let session: any HeadphoneSessionControlling
+  @ObservationIgnored let session: any HeadphoneSessionControlling
   @ObservationIgnored private let customPresetStore: any CustomEQPresetStoring
+  @ObservationIgnored let connectionSettingsStore: any ConnectionSettingsStoring
   @ObservationIgnored private let ruleStore: any RuleStoring
   @ObservationIgnored let ruleEngine: RuleEngine
   @ObservationIgnored let smartEQ: SmartEQController
@@ -528,11 +546,19 @@ final class AppModel {
     automationReadyTimeout: Duration = .seconds(8),
     smartEQStore: any SmartEQStoring = InMemorySmartEQStore(),
     smartEQDebounce: Duration = .milliseconds(1500),
-    smartEQPollInterval: Duration = .seconds(8)
+    smartEQPollInterval: Duration = .seconds(8),
+    connectionSettingsStore: any ConnectionSettingsStoring = InMemoryConnectionSettingsStore()
   ) {
     self.session = session
     self.customPresetStore = customPresetStore
+    self.connectionSettingsStore = connectionSettingsStore
     self.ruleStore = ruleStore
+    let loadedConnectionSettings = connectionSettingsStore.load()
+    self.connectionSettings = loadedConnectionSettings.settings
+    self.connectionStoreError = loadedConnectionSettings.error
+    if let error = loadedConnectionSettings.error {
+      log("Connection settings error: \(error)")
+    }
     self.hotkeyStore = hotkeyStore
     let loadedHotkeys = hotkeyStore.load()
     self.hotkeyConfiguration = loadedHotkeys.configuration
@@ -623,15 +649,27 @@ final class AppModel {
       }
     }
     hotkeyRegistrationStatuses = hotkeyManager.apply(hotkeyConfiguration).statuses
+    if loadedConnectionSettings.settings.classicFallbackEnabled {
+      Task { [session] in
+        await session.setClassicFallbackEnabled(true)
+      }
+    }
   }
 
-  /// Production model backed by `HeadphoneSession` + `BmapBLE`. Creating the
-  /// model does not create a `CBCentralManager`; the BLE central is created
-  /// lazily only when the panel opens and the session connects. Launch at
-  /// Login only reads `SMAppService.mainApp.status` here; it never registers
-  /// or prompts automatically.
+  /// Production model backed by `HeadphoneSession` + `BmapBLE` (primary) and
+  /// optional `BmapRFCOMM` Classic fallback (QC-24). Creating the model does
+  /// not create a `CBCentralManager` or touch IOBluetooth; both adapters are
+  /// inert until an explicit connect attempt under the selection policy.
+  /// Launch at Login only reads `SMAppService.mainApp.status` here; it never
+  /// registers or prompts automatically.
   convenience init() {
-    let session = HeadphoneSession(connectionFactory: BLEHeadphoneConnectionFactory())
+    let connectionStore = FileConnectionSettingsStore.defaultStore()
+    let loadedConnection = connectionStore.load()
+    let session = HeadphoneSession(
+      connectionFactory: BLEHeadphoneConnectionFactory(),
+      classicConnectionFactory: RFCOMMHeadphoneConnectionFactory(),
+      classicFallbackEnabled: loadedConnection.settings.classicFallbackEnabled
+    )
     let launchAtLogin = LaunchAtLoginManager(service: SMAppServiceLaunchAtLoginService())
     self.init(
       session: LiveHeadphoneSession(session: session),
@@ -651,7 +689,8 @@ final class AppModel {
       widgetSnapshotStore: FileWidgetSnapshotStore.defaultStore(),
       widgetReloader: WidgetKitWidgetReloader(),
       automationReadyTimeout: .seconds(8),
-      smartEQStore: FileSmartEQStore.defaultStore()
+      smartEQStore: FileSmartEQStore.defaultStore(),
+      connectionSettingsStore: connectionStore
     )
   }
 
@@ -700,6 +739,7 @@ final class AppModel {
     deviceInfo = snapshot.deviceInfo
     capabilities = snapshot.capabilities
     lastError = snapshot.lastError
+    lastFallbackFailure = snapshot.lastFallbackFailure
     currentConnectionGeneration = snapshot.connectionGeneration
 
     let wasReady: Bool

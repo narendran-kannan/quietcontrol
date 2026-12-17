@@ -457,6 +457,43 @@ import Testing
     "about.documentation",
     "about.acknowledgements",
     "about.close",
+    "footer.connectionButton",
+    "footer.connectionButtonHelp",
+    "footer.connectionButtonAccessibilityLabel",
+    "connection.title",
+    "connection.subtitle",
+    "connection.accessibilityLabel",
+    "connection.closeButton",
+    "connection.closeHelp",
+    "connection.toggle.title",
+    "connection.toggle.help",
+    "connection.toggle.on",
+    "connection.toggle.off",
+    "connection.tradeoff",
+    "connection.persistence",
+    "connection.diagnostics.title",
+    "connection.activeTransport.label",
+    "connection.activeTransport.ble",
+    "connection.activeTransport.rfcomm",
+    "connection.activeTransport.unknown",
+    "connection.activeTransport.notActive",
+    "connection.lastFallback.label",
+    "connection.lastFallback.none",
+    "connection.explicitNote",
+    "connection.connectViaClassicButton",
+    "connection.connectViaClassicHelp",
+    "connection.storeCorruptFormat",
+    "connection.storeSaveFailedFormat",
+    "connection.failure.channelBusy",
+    "connection.failure.refusedFormat",
+    "connection.failure.notPaired",
+    "connection.failure.channelUnavailableFormat",
+    "connection.failure.timeoutFormat",
+    "connection.failure.unavailableFormat",
+    "connection.onboarding.title",
+    "connection.onboarding.messageFormat",
+    "connection.onboarding.guidance",
+    "header.status.classicFallbackFormat",
   ]
   for key in requiredKeys {
     #expect(dictionary[key] != nil, "missing key \(key)")
@@ -658,4 +695,36 @@ import Testing
   #expect(L10n.launchAtLoginAccessibility("On").contains("On"))
   #expect(L10n.aboutAcknowledgements == "Acknowledgements")
   #expect(L10n.aboutAcknowledgements.contains("Acknowledgements"))
+
+  // QC-24 Connection settings / Classic RFCOMM fallback copy.
+  #expect(L10n.footerConnectionButton == "Connection")
+  #expect(L10n.footerConnectionButtonHelp.contains("Classic fallback"))
+  #expect(L10n.footerConnectionButtonAccessibilityLabel.contains("Connection"))
+  #expect(L10n.connectionTitle == "Connection")
+  #expect(L10n.connectionSubtitle.contains("Bluetooth Low Energy first"))
+  #expect(L10n.connectionToggleTitle == "Allow Classic fallback (RFCOMM)")
+  #expect(L10n.connectionToggleHelp.contains("Off by default"))
+  #expect(L10n.connectionToggleOn == "On")
+  #expect(L10n.connectionToggleOff == "Off")
+  #expect(L10n.connectionTradeoffNote.contains("wake the headphones"))
+  #expect(L10n.connectionTradeoffNote.contains("Bose app"))
+  #expect(L10n.connectionPersistenceNote.contains("connection.json"))
+  #expect(L10n.connectionTransportBLE.contains("Bluetooth LE"))
+  #expect(L10n.connectionTransportRFCOMM.contains("RFCOMM"))
+  #expect(L10n.connectionTransportNotActive.contains("No active connection"))
+  #expect(L10n.connectionLastFallbackNone == "None")
+  #expect(L10n.connectionConnectViaClassicButton == "Connect via Classic")
+  #expect(L10n.connectionFailureChannelBusy.contains("Quit the Bose app"))
+  #expect(L10n.connectionFailureChannelBusy.contains("Bluetooth LE"))
+  #expect(L10n.connectionFailureNotPaired.contains("not paired"))
+  #expect(L10n.connectionFailureRefused("x").contains("x"))
+  #expect(L10n.connectionFailureChannelUnavailable("x").contains("x"))
+  #expect(L10n.connectionFailureTimeout("open").contains("open"))
+  #expect(L10n.connectionFailureUnavailable("x").contains("x"))
+  #expect(L10n.connectionStoreCorrupt("bad").contains("bad"))
+  #expect(L10n.connectionStoreSaveFailed("bad").contains("bad"))
+  #expect(L10n.connectionOnboardingTitle.contains("Classic Bluetooth"))
+  #expect(L10n.connectionOnboardingMessage("busy").contains("busy"))
+  #expect(L10n.connectionOnboardingGuidance.contains("Quit the Bose app"))
+  #expect(L10n.headerClassicFallbackStatus("busy").contains("busy"))
 }

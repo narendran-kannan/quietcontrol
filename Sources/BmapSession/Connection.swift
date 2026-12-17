@@ -88,6 +88,12 @@ public enum HeadphoneConnectionError: Error, Equatable, Sendable, LocalizedError
   case cancelled
   case connectionFailed(String)
   case transportClosed
+  case classicChannelBusy
+  case classicConnectionRefused(String)
+  case classicNotPaired
+  case classicChannelUnavailable(String)
+  case classicTimeout(operation: String)
+  case classicUnavailable(String)
 
   public var errorDescription: String? { description }
 
@@ -111,6 +117,18 @@ public enum HeadphoneConnectionError: Error, Equatable, Sendable, LocalizedError
       "Connection failed: \(detail)"
     case .transportClosed:
       "Transport closed unexpectedly"
+    case .classicChannelBusy:
+      "Classic RFCOMM channel is busy"
+    case .classicConnectionRefused(let detail):
+      "Classic RFCOMM connection refused: \(detail)"
+    case .classicNotPaired:
+      "Headphones are not paired for Classic Bluetooth"
+    case .classicChannelUnavailable(let detail):
+      "Classic RFCOMM channel unavailable: \(detail)"
+    case .classicTimeout(let operation):
+      "Timed out during Classic RFCOMM \(operation)"
+    case .classicUnavailable(let detail):
+      "Classic Bluetooth unavailable: \(detail)"
     }
   }
 }

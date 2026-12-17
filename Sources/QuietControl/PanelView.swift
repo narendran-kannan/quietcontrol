@@ -2754,10 +2754,21 @@ struct FooterView: View {
         .accessibilityIdentifier("footer.hotkeysButton")
       }
 
-      // Rules/About/Quit sit on their own row so none of the footer labels
-      // get squeezed or clipped in the 340pt panel.
+      // Connection/Rules/About/Quit sit on their own row so none of the
+      // footer labels get squeezed or clipped in the 340pt panel.
       HStack(spacing: 10) {
         Spacer(minLength: 4)
+
+        Button {
+          model.showConnectionSettings()
+        } label: {
+          Label(L10n.footerConnectionButton, systemImage: "antenna.radiowaves.left.and.right")
+        }
+        .buttonStyle(.borderless)
+        .help(L10n.footerConnectionButtonHelp)
+        .accessibilityLabel(Text(L10n.footerConnectionButtonAccessibilityLabel))
+        .accessibilityHint(Text(L10n.footerConnectionButtonHelp))
+        .accessibilityIdentifier("connection.button")
 
         Button {
           model.showRules()
@@ -2808,6 +2819,14 @@ struct FooterView: View {
       )
     ) {
       HotkeysView(model: model)
+    }
+    .sheet(
+      isPresented: Binding(
+        get: { model.showingConnectionSettings },
+        set: { model.setConnectionSettingsPresented($0) }
+      )
+    ) {
+      ConnectionSettingsView(model: model)
     }
   }
 }

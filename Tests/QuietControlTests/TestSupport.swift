@@ -1790,6 +1790,14 @@ actor FakeSession: HeadphoneSessionControlling {
       ))
   }
 
+  func setClassicFallbackEnabled(_ enabled: Bool) async {
+    callLog.append("setClassicFallbackEnabled:\(enabled)")
+  }
+
+  func connectViaClassic() async {
+    callLog.append("connectViaClassic")
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -1837,7 +1845,8 @@ actor FakeSession: HeadphoneSessionControlling {
     capabilities: DeviceCapabilities? = nil,
     lastError: SessionError? = nil,
     connectionGeneration: UInt64 = 0,
-    pairingStatus: PairingStatus? = nil
+    pairingStatus: PairingStatus? = nil,
+    lastFallbackFailure: ClassicFallbackFailure? = nil
   ) {
     emit(
       SessionSnapshot(
@@ -1846,7 +1855,8 @@ actor FakeSession: HeadphoneSessionControlling {
         capabilities: capabilities,
         lastError: lastError,
         connectionGeneration: connectionGeneration,
-        pairingStatus: pairingStatus ?? .initial
+        pairingStatus: pairingStatus ?? .initial,
+        lastFallbackFailure: lastFallbackFailure
       )
     )
   }

@@ -79,6 +79,7 @@ public actor HeadphoneSession {
   private var _deviceInfo: DeviceInfo?
   private var _capabilities: DeviceCapabilities?
   private var _lastError: SessionError?
+  private var _lastFallbackFailure: ClassicFallbackFailure?
   private var _audioSourceRoutingCapability: RoutingCapability = .unknown
   private var _pairingStatus: PairingStatus = .initial
   private var currentLinkGeneration: UInt64 = 0
@@ -87,6 +88,7 @@ public actor HeadphoneSession {
   public var deviceInfo: DeviceInfo? { _deviceInfo }
   public var capabilities: DeviceCapabilities? { _capabilities }
   public var lastError: SessionError? { _lastError }
+  public var lastFallbackFailure: ClassicFallbackFailure? { _lastFallbackFailure }
   public var pairingStatus: PairingStatus { _pairingStatus }
   /// Generation of the currently attached link, or `0` when none is attached.
   public var connectionGeneration: UInt64 {
@@ -101,13 +103,17 @@ public actor HeadphoneSession {
       lastError: _lastError,
       connectionGeneration: connectionGeneration,
       audioSourceRoutingCapability: _audioSourceRoutingCapability,
-      pairingStatus: _pairingStatus
+      pairingStatus: _pairingStatus,
+      lastFallbackFailure: _lastFallbackFailure
     )
   }
 
   // MARK: - Dependencies
 
   private let connectionFactory: any HeadphoneConnectionFactory
+  private let classicConnectionFactory: (any HeadphoneConnectionFactory)?
+  private var classicFallbackEnabled: Bool
+  private var explicitClassicNextAttempt = false
   private let clock: any BmapClock
   private let configuration: SessionConfiguration
   private let capabilityOverrides: [UInt16: DeviceCapabilityOverride]
@@ -171,6 +177,8 @@ public actor HeadphoneSession {
 
   public init(
     connectionFactory: any HeadphoneConnectionFactory,
+    classicConnectionFactory: (any HeadphoneConnectionFactory)? = nil,
+    classicFallbackEnabled: Bool = false,
     clock: any BmapClock = BmapSystemClock(),
     configuration: SessionConfiguration = SessionConfiguration(),
     capabilityOverrides: [UInt16: DeviceCapabilityOverride] = [:],
@@ -179,6 +187,8 @@ public actor HeadphoneSession {
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.connectionFactory = connectionFactory
+    self.classicConnectionFactory = classicConnectionFactory
+    self.classicFallbackEnabled = classicFallbackEnabled && classicConnectionFactory != nil
     self.clock = clock
     self.configuration = configuration
     self.capabilityOverrides = capabilityOverrides
@@ -264,6 +274,43 @@ public actor HeadphoneSession {
       return
     }
     log(.info, "retryNow requested")
+    beginFreshActivation()
+  }
+
+  /// Updates the opt-in Classic RFCOMM fallback preference (QC-24). The new
+  /// preference is evaluated when the next connection attempt starts: it
+  /// never tears down an active link and never opens RFCOMM when disabled.
+  public func setClassicFallbackEnabled(_ enabled: Bool) {
+    let effective = enabled && classicConnectionFactory != nil
+    classicFallbackEnabled = effective
+    if !effective {
+      explicitClassicNextAttempt = false
+    }
+    log(
+      .info,
+      "Classic RFCOMM fallback \(effective ? "enabled (next activation/reconnect)" : "disabled")")
+  }
+
+  /// Explicit "Connect via Classic" action from diagnostics. Requires the
+  /// fallback setting to be enabled; attempts RFCOMM only (no BLE attempt)
+  /// and tears down an existing link if needed. Applies to this activation
+  /// only; later reconnects return to the configured BLE-first policy.
+  public func connectViaClassic() async {
+    guard !isShutDown, classicFallbackEnabled, classicConnectionFactory != nil else {
+      log(.debug, "explicit Classic RFCOMM connect ignored (fallback disabled/unavailable)")
+      return
+    }
+    let panelWasOpen = isPanelOpen
+    log(.info, "explicit Classic RFCOMM connect requested")
+    if case .idle = _state {
+      explicitClassicNextAttempt = true
+      beginFreshActivation()
+      return
+    }
+    await stopLifecycle(clearLastError: true, reason: "switching to Classic RFCOMM")
+    guard !isShutDown else { return }
+    isPanelOpen = panelWasOpen
+    explicitClassicNextAttempt = true
     beginFreshActivation()
   }
 
@@ -1422,6 +1469,7 @@ public actor HeadphoneSession {
   private func beginFreshActivation() {
     isActivated = true
     _lastError = nil
+    _lastFallbackFailure = nil
     _deviceInfo = nil
     _capabilities = nil
     _audioSourceRoutingCapability = .unknown
@@ -1444,6 +1492,7 @@ public actor HeadphoneSession {
     activeAudioSourceSwitchToken = nil
     activeAudioSourceSwitchControl?.cancel()
     activeAudioSourceSwitchControl = nil
+    explicitClassicNextAttempt = false
     _audioSourceRoutingCapability = .unknown
     _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
     failAllLinkOperationWaiters(SessionError.notReady)
@@ -1454,6 +1503,7 @@ public actor HeadphoneSession {
     _capabilities = nil
     if clearLastError {
       _lastError = nil
+      _lastFallbackFailure = nil
     }
     setState(.idle)
     log(.info, "session \(reason)")
@@ -1573,15 +1623,16 @@ public actor HeadphoneSession {
 
     let token = UUID()
     activeAttemptToken = token
-    log(.debug, "connect attempt \(descriptor.number) starting")
+    let policy = TransportSelectionPolicy(
+      allowClassicFallback: classicFallbackEnabled && classicConnectionFactory != nil,
+      explicitClassicOnly: explicitClassicNextAttempt
+    )
+    explicitClassicNextAttempt = false
+    log(
+      .debug,
+      "connect attempt \(descriptor.number) starting (\(policy.attempts.map(\.description).joined(separator: " -> ")))")
 
-    let result: Result<TransportConnection, Error>
-    do {
-      let connection = try await connectionFactory.connect(timeout: configuration.connectTimeout)
-      result = .success(connection)
-    } catch {
-      result = .failure(error)
-    }
+    let result = await connectWithSelection(policy: policy)
 
     let stale =
       epoch != attemptEpoch || !isActivated || isShutDown || Task.isCancelled
@@ -1618,6 +1669,82 @@ public actor HeadphoneSession {
         token: token
       )
     }
+  }
+
+  /// Runs the pure selection policy's attempts in order. BLE is primary;
+  /// Classic RFCOMM is attempted at most once, only after a non-cancellation
+  /// BLE failure (or as the explicit single attempt). Classic failures are
+  /// recorded for diagnostics and returned as typed errors so the session maps
+  /// them to terminal `.failed` state without automatic retry loops.
+  private func connectWithSelection(
+    policy: TransportSelectionPolicy
+  ) async -> Result<TransportConnection, Error> {
+    var lastPrimaryError: HeadphoneConnectionError?
+    for attempt in policy.attempts {
+      let factory: any HeadphoneConnectionFactory
+      switch attempt {
+      case .bluetoothLE:
+        factory = connectionFactory
+      case .classicRFCOMM:
+        guard let classicConnectionFactory else {
+          return .failure(HeadphoneConnectionError.classicUnavailable("Classic fallback is not configured"))
+        }
+        factory = classicConnectionFactory
+      }
+      do {
+        let connection = try await factory.connect(timeout: configuration.connectTimeout)
+        _lastFallbackFailure = nil
+        return .success(connection)
+      } catch {
+        if Task.isCancelled || error is CancellationError {
+          return .failure(HeadphoneConnectionError.cancelled)
+        }
+        let mapped = Self.mapConnectionFactoryError(error)
+        let preservedPrimaryError: Error? =
+          (error is HeadphoneConnectionError) ? nil : error
+        switch attempt {
+        case .bluetoothLE:
+          if policy.shouldTryClassicAfter(mapped) {
+            lastPrimaryError = mapped
+            log(
+              .info,
+              "Bluetooth LE connect failed (\(mapped.description)); trying Classic RFCOMM fallback")
+            continue
+          }
+          return .failure(preservedPrimaryError ?? mapped)
+        case .classicRFCOMM:
+          let classicError: HeadphoneConnectionError
+          if mapped.classicFailure != nil {
+            classicError = mapped
+          } else {
+            classicError = .classicChannelUnavailable(mapped.description)
+          }
+          let failure =
+            classicError.classicFailure
+            ?? .channelUnavailable(classicError.description)
+          _lastFallbackFailure = failure
+          log(
+            .warning,
+            "Classic RFCOMM fallback failed: \(failure) (primary: \(lastPrimaryError?.description ?? "none"))")
+          return .failure(classicError)
+        }
+      }
+    }
+    if let lastPrimaryError {
+      return .failure(lastPrimaryError)
+    }
+    return .failure(
+      HeadphoneConnectionError.connectionFailed("no transport attempt was selected"))
+  }
+
+  private static func mapConnectionFactoryError(_ error: Error) -> HeadphoneConnectionError {
+    if let error = error as? HeadphoneConnectionError {
+      return error
+    }
+    if error is CancellationError {
+      return .cancelled
+    }
+    return .connectionFailed(String(describing: error))
   }
 
   // MARK: - Connection setup / read-only capability probing
@@ -1917,6 +2044,18 @@ public actor HeadphoneSession {
         return .transient(.connectionFailed(detail))
       case .transportClosed:
         return .transient(.transportClosed)
+      case .classicChannelBusy:
+        return classicClassified(.channelBusy)
+      case .classicConnectionRefused(let detail):
+        return classicClassified(.connectionRefused(detail))
+      case .classicNotPaired:
+        return classicClassified(.notPaired)
+      case .classicChannelUnavailable(let detail):
+        return classicClassified(.channelUnavailable(detail))
+      case .classicTimeout(let operation):
+        return classicClassified(.timeout(operation))
+      case .classicUnavailable(let detail):
+        return classicClassified(.unavailable(detail))
       }
     }
     if let error = error as? BmapLinkError {
@@ -1942,6 +2081,10 @@ public actor HeadphoneSession {
     }
     let detail = String(describing: error)
     return .failed(.unexpected(detail), .unexpected(detail))
+  }
+
+  private func classicClassified(_ failure: ClassicFallbackFailure) -> FailureClassification {
+    .failed(.classicFallback(failure), .classicFallbackFailed(failure))
   }
 
   private func handleConnectionFailure(_ error: Error, descriptor: AttemptDescriptor) {

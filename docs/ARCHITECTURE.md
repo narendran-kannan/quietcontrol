@@ -12,7 +12,8 @@ QuietControl (SwiftUI views + AppModel + AppKit status item/popover +
   ├── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
   │     └── BmapLink (single-flight request broker, events, timeouts)
   │           └── BmapTransport (raw BMAP packet bytes in both directions)
-  │                 ├── BmapBLE (CoreBluetooth, FEBE service)
+  │                 ├── BmapBLE (CoreBluetooth, FEBE service)        ← default
+  │                 ├── BmapRFCOMM (IOBluetooth, opt-in Classic fallback, QC-24)
   │                 └── VirtualHeadphone (Foundation-only in-memory simulator)
   └── MacAudio (CoreAudio HAL outputs, Bose matching, default switch, recovery)
         └── BmapCore (DeviceAddress only; no Bluetooth APIs)
@@ -21,7 +22,8 @@ BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
 
 `BmapCore`, `BmapLink`, `BmapSession`, `VirtualHeadphone`,
 `QuietControlAutomation`, and `QuietControlCLI` must not import CoreBluetooth or
-IOBluetooth; `QuietControlAutomation`/`QuietControlCLI` are Foundation-only (no
+IOBluetooth; `BmapBLE` owns CoreBluetooth only and `BmapRFCOMM` owns IOBluetooth
+only (each must not import the other transport module). `QuietControlAutomation`/`QuietControlCLI` are Foundation-only (no
 SwiftUI/AppKit/WidgetKit/AppIntents/Carbon/ServiceManagement). `QuietControlWidget`
 may import SwiftUI/WidgetKit and the Foundation-only `QuietControlAutomation`, but
 must not import Bluetooth/CoreAudio/AppKit/ServiceManagement. App Intents,
@@ -1473,6 +1475,131 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   track changes, audible/read-back Smart EQ mapped preset apply, disable
   fallback restore, manual-pause-next-track); no hardware verification is
   claimed here and issue #23 remains open/blocked/hardware-needed.
+
+## Optional Classic RFCOMM fallback (QC-24)
+
+- **Module/ownership:** `BmapRFCOMM` (`Sources/BmapRFCOMM`) depends only on
+  Foundation, `BmapCore`, and system `IOBluetooth`; it never imports
+  CoreBluetooth/`BmapBLE`. `BmapBLE` remains CoreBluetooth-only and never
+  imports IOBluetooth/`BmapRFCOMM`. Foundation modules (`BmapCore`, `BmapLink`,
+  `BmapSession`, `VirtualHeadphone`, `QuietControlAutomation`,
+  `QuietControlCLI`), `MacAudio`, and all app views/`AppModel`/presentation stay
+  free of CoreBluetooth/IOBluetooth. Only the app wiring adapters
+  (`BLEHeadphoneConnectionFactory.swift` imports `BmapBLE`;
+  `ClassicHeadphoneConnectionFactory.swift` imports `BmapRFCOMM`) bridge the
+  transport modules into `HeadphoneConnectionFactory`. Source guard tests and the
+  CI grep enforce these boundaries, including "IOBluetooth only in BmapRFCOMM"
+  and "CoreBluetooth only in BmapBLE".
+- **Byte/framing contract:** `BmapRFCOMMLink` (alias `RFCOMMTransport`) conforms
+  to `BmapTransport` with **no BLE LE segmentation** or extra framing byte:
+  `send(_:)` writes raw BMAP packet bytes (`[block, function, flags, length,
+  payload]`) unchanged; inbound RFCOMM byte chunks are fed through
+  `PacketStreamParser`, which handles partial/multiple packets/resync, and each
+  complete packet's encoded bytes are yielded on the unbounded
+  `AsyncStream<[UInt8]>` notification stream. `close()`/remote channel close
+  finish the stream exactly once, preserve the terminal error for later sends,
+  and release the single-client gate. `LinkDiagnostics.transport` is
+  `"rfcomm"` with channel/discovery provenance (`sdp` or `fallback-2`) and no
+  BLE advertised-name/peripheral identifiers.
+- **Pure/separable layers (unit-tested with no live Bluetooth):**
+  - `RFCOMMDeviceCatalog` + `StandardRFCOMMChannelResolver` select a paired
+    device by persisted address → persisted name → paired SPP service (`0x1101`)
+    → Bose-like paired device; channel comes from the SDP serial-port record
+    when valid (`1...30`), otherwise the documented fallback channel `2`.
+    `RFCOMTargetHint.bleIdentifier` is retained as context because macOS exposes
+    no public CoreBluetooth-UUID→Classic-address mapping; a persisted address/
+    name is required to target a specific non-Bose/SDP device. Missing/no paired
+    candidates map to `.notPaired`.
+  - `RFCOMMChannelOpening`/`RFCOMMChannel` abstract open/write/byte-callback/
+    close; `IOBluetoothRFCOMMChannelOpener`/`IOBluetoothChannel` implement async
+    `openRFCOMMChannelAsync` with explicit timeout (default
+    `BmapRFCOMM.defaultOpenTimeout = 6 s`, configurable; slightly longer than
+    the ~5 s busy failure so `kIOReturnError` surfaces as busy), task
+    cancellation cleanup, delegate read callbacks with early-byte buffering, and
+    `writeSync` that maps `kIOReturnUnderrun` to the retryable `.underrun`.
+  - `RFCOMMWritePolicy`/`RFCOMMWriteRetrier` retry only `.underrun` with a
+    bounded default schedule `[50 ms, 100 ms, 200 ms]` (4 total attempts) using
+    an injectable `RFCOOMSleeper`; other errors throw immediately with no retry.
+  - `RFCOMMClientGate` enforces one RFCOMM client at a time (default shared
+    gate) and releases on open failure or link close. `BmapRFCOMMCentral` is
+    inert at construction (no IOBluetooth calls until `connect`), resolves and
+    opens at most one channel per call, and caps the open timeout.
+  - `RFCOMMErrorMapping` maps `IOReturn`s purely: timeout, busy/exclusive,
+    underrun, not-open/closed, not-permitted/channel-unavailable, and generic
+    open errors (`kIOReturnError` after ≥3 s → `.channelBusy`; short → refused).
+    `RFCOMMError` carries busy/refused/timeout/not-paired/channel-unavailable/
+    underrun/in-progress/disconnected/closed cases.
+- **Transport selection/opt-in setting:** `HeadphoneSession` takes the existing
+  primary `connectionFactory` plus an optional `classicConnectionFactory` and
+  `classicFallbackEnabled` (default **false**). `TransportSelectionPolicy`
+  truth table: disabled → `[.bluetoothLE]` always (explicit Classic ignored, zero
+  IOBluetooth/RFCOMM attempts); enabled → `[.bluetoothLE, .classicRFCOMM]`
+  (BLE first, one immediate RFCOMM attempt only after a non-cancellation BLE
+  failure); enabled + explicit Classic → `[.classicRFCOMM]` only. There is no
+  retry loop: Classic failures map to terminal `.failed(.classicFallback(...))`
+  with `SessionSnapshot.lastFallbackFailure` and typed
+  `SessionError.classicFallbackFailed`; the session stops automatic reconnects.
+  `SessionSnapshot.transportKind` derives active `ble`/`rfcomm`/`unknown` from
+  ready `DeviceInfo.diagnostics.transport`. The same `BmapLink` broker/session
+  logic runs over both transports (verified through RFCOMM framing with
+  `VirtualHeadphone`). No RFCOMM open occurs at launch or while idle; opening
+  only follows a connect attempt after BLE failure or an explicit user action.
+  Preference changes (`setClassicFallbackEnabled`, `connectViaClassic`) apply on
+  the next activation/reconnect attempt (explicit Classic replaces an active
+  link and is one-shot; later reconnects return to BLE-first), with existing
+  generation/link/shutdown guards preserved. `ClassicHeadphoneConnectionFactory`
+  is lazy like the BLE adapter (no `BmapRFCOMMCentral`/IOBluetooth work before
+  `connect`) and maps `RFCOMMError` → typed `HeadphoneConnectionError` classic
+  cases.
+- **Settings/persistence and UI:** Connection preference persists locally as
+  versioned JSON at `Application Support/QuietControl/connection.json`
+  (`schemaVersion: 1`, `classicFallbackEnabled` default false); missing files
+  default off without error; corrupt/empty/unsupported-version files recover to
+  off with a visible store error. Explicit test `AppModel` initializers default
+  to `InMemoryConnectionSettingsStore`; production `AppModel()` wires
+  `FileConnectionSettingsStore` and passes the loaded preference into
+  `HeadphoneSession`. Footer row 2 adds a compact **Connection** button
+  (`connection.button`) opening a 430×480 `ConnectionSettingsView` sheet
+  (`connection.sheet`) with: off-by-default **Allow Classic fallback (RFCOMM)**
+  toggle (`connection.classicFallbackToggle`), trade-off explanation (may wake
+  headphones / bring up Classic audio / fails while Bose app/phone/other tool
+  holds the channel), persistence note, store error, diagnostics section
+  (`connection.activeTransport` = Bluetooth LE default / Classic RFCOMM /
+  unknown / no active connection; `connection.lastFallbackFailure`), explicit
+  **Connect via Classic** action (`connection.connectViaClassicButton`,
+  disabled unless fallback is enabled and not connecting), and Done
+  (`connection.closeButton`). Failed Classic fallback surfaces clear localized
+  copy in the header/onboarding card (`.classicFallback` kind) and diagnostics:
+  busy copy tells the user to quit the Bose app/other tool or use Bluetooth LE;
+  refused/not-paired/channel-unavailable/timeout/unavailable map to typed
+  localized strings. All copy is in `L10n` + `en.lproj/Localizable.strings`;
+  views/`AppModel`/presentation import no Bluetooth frameworks; no view-local
+  `@State` macros; bundle app/CLI/widget layout unchanged (new module is linked
+  into the app/CLI automatically).
+- **Tests:** new `BmapRFCOMMTests` cover write retry schedule/bounds/no-retry
+  with a recording fake sleeper, error mapping, device resolution
+  (address/name/SPP/Bose/fallback channel 2/busy/not-paired/powered-off),
+  raw-byte/no-segmentation framing, partial/multiple packet parsing, close
+  semantics, single-client gate, and full `BmapLink` GET/SETGET/START/status-
+  stream plus `HeadphoneSession` battery/mode/switch round-trips through a
+  `VirtualHeadphone` RFCOMM bridge delivering byte-by-byte/split chunks.
+  `BmapSessionTests/TransportSelectionSessionTests` cover the policy truth
+  table, fallback-disabled zero attempts, BLE-first→RFCOMM success, typed busy/
+  refused/not-paired terminal failures without retry loops, cancellation no
+  fallback, explicit Classic RFCOMM-only, preference switch on next
+  activation/reconnect, and generation guards. `QuietControlTests` cover
+  settings store persistence/corrupt recovery, AppModel+real-session+fake-
+  factory fallback disabled/enabled/explicit/busy-copy/no-loop flows,
+  diagnostics mirroring, localized strings/identifiers/onboarding/header copy,
+  and source guards/CI import rules.
+- **Limitations / hardware status:** Implementation verified with unit tests,
+  fake channels/factories, and VirtualHeadphone framing only. Real IOBluetooth
+  open/channel resolution, first-write underrun retry, busy/refusal when the
+  Bose app/phone holds the channel, battery/mode reads, mode switch over RFCOMM,
+  fallback-off zero-attempt observation, and Classic audio/headphone-wake side
+  effects are **not yet hardware-verified**; issue #24 remains open for
+  orchestrator smoke. RFCOMM is intentionally opt-in; BLE remains the default
+  and nothing is opened just to poll.
 
 ## Adding a scenario or test
 
