@@ -300,7 +300,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 0.01,
+    timeout: 0.2,
     traceEnabled: false,
     output: { lines.append($0) }
   )

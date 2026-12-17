@@ -254,8 +254,16 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   await harness.model.selectListeningMode(.immersion)
   #expect(harness.model.listeningModeStatus.pendingTarget == .aware)
   #expect(harness.model.listeningModeStatus.isSwitching)
-  #expect(
-    await headphone.sentPackets().filter { $0.operator == .start }.count == 1)
+  // The pending UI state is published before the session's START reaches the
+  // wire; wait for it so this count cannot race the send task under CI load.
+  let startDeadline = ContinuousClock.now + .seconds(2)
+  var startedPackets: [BmapPacket] = []
+  while ContinuousClock.now < startDeadline {
+    startedPackets = await headphone.sentPackets().filter { $0.operator == .start }
+    if !startedPackets.isEmpty { break }
+    try await Task.sleep(for: .milliseconds(1))
+  }
+  #expect(startedPackets.count == 1)
 
   clock.advance(by: .seconds(1))
   await first.value
