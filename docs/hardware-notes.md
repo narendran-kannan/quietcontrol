@@ -466,3 +466,37 @@ never recorded here.
   went to sleep (connected/mode/battery snapshot encoding is covered by
   Automation/AppModel tests). Temporary hotkey/snapshot files were removed after
   smoke; no rules remain.
+
+## 2026-12-17 — Smart EQ / now-playing Gen 1 probe + GUI smoke (#23)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, fvariant
+  `0x01`, firmware `1.6.7+g6ebabd2`; macOS 27.
+- **BMAP `5.6` raw probe (read-only enumeration; no EQ/settings writes):**
+  - `5.6` GET returned `ERROR [05]` (`OpNotSupported`).
+  - `5.6` START with payload `[00]`, `[]`, or `[01]` each answered
+    `PROCESSING` (~56–89 ms) and then, after ~1.5–2.5 s, `ERROR [06]`
+    (`InvalidData`). No `STATUS` attribute records were emitted (no track
+    metadata/AVRCP metadata available from the active source during the probe).
+    The documented/simulated attribute layout `[attributeID, value bytes...]`
+    therefore remains unverified on real hardware.
+- **Reader/UI fix from probe:** Real PROCESSING-before-stream replies made the
+  original `.statusStream` expectation fail as an unexpected response, and the
+  terminal `InvalidData` surfaced as a retryable error row. `BmapLink` now
+  tolerates interim `PROCESSING` while collecting a `.statusStream` (without
+  counting it or resetting the quiet window), and `NowPlayingFailure` maps
+  `5.6` `InvalidData` to a non-retryable `.unavailable`. Smart EQ shows
+  “Now playing unavailable” with no error row and does not loop or write.
+  Unit tests added for both.
+- **GUI smoke:** Sound showed the Smart EQ subsection off by default. Enabling
+  it briefly showed “Reading current track…” then “Now playing unavailable”;
+  confirmed EQ read-back remained Flat `0 / 0 / 0` with no errors or EQ writes.
+  Smart EQ Mappings sheet opened with subtitle/privacy note, Add Mapping / Add
+  Suggested Rules, and the ordered suggested genre/title mappings; creating the
+  suggested rules persisted `smart-eq.json`; disabling Smart EQ persisted
+  `enabled: false` and the app quit cleanly. Temporary Smart EQ/hotkey state was
+  removed after smoke.
+- **Not live-exercised:** Track metadata decode against real AVRCP records,
+  track-change debounce, mapped-preset EQ apply, no-match fallback write,
+  manual-pause until next track, disable fallback restore, and rules-EQ
+  precedence on hardware (no metadata was emitted by this firmware/source);
+  covered by VirtualHeadphone/FakeSession/AppModel tests.
