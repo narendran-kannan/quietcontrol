@@ -242,3 +242,34 @@ never recorded here.
   cancel, ignored-write/unconfirmed and unsupported paths covered by VirtualHeadphone
   tests), device-reported range narrower than −10…+10, and an audible listening check
   (read-back and independent `1.7` probes were used instead).
+
+## 2026-12-17 — Audio Sources read model Gen 1 probe/smoke (#16)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2` (sanitized; real host addresses/names omitted).
+- **`5.1` active source (GET):** responded in ~43 ms with a 9-byte STATUS
+  `[mask_hi, mask_lo, type, addr×6]` where type `1` decoded as Bluetooth with one
+  complete active address and `activeReported == true`. The panel displayed
+  “Playing on <address>” for the active source.
+- **`4.9` local address (GET):** responded in ~48 ms with a 6-byte STATUS address;
+  decoded by `LocalAddress` for This-Mac matching. With no remembered host list on this
+  firmware no row could show the This-Mac badge live.
+- **`4.4` remembered host list (GET):** timed out with no incoming packet (same with
+  empty payload and `[00]` probe, 8 s timeout). The panel painted the rest of the
+  section and showed “Couldn't load remembered sources.” as a partial failure; no hosts
+  were guessed or synthesized.
+- **`4.5` host metadata (GET `addr×6` for the active address):** timed out with no
+  incoming packet (8 s timeout). Because `4.4` returned no hosts, the sequential
+  metadata pass, per-host loading/loaded transitions, and This-Mac badge could not be
+  observed on this firmware; they are covered by VirtualHeadphone tests
+  (fast/metadata ordering, shuffled lists, multiple/aux/none `5.1`, cancellation,
+  partial failures, malformed payloads).
+- **`4.14` read-only probe (informational only):** GET with empty payload returned a
+  1-byte STATUS `[00]` in ~60 ms. Semantics are unknown and not decoded or used by the
+  app/session/reader.
+- **Read-only verification:** independent read-only probe traced outgoing GET packets
+  only (`4.4`, `5.1`, `4.5`, `4.9`, `4.14`) and the session/reader tests assert no
+  SET/SETGET/START/route/connect/disconnect writes. Panel Refresh disabled the button
+  while in flight, re-ran the fast pass, updated the timestamp, and kept the active
+  source/partial host-list error; disconnecting/reconnecting behavior and metadata
+  cancellation were not live-exercised beyond the refresh flow.
