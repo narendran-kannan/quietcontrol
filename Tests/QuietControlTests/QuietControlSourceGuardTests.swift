@@ -1,0 +1,75 @@
+import BmapSession
+import Foundation
+import Testing
+
+@testable import QuietControl
+
+/// Views, `AppModel`, `AppPresentation`, and the app entry point must stay
+/// free of direct CoreBluetooth/IOBluetooth/BmapBLE imports; only the BLE
+/// connection adapter (`BLEHeadphoneConnectionFactory.swift`) may import
+/// `BmapBLE`/CoreBluetooth.
+@Test func quietControlViewsAndModelDoNotImportBluetoothFrameworks() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let appSources = repositoryRoot.appending(path: "Sources/QuietControl")
+  let allowedAdapter = "BLEHeadphoneConnectionFactory.swift"
+  let fileManager = FileManager.default
+
+  guard let enumerator = fileManager.enumerator(
+    at: appSources,
+    includingPropertiesForKeys: [.isRegularFileKey],
+    options: [.skipsHiddenFiles]
+  ) else {
+    Issue.record("Could not enumerate \(appSources.path())")
+    return
+  }
+
+  var scanned = 0
+  for case let file as URL in enumerator where file.pathExtension == "swift" {
+    if file.lastPathComponent == allowedAdapter { continue }
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    // Ignore doc/line comments when checking for direct API usage.
+    let code = contents
+      .split(separator: "\n", omittingEmptySubsequences: false)
+      .filter { line in
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return !trimmed.hasPrefix("//") && !trimmed.hasPrefix("*") && !trimmed.hasPrefix("/*")
+      }
+      .joined(separator: "\n")
+    let source = code.lowercased()
+    for framework in ["corebluetooth", "iobluetooth", "bmapble"] {
+      #expect(
+        !source.contains("import \(framework)"),
+        "\(file.lastPathComponent) must not import \(framework)"
+      )
+    }
+    #expect(
+      !source.contains("cbcentralmanager"),
+      "\(file.lastPathComponent) must not create a CBCentralManager"
+    )
+    scanned += 1
+  }
+  #expect(scanned > 0, "Expected QuietControl Swift sources to be scanned")
+}
+
+/// The production `AppModel()` and menu-bar label must not touch Bluetooth at
+/// launch: the BLE central is lazily created only on the first connect call.
+@MainActor
+@Test func productionModelAndMenuBarPresentationDoNotCreateCentralAtLaunch() async {
+  let factory = BLEHeadphoneConnectionFactory()
+  #expect(factory.hasCreatedCentral == false)
+
+  let idle = MenuBarPresentation.make(
+    for: .idle, battery: BatteryStatus.empty)
+  #expect(idle.percentageText == nil)
+  #expect(factory.hasCreatedCentral == false)
+
+  let model = AppModel()
+  #expect(model.state == .idle)
+  #expect(model.menuBar.percentageText == nil)
+  #expect(model.header.battery.isUnavailable)
+  #expect(factory.hasCreatedCentral == false)
+  await model.shutdown()
+}

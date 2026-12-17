@@ -2,12 +2,14 @@ import Foundation
 
 /// Injectable lifecycle timings for `HeadphoneSession`.
 ///
-/// Defaults match issue QC-08: 10 s connect timeout, 4 s read-only probe
-/// timeout, 50 ms link drain window, 45 s idle disconnect, one immediate fresh
-/// retry after a drop, then 1 s, 2 s, 4 s, 8 s, 16 s, 30 s (capped) backoff.
+/// Defaults match QC-08/QC-11: 10 s connect timeout, 4 s read-only probe
+/// timeout, 4 s battery read timeout, 50 ms link drain window, 45 s idle
+/// disconnect, one immediate fresh retry after a drop, then 1 s, 2 s, 4 s,
+/// 8 s, 16 s, 30 s (capped) backoff.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
+  public var batteryTimeout: Duration
   public var drainWindow: Duration
   public var idleTimeout: Duration
   public var reconnectBaseDelay: Duration
@@ -16,6 +18,7 @@ public struct SessionConfiguration: Equatable, Sendable {
   public init(
     connectTimeout: Duration = .seconds(10),
     probeTimeout: Duration = .seconds(4),
+    batteryTimeout: Duration = .seconds(4),
     drainWindow: Duration = .milliseconds(50),
     idleTimeout: Duration = .seconds(45),
     reconnectBaseDelay: Duration = .seconds(1),
@@ -23,6 +26,7 @@ public struct SessionConfiguration: Equatable, Sendable {
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
+    self.batteryTimeout = batteryTimeout
     self.drainWindow = drainWindow
     self.idleTimeout = idleTimeout
     self.reconnectBaseDelay = reconnectBaseDelay

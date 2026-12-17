@@ -117,7 +117,240 @@ enum DeviceNameFormatter {
   }
 }
 
-/// Header presentation derived from `SessionState` / `DeviceInfo`.
+/// Localized short time / date-time formatting for battery freshness UI.
+enum BatteryTimestampFormatter {
+  static func time(
+    _ date: Date,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+  ) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = timeZone
+    formatter.dateStyle = .none
+    formatter.timeStyle = .short
+    return formatter.string(from: date)
+  }
+
+  static func dateTime(
+    _ date: Date,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+  ) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = timeZone
+    formatter.dateStyle = .short
+    formatter.timeStyle = .short
+    return formatter.string(from: date)
+  }
+}
+
+/// Localized remaining-time formatting for known `2.2` minutes.
+enum BatteryDurationFormatter {
+  static func format(minutes: UInt16) -> String {
+    let total = Int(minutes)
+    if total < 60 {
+      return L10n.batteryRemainingMinutes(total)
+    }
+    let hours = total / 60
+    let remainder = total % 60
+    if remainder == 0 {
+      return L10n.batteryRemainingHours(hours)
+    }
+    return L10n.batteryRemainingHoursMinutes(hours, remainder)
+  }
+}
+
+/// Pure mapping from `BatteryStatus` into header/accessibility copy.
+///
+/// Freshness rules:
+/// - Fresh + known percent -> `80%` (low styling only when fresh and <= 20%).
+/// - Fresh + no known percent (`0xFF`) -> `—`, never `0%`.
+/// - Stale / not ready / failed -> value is kept (dimmed) with
+///   `caption == "Battery unavailable"`, and help/accessibility include the
+///   old value + timestamp; a never-read battery shows `—`.
+struct BatteryPresentation: Equatable, Sendable {
+  let valueText: String
+  let percent: UInt8?
+  let isUnknown: Bool
+  let isLow: Bool
+  let isStale: Bool
+  let isUnavailable: Bool
+  let isFresh: Bool
+  let systemImage: String
+  let caption: String?
+  let remainingText: String?
+  let helpText: String
+  let accessibilityLabel: String
+
+  static func make(
+    status: BatteryStatus?,
+    isReady: Bool,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+  ) -> BatteryPresentation {
+    let status = status ?? BatteryStatus.empty
+    let hasReading =
+      status.lastUpdated != nil || !status.components.isEmpty || status.percent != nil
+    let effectiveStale = !isReady || status.isStale || status.failure != nil
+    let isFresh = !effectiveStale
+    let percentText = status.percent.map { L10n.batteryPercent(Int($0)) } ?? L10n.batteryUnknown
+    let timeText = status.lastUpdated.map {
+      BatteryTimestampFormatter.time($0, locale: locale, timeZone: timeZone)
+    }
+    let updatedText = timeText.map(L10n.batteryUpdated)
+    let remainingText = status.remainingMinutes.map(BatteryDurationFormatter.format(minutes:))
+    let failureText = status.failure.map(failureDescription)
+
+    let helpText: String
+    let accessibilityLabel: String
+
+    if isFresh, status.percent != nil {
+      var helpParts = [L10n.batteryHelpKnown(percentText)]
+      if let remainingText { helpParts.append(remainingText) }
+      if let updatedText { helpParts.append(updatedText) }
+      helpText = sentence(helpParts)
+
+      var base: String
+      if status.isLow {
+        if let remainingText {
+          base = L10n.batteryAccessibilityKnownRemainingLow(percentText, remaining: remainingText)
+        } else {
+          base = L10n.batteryAccessibilityKnownLow(percentText)
+        }
+      } else if let remainingText {
+        base = L10n.batteryAccessibilityKnownRemaining(percentText, remaining: remainingText)
+      } else {
+        base = L10n.batteryAccessibilityKnown(percentText)
+      }
+      if let timeText {
+        accessibilityLabel = L10n.batteryAccessibilityUpdated(base, time: timeText)
+      } else {
+        accessibilityLabel = base
+      }
+    } else if isFresh {
+      var helpParts = [L10n.batteryLevelUnknown]
+      if let updatedText { helpParts.append(updatedText) }
+      helpText = sentence(helpParts)
+      if let timeText {
+        accessibilityLabel = L10n.batteryAccessibilityUpdated(
+          L10n.batteryAccessibilityUnknown, time: timeText)
+      } else {
+        accessibilityLabel = L10n.batteryAccessibilityUnknown
+      }
+    } else {
+      let unavailable = failureText.map(L10n.batteryUnavailableWithReason)
+        ?? L10n.batteryUnavailable
+      var helpParts = [unavailable]
+      if let percentTextValue = status.percent.map({ L10n.batteryPercent(Int($0)) }) {
+        if let timeText {
+          helpParts.append(L10n.batteryLastKnownAt(percentTextValue, time: timeText))
+        } else {
+          helpParts.append(L10n.batteryLastKnown(percentTextValue))
+        }
+      } else if hasReading || failureText != nil {
+        helpParts.append(L10n.batteryNoRecentReading)
+      }
+      helpText = sentence(helpParts)
+
+      let base = L10n.batteryAccessibilityUnavailable
+      let withReason =
+        failureText.map { L10n.batteryAccessibilityUnavailableReason(base, reason: $0) } ?? base
+      if let percentTextValue = status.percent.map({ L10n.batteryPercent(Int($0)) }) {
+        if let timeText {
+          accessibilityLabel = L10n.batteryAccessibilityLastKnownAt(
+            withReason, percentText: percentTextValue, time: timeText)
+        } else {
+          accessibilityLabel = L10n.batteryAccessibilityLastKnown(
+            withReason, percentText: percentTextValue)
+        }
+      } else {
+        accessibilityLabel = withReason
+      }
+    }
+
+    return BatteryPresentation(
+      valueText: percentText,
+      percent: status.percent,
+      isUnknown: status.percent == nil,
+      isLow: isFresh && status.isLow,
+      isStale: effectiveStale,
+      isUnavailable: effectiveStale,
+      isFresh: isFresh,
+      systemImage: batterySystemImage(percent: status.percent),
+      caption: effectiveStale && (hasReading || failureText != nil || !isReady)
+        ? L10n.batteryUnavailable : nil,
+      remainingText: remainingText,
+      helpText: helpText,
+      accessibilityLabel: accessibilityLabel
+    )
+  }
+
+  static func failureDescription(_ failure: BatteryFailure) -> String {
+    switch failure {
+    case .notReady:
+      L10n.batteryFailureNotReady
+    case .timeout:
+      L10n.batteryFailureTimeout
+    case .cancelled:
+      L10n.batteryFailureCancelled
+    case .disconnected:
+      L10n.batteryFailureDisconnected
+    case .malformedResponse:
+      L10n.batteryFailureMalformedResponse
+    case .protocolError(let detail):
+      L10n.batteryFailureProtocolError(detail)
+    case .failed(let detail):
+      L10n.batteryFailureFailed(detail)
+    }
+  }
+
+  private static func sentence(_ parts: [String]) -> String {
+    let filtered = parts.filter { !$0.isEmpty }
+    guard !filtered.isEmpty else { return "" }
+    return filtered.joined(separator: ". ") + "."
+  }
+
+  private static func batterySystemImage(percent: UInt8?) -> String {
+    guard let percent else { return "battery.0" }
+    switch percent {
+    case 88...:
+      return "battery.100"
+    case 63...:
+      return "battery.75"
+    case 38...:
+      return "battery.50"
+    case 13...:
+      return "battery.25"
+    default:
+      return "battery.0"
+    }
+  }
+}
+
+/// State-dependent header actions (logic only; `HeaderView` dispatches them
+/// through `AppModel` methods).
+enum HeaderActionKind: String, Equatable, Sendable, CaseIterable {
+  case connect
+  case retry
+  case cancel
+  case disconnect
+  case refresh
+  case openBluetoothSettings
+}
+
+struct HeaderAction: Equatable, Sendable {
+  let kind: HeaderActionKind
+  let title: String
+  let help: String
+  let systemImage: String?
+  let accessibilityIdentifier: String
+  let isEnabled: Bool
+  let showsProgress: Bool
+}
+
+/// Header presentation derived from `SessionState`, `DeviceInfo` and battery.
 struct DeviceHeaderPresentation: Equatable, Sendable {
   let title: String
   let fullTitle: String
@@ -126,9 +359,30 @@ struct DeviceHeaderPresentation: Equatable, Sendable {
   let systemImage: String
   let showsProgress: Bool
   let showsDisconnect: Bool
+  let battery: BatteryPresentation
+  let actions: [HeaderAction]
   let accessibilityLabel: String
 
-  static func make(for state: SessionState) -> DeviceHeaderPresentation {
+  static func make(
+    for state: SessionState,
+    battery: BatteryStatus? = nil,
+    isRefreshingBattery: Bool = false,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+  ) -> DeviceHeaderPresentation {
+    let onboarding = OnboardingPresentation.make(for: state)
+    let status = statusText(for: state)
+    let isReady: Bool
+    if case .ready = state { isReady = true } else { isReady = false }
+    let batteryPresentation = BatteryPresentation.make(
+      status: battery,
+      isReady: isReady,
+      locale: locale,
+      timeZone: timeZone
+    )
+    let actions = actions(for: state, onboarding: onboarding, isRefreshingBattery: isRefreshingBattery)
+    let showsDisconnect = actions.contains { $0.kind == .disconnect }
+
     switch state {
     case .ready(let info):
       let modelName = info.model.description
@@ -141,38 +395,240 @@ struct DeviceHeaderPresentation: Equatable, Sendable {
       } else {
         subtitle = L10n.headerFirmware(info.firmware)
       }
+      let baseAccessibility = L10n.headerReadyAccessibility(
+        name: fullName,
+        model: modelName,
+        firmware: info.firmware
+      )
       return DeviceHeaderPresentation(
         title: title,
         fullTitle: fullName,
         subtitle: subtitle,
-        status: L10n.headerStatusReady,
+        status: status,
         systemImage: "headphones",
         showsProgress: false,
-        showsDisconnect: true,
-        accessibilityLabel: L10n.headerReadyAccessibility(
-          name: fullName,
-          model: modelName,
-          firmware: info.firmware
-        )
+        showsDisconnect: showsDisconnect,
+        battery: batteryPresentation,
+        actions: actions,
+        accessibilityLabel: "\(baseAccessibility). \(batteryPresentation.accessibilityLabel)"
       )
 
     case .idle, .connecting, .reconnecting, .unavailable, .failed:
-      let onboarding = OnboardingPresentation.make(for: state)
       let title = L10n.headerFallbackTitle
+      let baseAccessibility = L10n.headerNotReadyAccessibility(title: title, status: status)
       return DeviceHeaderPresentation(
         title: title,
         fullTitle: title,
         subtitle: onboarding.title,
-        status: onboarding.title,
+        status: status,
         systemImage: onboarding.systemImage,
         showsProgress: onboarding.showsProgress,
-        showsDisconnect: false,
-        accessibilityLabel: L10n.headerNotReadyAccessibility(
-          title: title,
-          status: onboarding.title
+        showsDisconnect: showsDisconnect,
+        battery: batteryPresentation,
+        actions: actions,
+        accessibilityLabel:
+          "\(baseAccessibility). \(onboarding.title). \(batteryPresentation.accessibilityLabel)"
+      )
+    }
+  }
+
+  /// Explicit header status copy for every `SessionState`.
+  static func statusText(for state: SessionState) -> String {
+    switch state {
+    case .ready:
+      return L10n.headerStatusReady
+    case .idle:
+      return L10n.headerStatusIdle
+    case .connecting:
+      return L10n.headerStatusConnecting
+    case .reconnecting(let attempt):
+      return L10n.headerReconnectingStatus(attempt: attempt)
+    case .unavailable(let reason):
+      switch reason {
+      case .headphonesNotFound:
+        return L10n.headerStatusHeadphonesNotFound
+      case .bluetoothOff, .bluetoothUnauthorized, .bluetoothUnsupported, .bluetoothUnavailable:
+        return L10n.headerStatusBluetoothUnavailable
+      case .timedOut(let operation):
+        return L10n.headerTimedOutStatus(operation: operation)
+      }
+    case .failed(let reason):
+      switch reason {
+      case .connectionFailed(let detail):
+        return L10n.headerFailedConnectionStatus(detail: detail)
+      case .capabilityProbeFailed(let detail):
+        return L10n.headerFailedProbeStatus(detail: detail)
+      case .protocolViolation(let detail):
+        return L10n.headerFailedProtocolStatus(detail: detail)
+      case .unexpected(let detail):
+        return L10n.headerFailedUnexpectedStatus(detail: detail)
+      }
+    }
+  }
+
+  private static func actions(
+    for state: SessionState,
+    onboarding: OnboardingPresentation,
+    isRefreshingBattery: Bool
+  ) -> [HeaderAction] {
+    switch state {
+    case .idle:
+      return [
+        HeaderAction(
+          kind: .connect,
+          title: L10n.headerConnectButton,
+          help: L10n.headerConnectHelp,
+          systemImage: "link",
+          accessibilityIdentifier: "header.connectButton",
+          isEnabled: true,
+          showsProgress: false
+        )
+      ]
+    case .connecting, .reconnecting:
+      return [
+        HeaderAction(
+          kind: .cancel,
+          title: L10n.headerCancelButton,
+          help: L10n.headerCancelHelp,
+          systemImage: "xmark",
+          accessibilityIdentifier: "header.cancelButton",
+          isEnabled: true,
+          showsProgress: false
+        )
+      ]
+    case .ready:
+      return [
+        HeaderAction(
+          kind: .refresh,
+          title: L10n.headerRefreshButton,
+          help: L10n.headerRefreshHelp,
+          systemImage: "arrow.clockwise",
+          accessibilityIdentifier: "header.refreshButton",
+          isEnabled: !isRefreshingBattery,
+          showsProgress: isRefreshingBattery
+        ),
+        HeaderAction(
+          kind: .disconnect,
+          title: L10n.headerDisconnectButton,
+          help: L10n.headerDisconnectHelp,
+          systemImage: "xmark.circle",
+          accessibilityIdentifier: "header.disconnectButton",
+          isEnabled: true,
+          showsProgress: false
+        ),
+      ]
+    case .unavailable:
+      var result = [
+        HeaderAction(
+          kind: .retry,
+          title: L10n.headerRetryButton,
+          help: L10n.headerRetryHelp,
+          systemImage: "arrow.clockwise",
+          // Retained from the QC-10 onboarding card after moving actions to
+          // the header so existing automation/VoiceOver identifiers stay stable.
+          accessibilityIdentifier: "onboarding.retryButton",
+          isEnabled: onboarding.retryEnabled,
+          showsProgress: false
+        )
+      ]
+      if onboarding.showsOpenBluetoothSettings {
+        result.append(
+          HeaderAction(
+            kind: .openBluetoothSettings,
+            title: L10n.onboardingOpenBluetoothSettingsButton,
+            help: L10n.headerOpenBluetoothSettingsHelp,
+            systemImage: "gearshape",
+            // Retained from the QC-10 onboarding card; see retry above.
+            accessibilityIdentifier: "onboarding.openBluetoothSettingsButton",
+            isEnabled: true,
+            showsProgress: false
+          )
+        )
+      }
+      return result
+    case .failed:
+      return [
+        HeaderAction(
+          kind: .retry,
+          title: L10n.headerRetryButton,
+          help: L10n.headerRetryHelp,
+          systemImage: "arrow.clockwise",
+          accessibilityIdentifier: "onboarding.retryButton",
+          isEnabled: true,
+          showsProgress: false
+        )
+      ]
+    }
+  }
+}
+
+/// Pure menu-bar label mapping (QC-11).
+///
+/// Template menu-bar images cannot be tinted red reliably on macOS, so low
+/// battery (fresh, known, <= 20%) is signalled with a template warning glyph
+/// (`exclamationmark.triangle`) beside the headphones glyph plus the
+/// percentage text. The percentage text is shown only when ready with a
+/// known fresh reading; unknown/stale/not-ready readings hide it.
+struct MenuBarPresentation: Equatable, Sendable {
+  let systemImage: String
+  let warningSystemImage: String?
+  let percentageText: String?
+  let isLow: Bool
+  let accessibilityLabel: String
+
+  var showsPercentage: Bool { percentageText != nil }
+
+  static func make(
+    for state: SessionState,
+    battery: BatteryStatus? = nil
+  ) -> MenuBarPresentation {
+    let isReady: Bool
+    if case .ready = state { isReady = true } else { isReady = false }
+    guard isReady else {
+      return MenuBarPresentation(
+        systemImage: "headphones",
+        warningSystemImage: nil,
+        percentageText: nil,
+        isLow: false,
+        accessibilityLabel: L10n.menuBarAccessibilityStatus(
+          DeviceHeaderPresentation.statusText(for: state)
         )
       )
     }
+
+    let status = battery ?? BatteryStatus.empty
+    let isFresh = !status.isStale && status.failure == nil
+    if isFresh, let percent = status.percent {
+      let percentText = L10n.batteryPercent(Int(percent))
+      let low = percent <= 20
+      return MenuBarPresentation(
+        systemImage: "headphones",
+        warningSystemImage: low ? "exclamationmark.triangle" : nil,
+        percentageText: percentText,
+        isLow: low,
+        accessibilityLabel: low
+          ? L10n.menuBarAccessibilityReadyLow(percentText)
+          : L10n.menuBarAccessibilityReadyKnown(percentText)
+      )
+    }
+
+    if isFresh {
+      return MenuBarPresentation(
+        systemImage: "headphones",
+        warningSystemImage: nil,
+        percentageText: nil,
+        isLow: false,
+        accessibilityLabel: L10n.menuBarAccessibilityReadyUnknown
+      )
+    }
+
+    return MenuBarPresentation(
+      systemImage: "headphones",
+      warningSystemImage: nil,
+      percentageText: nil,
+      isLow: false,
+      accessibilityLabel: L10n.menuBarAccessibilityReadyUnavailable
+    )
   }
 }
 

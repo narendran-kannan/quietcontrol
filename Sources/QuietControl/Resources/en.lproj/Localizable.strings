@@ -11,10 +11,69 @@
 "header.firmwareFormat" = "Firmware %@";
 "header.subtitleFormat" = "%@ · Firmware %@";
 "header.status.ready" = "Connected";
+"header.status.idle" = "Not connected";
+"header.status.connecting" = "Connecting…";
+"header.status.reconnectingFormat" = "Reconnecting (attempt %ld)";
+"header.status.headphonesNotFound" = "Headphones not found";
+"header.status.bluetoothUnavailable" = "Bluetooth unavailable";
+"header.status.timedOutFormat" = "Timed out during %@";
+"header.status.failedConnectionFormat" = "Connection failed: %@";
+"header.status.failedProbeFormat" = "Couldn't read headphone details: %@";
+"header.status.failedProtocolFormat" = "Protocol error: %@";
+"header.status.failedUnexpectedFormat" = "Unexpected error: %@";
 "header.readyAccessibilityFormat" = "Connected to %@, %@, firmware %@";
 "header.notReadyAccessibilityFormat" = "%@. %@";
 "header.disconnectButton" = "Disconnect";
 "header.disconnectHelp" = "Close the headphone connection until the panel opens again";
+"header.refreshButton" = "Refresh";
+"header.refreshHelp" = "Refresh battery status";
+"header.connectButton" = "Connect";
+"header.connectHelp" = "Connect to your headphones";
+"header.retryButton" = "Retry";
+"header.retryHelp" = "Start a fresh connection attempt";
+"header.cancelButton" = "Cancel";
+"header.cancelHelp" = "Stop trying to connect";
+"header.openBluetoothSettingsHelp" = "Open Bluetooth Settings in System Settings";
+
+/* Battery */
+"battery.unknown" = "—";
+"battery.percentFormat" = "%ld%%";
+"battery.unavailable" = "Battery unavailable";
+"battery.unavailableWithReasonFormat" = "Battery unavailable (%@)";
+"battery.levelUnknown" = "Battery level unknown";
+"battery.low" = "Low battery";
+"battery.helpKnownFormat" = "Battery %@";
+"battery.lastKnownFormat" = "Last known %@";
+"battery.lastKnownAtFormat" = "Last known %@ at %@";
+"battery.noRecentReading" = "No recent reading";
+"battery.updatedFormat" = "Updated %@";
+"battery.remainingMinutesFormat" = "%ld min remaining";
+"battery.remainingHoursFormat" = "%ld hr remaining";
+"battery.remainingHoursMinutesFormat" = "%ld hr %ld min remaining";
+"battery.accessibilityKnownFormat" = "Battery %@";
+"battery.accessibilityKnownLowFormat" = "Battery %@, low battery";
+"battery.accessibilityKnownRemainingFormat" = "Battery %@, %@";
+"battery.accessibilityKnownRemainingLowFormat" = "Battery %@, low battery, %@";
+"battery.accessibilityUnknown" = "Battery level unknown";
+"battery.accessibilityUpdatedFormat" = "%@, updated %@";
+"battery.accessibilityUnavailable" = "Battery unavailable";
+"battery.accessibilityUnavailableReasonFormat" = "%@ (%@)";
+"battery.accessibilityLastKnownFormat" = "%@, last known %@";
+"battery.accessibilityLastKnownAtFormat" = "%@, last known %@ at %@";
+"battery.failure.notReady" = "headphones not ready";
+"battery.failure.timeout" = "request timed out";
+"battery.failure.cancelled" = "request cancelled";
+"battery.failure.disconnected" = "connection closed";
+"battery.failure.malformedResponse" = "invalid response";
+"battery.failure.protocolErrorFormat" = "device error: %@";
+"battery.failure.failedFormat" = "request failed: %@";
+
+/* Menu bar */
+"menubar.accessibilityStatusFormat" = "QuietControl, %@";
+"menubar.accessibilityReadyKnownFormat" = "QuietControl, Connected, battery %@";
+"menubar.accessibilityReadyLowFormat" = "QuietControl, Connected, battery %@, low battery";
+"menubar.accessibilityReadyUnknown" = "QuietControl, Connected, battery level unknown";
+"menubar.accessibilityReadyUnavailable" = "QuietControl, Connected, battery unavailable";
 
 /* Onboarding */
 "onboarding.idle.title" = "Not connected";

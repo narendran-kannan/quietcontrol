@@ -155,16 +155,22 @@ public struct SessionSnapshot: Equatable, Sendable {
   public let deviceInfo: DeviceInfo?
   public let capabilities: DeviceCapabilities?
   public let lastError: SessionError?
+  /// Monotonic generation of the currently attached link/connection (`0` when
+  /// no link is attached). Battery pushes/results carry the same generation so
+  /// stale link data can be ignored after reconnect.
+  public let connectionGeneration: UInt64
 
   public init(
     state: SessionState,
     deviceInfo: DeviceInfo?,
     capabilities: DeviceCapabilities?,
-    lastError: SessionError?
+    lastError: SessionError?,
+    connectionGeneration: UInt64 = 0
   ) {
     self.state = state
     self.deviceInfo = deviceInfo
     self.capabilities = capabilities
     self.lastError = lastError
+    self.connectionGeneration = connectionGeneration
   }
 }

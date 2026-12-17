@@ -36,8 +36,27 @@ enum L10n {
 
   static var headerFallbackTitle: String { string("header.fallbackTitle") }
   static var headerStatusReady: String { string("header.status.ready") }
+  static var headerStatusIdle: String { string("header.status.idle") }
+  static var headerStatusConnecting: String { string("header.status.connecting") }
+  static var headerStatusHeadphonesNotFound: String {
+    string("header.status.headphonesNotFound")
+  }
+  static var headerStatusBluetoothUnavailable: String {
+    string("header.status.bluetoothUnavailable")
+  }
   static var headerDisconnectButton: String { string("header.disconnectButton") }
   static var headerDisconnectHelp: String { string("header.disconnectHelp") }
+  static var headerRefreshButton: String { string("header.refreshButton") }
+  static var headerRefreshHelp: String { string("header.refreshHelp") }
+  static var headerConnectButton: String { string("header.connectButton") }
+  static var headerConnectHelp: String { string("header.connectHelp") }
+  static var headerRetryButton: String { string("header.retryButton") }
+  static var headerRetryHelp: String { string("header.retryHelp") }
+  static var headerCancelButton: String { string("header.cancelButton") }
+  static var headerCancelHelp: String { string("header.cancelHelp") }
+  static var headerOpenBluetoothSettingsHelp: String {
+    string("header.openBluetoothSettingsHelp")
+  }
 
   static func headerFirmware(_ firmware: String) -> String {
     format("header.firmwareFormat", firmware)
@@ -47,12 +66,158 @@ enum L10n {
     format("header.subtitleFormat", model, firmware)
   }
 
+  static func headerReconnectingStatus(attempt: Int) -> String {
+    format("header.status.reconnectingFormat", attempt)
+  }
+
+  static func headerTimedOutStatus(operation: String) -> String {
+    format("header.status.timedOutFormat", operation)
+  }
+
+  static func headerFailedConnectionStatus(detail: String) -> String {
+    format("header.status.failedConnectionFormat", detail)
+  }
+
+  static func headerFailedProbeStatus(detail: String) -> String {
+    format("header.status.failedProbeFormat", detail)
+  }
+
+  static func headerFailedProtocolStatus(detail: String) -> String {
+    format("header.status.failedProtocolFormat", detail)
+  }
+
+  static func headerFailedUnexpectedStatus(detail: String) -> String {
+    format("header.status.failedUnexpectedFormat", detail)
+  }
+
   static func headerReadyAccessibility(name: String, model: String, firmware: String) -> String {
     format("header.readyAccessibilityFormat", name, model, firmware)
   }
 
   static func headerNotReadyAccessibility(title: String, status: String) -> String {
     format("header.notReadyAccessibilityFormat", title, status)
+  }
+
+  // MARK: Battery
+
+  static var batteryUnknown: String { string("battery.unknown") }
+  static var batteryUnavailable: String { string("battery.unavailable") }
+  static var batteryLevelUnknown: String { string("battery.levelUnknown") }
+  static var batteryLow: String { string("battery.low") }
+  static var batteryNoRecentReading: String { string("battery.noRecentReading") }
+  static var batteryAccessibilityUnknown: String { string("battery.accessibilityUnknown") }
+  static var batteryAccessibilityUnavailable: String { string("battery.accessibilityUnavailable") }
+
+  static func batteryPercent(_ percent: Int) -> String {
+    format("battery.percentFormat", percent)
+  }
+
+  static func batteryUnavailableWithReason(_ reason: String) -> String {
+    format("battery.unavailableWithReasonFormat", reason)
+  }
+
+  static func batteryHelpKnown(_ percentText: String) -> String {
+    format("battery.helpKnownFormat", percentText)
+  }
+
+  static func batteryLastKnown(_ percentText: String) -> String {
+    format("battery.lastKnownFormat", percentText)
+  }
+
+  static func batteryLastKnownAt(_ percentText: String, time: String) -> String {
+    format("battery.lastKnownAtFormat", percentText, time)
+  }
+
+  static func batteryUpdated(_ time: String) -> String {
+    format("battery.updatedFormat", time)
+  }
+
+  static func batteryRemainingMinutes(_ minutes: Int) -> String {
+    format("battery.remainingMinutesFormat", minutes)
+  }
+
+  static func batteryRemainingHours(_ hours: Int) -> String {
+    format("battery.remainingHoursFormat", hours)
+  }
+
+  static func batteryRemainingHoursMinutes(_ hours: Int, _ minutes: Int) -> String {
+    format("battery.remainingHoursMinutesFormat", hours, minutes)
+  }
+
+  static func batteryAccessibilityKnown(_ percentText: String) -> String {
+    format("battery.accessibilityKnownFormat", percentText)
+  }
+
+  static func batteryAccessibilityKnownLow(_ percentText: String) -> String {
+    format("battery.accessibilityKnownLowFormat", percentText)
+  }
+
+  static func batteryAccessibilityKnownRemaining(_ percentText: String, remaining: String)
+    -> String
+  {
+    format("battery.accessibilityKnownRemainingFormat", percentText, remaining)
+  }
+
+  static func batteryAccessibilityKnownRemainingLow(
+    _ percentText: String, remaining: String
+  ) -> String {
+    format("battery.accessibilityKnownRemainingLowFormat", percentText, remaining)
+  }
+
+  static func batteryAccessibilityUpdated(_ base: String, time: String) -> String {
+    format("battery.accessibilityUpdatedFormat", base, time)
+  }
+
+  static func batteryAccessibilityUnavailableReason(_ base: String, reason: String) -> String {
+    format("battery.accessibilityUnavailableReasonFormat", base, reason)
+  }
+
+  static func batteryAccessibilityLastKnown(_ base: String, percentText: String) -> String {
+    format("battery.accessibilityLastKnownFormat", base, percentText)
+  }
+
+  static func batteryAccessibilityLastKnownAt(
+    _ base: String, percentText: String, time: String
+  ) -> String {
+    format("battery.accessibilityLastKnownAtFormat", base, percentText, time)
+  }
+
+  static var batteryFailureNotReady: String { string("battery.failure.notReady") }
+  static var batteryFailureTimeout: String { string("battery.failure.timeout") }
+  static var batteryFailureCancelled: String { string("battery.failure.cancelled") }
+  static var batteryFailureDisconnected: String { string("battery.failure.disconnected") }
+  static var batteryFailureMalformedResponse: String {
+    string("battery.failure.malformedResponse")
+  }
+
+  static func batteryFailureProtocolError(_ detail: String) -> String {
+    format("battery.failure.protocolErrorFormat", detail)
+  }
+
+  static func batteryFailureFailed(_ detail: String) -> String {
+    format("battery.failure.failedFormat", detail)
+  }
+
+  // MARK: Menu bar
+
+  static func menuBarAccessibilityStatus(_ status: String) -> String {
+    format("menubar.accessibilityStatusFormat", status)
+  }
+
+  static func menuBarAccessibilityReadyKnown(_ percentText: String) -> String {
+    format("menubar.accessibilityReadyKnownFormat", percentText)
+  }
+
+  static func menuBarAccessibilityReadyLow(_ percentText: String) -> String {
+    format("menubar.accessibilityReadyLowFormat", percentText)
+  }
+
+  static var menuBarAccessibilityReadyUnknown: String {
+    string("menubar.accessibilityReadyUnknown")
+  }
+
+  static var menuBarAccessibilityReadyUnavailable: String {
+    string("menubar.accessibilityReadyUnavailable")
   }
 
   // MARK: Onboarding

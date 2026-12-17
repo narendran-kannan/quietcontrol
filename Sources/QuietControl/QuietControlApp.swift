@@ -48,19 +48,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 
-/// Menu-bar entry point for QuietControl (QC-10).
+/// Dynamic menu-bar label bound to the observable `AppModel` (QC-11).
 ///
-/// Uses SwiftUI `MenuBarExtra` with `.window` style and a template headphones
-/// glyph. No Dock icon is shown because `LSUIElement` is set in Info.plist (and
-/// the delegate also selects accessory activation policy for unbundled runs).
+/// Shows the template headphones glyph and, only when connected with a known
+/// fresh battery reading, the battery percentage. Low battery (<= 20 %) adds a
+/// template warning glyph because template menu-bar images cannot be tinted
+/// red reliably. Unknown/stale/not-ready readings hide the percentage.
+struct MenuBarLabelView: View {
+  let model: AppModel
+
+  var body: some View {
+    let presentation = MenuBarPresentation.make(for: model.state, battery: model.battery)
+    HStack(spacing: 4) {
+      Image(systemName: presentation.systemImage)
+      if let warning = presentation.warningSystemImage {
+        Image(systemName: warning)
+      }
+      if let percentage = presentation.percentageText {
+        Text(percentage)
+          .monospacedDigit()
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+  }
+}
+
+/// Menu-bar entry point for QuietControl (QC-10 shell, QC-11 dynamic label).
+///
+/// Uses SwiftUI `MenuBarExtra` with `.window` style and a template label bound
+/// to `AppRuntime.sharedModel`. No Dock icon is shown because `LSUIElement` is
+/// set in Info.plist (and the delegate also selects accessory activation
+/// policy for unbundled runs). Evaluating the label never creates a
+/// `CBCentralManager`.
 @main
 @MainActor
 struct QuietControlApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
   var body: some Scene {
-    MenuBarExtra(L10n.appName, systemImage: "headphones") {
+    MenuBarExtra {
       PanelView(model: AppRuntime.sharedModel)
+    } label: {
+      MenuBarLabelView(model: AppRuntime.sharedModel)
     }
     .menuBarExtraStyle(.window)
   }

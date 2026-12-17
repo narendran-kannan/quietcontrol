@@ -38,6 +38,56 @@ import Testing
     "panel.accessibilityLabel",
     "header.fallbackTitle",
     "header.disconnectButton",
+    "header.status.idle",
+    "header.status.connecting",
+    "header.status.reconnectingFormat",
+    "header.status.headphonesNotFound",
+    "header.status.bluetoothUnavailable",
+    "header.status.timedOutFormat",
+    "header.status.failedConnectionFormat",
+    "header.status.failedProbeFormat",
+    "header.status.failedProtocolFormat",
+    "header.status.failedUnexpectedFormat",
+    "header.refreshButton",
+    "header.refreshHelp",
+    "header.connectButton",
+    "header.connectHelp",
+    "header.retryButton",
+    "header.retryHelp",
+    "header.cancelButton",
+    "header.cancelHelp",
+    "header.openBluetoothSettingsHelp",
+    "battery.unknown",
+    "battery.percentFormat",
+    "battery.unavailable",
+    "battery.unavailableWithReasonFormat",
+    "battery.levelUnknown",
+    "battery.low",
+    "battery.helpKnownFormat",
+    "battery.lastKnownFormat",
+    "battery.lastKnownAtFormat",
+    "battery.noRecentReading",
+    "battery.updatedFormat",
+    "battery.remainingMinutesFormat",
+    "battery.remainingHoursFormat",
+    "battery.remainingHoursMinutesFormat",
+    "battery.accessibilityKnownFormat",
+    "battery.accessibilityKnownLowFormat",
+    "battery.accessibilityUnknown",
+    "battery.accessibilityUpdatedFormat",
+    "battery.accessibilityUnavailable",
+    "battery.failure.notReady",
+    "battery.failure.timeout",
+    "battery.failure.cancelled",
+    "battery.failure.disconnected",
+    "battery.failure.malformedResponse",
+    "battery.failure.protocolErrorFormat",
+    "battery.failure.failedFormat",
+    "menubar.accessibilityStatusFormat",
+    "menubar.accessibilityReadyKnownFormat",
+    "menubar.accessibilityReadyLowFormat",
+    "menubar.accessibilityReadyUnknown",
+    "menubar.accessibilityReadyUnavailable",
     "onboarding.idle.title",
     "onboarding.connecting.title",
     "onboarding.reconnecting.messageFormat",
@@ -81,4 +131,17 @@ import Testing
   #expect(L10n.onboardingReadyMessage(deviceName: "QC Ultra").contains("QC Ultra"))
   #expect(L10n.aboutDisclaimer.contains("Not affiliated with Bose Corporation"))
   #expect(L10n.aboutVersion("1.2.3", "9").contains("1.2.3"))
+  #expect(L10n.headerStatusReady == "Connected")
+  #expect(L10n.headerStatusConnecting == "Connecting…")
+  #expect(L10n.headerReconnectingStatus(attempt: 2).contains("2"))
+  #expect(L10n.headerStatusHeadphonesNotFound == "Headphones not found")
+  #expect(L10n.headerStatusBluetoothUnavailable == "Bluetooth unavailable")
+  #expect(L10n.headerRefreshButton == "Refresh")
+  #expect(L10n.headerConnectButton == "Connect")
+  #expect(L10n.headerCancelButton == "Cancel")
+  #expect(L10n.batteryUnknown == "—")
+  #expect(L10n.batteryPercent(80) == "80%")
+  #expect(L10n.batteryUnavailable == "Battery unavailable")
+  #expect(L10n.menuBarAccessibilityReadyLow("15%").contains("15%"))
+  #expect(L10n.menuBarAccessibilityReadyLow("15%").lowercased().contains("low battery"))
 }

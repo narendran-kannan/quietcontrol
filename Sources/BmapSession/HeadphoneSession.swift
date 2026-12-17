@@ -5,10 +5,10 @@ import Foundation
 /// Transport-agnostic headphone session/lifecycle owner above `BmapLink`.
 ///
 /// `HeadphoneSession` owns connection/reconnection, idle release, clean
-/// shutdown and the read-only capability snapshot. It deliberately does not
-/// expose battery/mode/EQ conveniences: typed operations belong in a future
-/// `HeadphoneClient` (QC-11/QC-12) built on `withLink(_:)` so the lifecycle
-/// state machine stays small.
+/// shutdown, the read-only capability snapshot, and the typed `2.2` battery
+/// read/push hook (QC-11). Other typed operations (modes/EQ, QC-12+) belong in
+/// a future `HeadphoneClient` built on `withLink(_:)` so the lifecycle state
+/// machine stays small.
 ///
 /// Module boundary: Foundation + `os` logging + `BmapCore`/`BmapLink` only. It
 /// never imports CoreBluetooth or IOBluetooth; a transport adapter supplies a
@@ -55,25 +55,35 @@ public actor HeadphoneSession {
   /// Every state transition, in order. The stream is unbounded and finishes on
   /// `shutdown()`/deinit. Read the current snapshot with `state`/`snapshot()`.
   public nonisolated let stateUpdates: AsyncStream<SessionState>
+  /// Validated unsolicited `2.2` STATUS battery pushes from the current ready
+  /// link, tagged with the connection generation. Finishes on `shutdown()`.
+  public nonisolated let batteryUpdates: AsyncStream<BatteryPush>
   private let stateContinuation: AsyncStream<SessionState>.Continuation
+  private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
   private var stateStreamFinished = false
 
   private var _state: SessionState = .idle
   private var _deviceInfo: DeviceInfo?
   private var _capabilities: DeviceCapabilities?
   private var _lastError: SessionError?
+  private var currentLinkGeneration: UInt64 = 0
 
   public var state: SessionState { _state }
   public var deviceInfo: DeviceInfo? { _deviceInfo }
   public var capabilities: DeviceCapabilities? { _capabilities }
   public var lastError: SessionError? { _lastError }
+  /// Generation of the currently attached link, or `0` when none is attached.
+  public var connectionGeneration: UInt64 {
+    currentLinkID == nil ? 0 : currentLinkGeneration
+  }
 
   public func snapshot() -> SessionSnapshot {
     SessionSnapshot(
       state: _state,
       deviceInfo: _deviceInfo,
       capabilities: _capabilities,
-      lastError: _lastError
+      lastError: _lastError,
+      connectionGeneration: connectionGeneration
     )
   }
 
@@ -126,10 +136,16 @@ public actor HeadphoneSession {
     )
     self.stateUpdates = stream
     self.stateContinuation = continuation
+    let (batteryStream, batteryCont) = AsyncStream<BatteryPush>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.batteryUpdates = batteryStream
+    self.batteryContinuation = batteryCont
   }
 
   deinit {
     stateContinuation.finish()
+    batteryContinuation.finish()
   }
 
   // MARK: - Public lifecycle API
@@ -257,6 +273,32 @@ public actor HeadphoneSession {
     }
   }
 
+  /// Reads `2.2` battery records on the ready link with a bounded timeout
+  /// (QC-11). Read-only GET expecting STATUS; the session stays ready on
+  /// timeout/error so the app can keep the last known battery marked stale.
+  public func readBattery(timeout: Duration? = nil) async throws -> BatteryReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw SessionError.notReady
+    }
+    let generation = currentLinkGeneration
+    let effectiveTimeout = timeout ?? configuration.batteryTimeout
+    let records = try await withLink { link in
+      let response = try await link.request(
+        BmapRequests.getBattery(),
+        expecting: .status,
+        timeout: effectiveTimeout,
+        tag: "session.battery"
+      )
+      return try BatteryRecord.decode(response.payload)
+    }
+    guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+      currentLinkGeneration == generation
+    else {
+      throw SessionError.notReady
+    }
+    return BatteryReadResult(records: records, connectionGeneration: generation)
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -291,6 +333,7 @@ public actor HeadphoneSession {
     guard !stateStreamFinished else { return }
     stateStreamFinished = true
     stateContinuation.finish()
+    batteryContinuation.finish()
   }
 
   // MARK: - Activation / stop
@@ -517,6 +560,7 @@ public actor HeadphoneSession {
     let linkID = UUID()
     currentLink = link
     currentLinkID = linkID
+    currentLinkGeneration &+= 1
     currentLinkAttemptNumber = descriptor.number
     linkEventsTask = makeLinkEventsTask(link: link, linkID: linkID)
     log(.debug, "link attached; reading identity (GET-only)")
@@ -612,10 +656,35 @@ public actor HeadphoneSession {
     switch event {
     case .unsolicited(let packet):
       log(.debug, "unsolicited packet \(packet.address) \(packet.operator)")
+      handleUnsolicitedBatteryPush(packet, linkID: linkID)
     case .malformedStream(let error):
       log(.warning, "malformed stream event: \(error)")
     case .transportClosed, .closed:
       await handleLinkClosedUnexpectedly(linkID: linkID)
+    }
+  }
+
+  /// Surfaces only valid `2.2` STATUS battery pushes from the current ready
+  /// link. Unrelated addresses/operators, malformed payloads, and events from
+  /// an old link generation are ignored.
+  private func handleUnsolicitedBatteryPush(_ packet: BmapPacket, linkID: UUID) {
+    guard packet.address == BmapRequests.batteryAddress,
+      packet.operator == .status,
+      !isShutDown,
+      currentLinkID == linkID,
+      case .ready = _state
+    else {
+      return
+    }
+    do {
+      let records = try BatteryRecord.decode(packet.payload)
+      guard !records.isEmpty else { return }
+      batteryContinuation.yield(
+        BatteryPush(records: records, connectionGeneration: currentLinkGeneration)
+      )
+      log(.debug, "battery push (\(records.count) record(s))")
+    } catch {
+      log(.warning, "ignored malformed battery push: \(error)")
     }
   }
 

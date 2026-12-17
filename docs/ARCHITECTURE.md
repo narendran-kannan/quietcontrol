@@ -18,6 +18,55 @@ grep enforce this. `VirtualHeadphone` is a **library target/product** (not test
 code) so `BmapLinkTests`, `BmapSessionTests`, `BmapBLETests`, and future app/UI
 model tests can import it.
 
+## Header status and battery (QC-11)
+
+- **Read model:** `BatteryStatus` (`BmapSession/BatteryStatus.swift`) wraps decoded
+  `BatteryRecord`s, preserves every per-component level (`percent == nil` for `0xFF`,
+  `minutesRemaining == nil` for `0xFFFF`), and carries freshness metadata (`lastUpdated`,
+  `isStale`, `failure`) plus an optional `isCharging` field left `nil` until QC-20.
+  `isLow` is true for a known percentage `<= 20` (`21` and unknown are not low); a real
+  `0%` is distinct from unknown. **Aggregate rule for the header:** prefer a known
+  `primary` (`0`) record, then `combined` (`4`); otherwise round the average of known body
+  components (excluding charging `case`, component `3`); if only the case is known use it;
+  otherwise unknown (`nil`) and never `0%`. `remainingMinutes` follows the representative
+  record.
+- **Read/push transport:** `HeadphoneSession.readBattery()` runs a read-only `2.2` GET
+  expecting `.status` via `withLink(_:)` with `SessionConfiguration.batteryTimeout`
+  (default 4 s), decodes `BatteryRecord.decode`, and tags the result with the link's
+  monotonic `connectionGeneration` (also in `SessionSnapshot`). `batteryUpdates` surfaces
+  only valid `2.2` `STATUS` packets received on the current ready link; unrelated
+  addresses/operators, malformed payloads, and events from an old link ID/generation are
+  ignored. This is typed plumbing for future `HeadphoneClient` operations (QC-12+).
+- **App refresh/debounce/staleness:** `AppModel` refreshes on session ready (including
+  reconnect), panel open (short 200 ms debounce on an injectable `BmapClock`, cancelled on
+  panel close), the header Refresh action, and battery pushes. Overlapping refreshes
+  coalesce to one in-flight read plus at most one follow-up; results are applied only if
+  they match the current ready connection generation, product ID, and update serial, so
+  stale/out-of-order responses and old-generation pushes cannot overwrite newer state.
+  Timeout/error while ready keeps the last known value and timestamp but marks it stale
+  with a `BatteryFailure`; disconnect/reconnecting/failed/unavailable/idle marks the
+  retained reading stale (never fresh). Changing product ID clears the old reading until a
+  new read succeeds.
+- **Header UI/actions:** `DeviceHeaderPresentation` + `HeaderView` show device name/model,
+  explicit status copy for every state (`Connected`, `Connecting…`,
+  `Reconnecting (attempt n)`, `Headphones not found`, `Bluetooth unavailable`, failure
+  reason), battery pill (`80%`, `—` for unknown, dimmed old value + `Battery unavailable`
+  caption when stale) with semantic `.red` styling only for a fresh reading `<= 20%`, and
+  a refresh action with help/VoiceOver freshness and low-battery copy. Actions are
+  state-specific in the header: Connect (idle), Cancel (connecting/reconnecting), Retry
+  (failed/unavailable), Open Bluetooth Settings (off/unauthorized), Refresh + Disconnect
+  (ready). `OnboardingCardView` is informational so actions are not duplicated; the QC-10
+  identifiers `onboarding.retryButton` / `onboarding.openBluetoothSettingsButton` are
+  retained on the header retry/settings buttons. Views never import
+  CoreBluetooth/BmapBLE.
+- **Menu-bar label:** `MenuBarPresentation` maps ready + fresh + known battery to
+  the template headphones glyph plus percentage text; unknown, stale, failure, or
+  not-ready states hide the percentage. Because template `NSStatusItem` images cannot be
+  tinted red reliably, a fresh low reading (`<= 20%`) adds the template warning glyph
+  `exclamationmark.triangle` beside the headphones glyph instead of faking red tinting.
+  `MenuBarLabelView` reads the observable `AppModel`, so it updates with state/battery
+  changes; evaluating it performs no CoreBluetooth work.
+
 ## VirtualHeadphone
 
 `VirtualHeadphone` is an actor implementing `BmapTransport`:

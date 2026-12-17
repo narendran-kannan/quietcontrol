@@ -49,12 +49,16 @@ swift build -c release   # release binaries under .build/release
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
 ```
 
-The menu-bar app currently provides the QC-10 shell: a `MenuBarExtra` panel with
-onboarding/permission states, a header bound to `HeadphoneSession`, clearly-marked
-placeholder sections for Listening Mode, Sound, and Audio Sources, an About sheet, and
-localized strings copied into `Contents/Resources` by the bundle script. It makes no
-Bluetooth or audio calls at launch; `CBCentralManager` is created lazily only when the
-panel opens and the session connects.
+The menu-bar app currently provides the QC-10 shell plus the QC-11 header status:
+a `MenuBarExtra` panel with onboarding/permission states, a header bound to
+`HeadphoneSession` showing device identity, explicit connection/reconnect/error copy,
+and a `2.2` battery pill with refresh/stale handling, plus a dynamic menu-bar label
+(headphones glyph and, only when connected with a fresh known reading, the battery
+percentage). Clearly-marked placeholder sections for Listening Mode, Sound, and Audio
+Sources, an About sheet, and localized strings copied into `Contents/Resources` by the
+bundle script are unchanged. It makes no Bluetooth or audio calls at launch;
+`CBCentralManager` is created lazily only when the panel opens and the session connects.
+Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`, never `0%`.
 
 ### Read-only BLE probe
 
@@ -119,6 +123,9 @@ read-only capability snapshot (`0.3` product ID + `0.5` firmware only — GET-on
 `4.12` routing starts `.unknown` or comes from a profile override). The Immersive path
 (`5.15` for Gen 1 `0x4066`, `31.10` for Gen 2 `0x4082` and Earbuds 2 `0x4062`, `.none`
 for unknown products) is exposed to QC-14 via `DeviceCapabilities.immersivePath`.
+QC-11 adds `readBattery()` (bounded `2.2` GET expecting STATUS) and a validated
+`batteryUpdates` stream for unsolicited `2.2` STATUS pushes from the current ready link
+(only `2.2` STATUS; malformed/unrelated/stale-link-generation packets are ignored).
 Transports are injected through `HeadphoneConnectionFactory`; M3 provides the
 `BmapBLE` adapter and an `OSLog`/UI bridge.
 

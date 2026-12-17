@@ -15,15 +15,7 @@ struct PanelView: View {
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          OnboardingCardView(
-            presentation: model.onboarding,
-            onRetry: {
-              Task { await model.retry() }
-            },
-            onOpenBluetoothSettings: {
-              model.openBluetoothSettings()
-            }
-          )
+          OnboardingCardView(presentation: model.onboarding)
           ForEach(model.placeholders, id: \.id) { section in
             PlaceholderSectionView(section: section)
           }
@@ -57,64 +49,118 @@ struct PanelView: View {
   }
 }
 
-/// Device/status header bound to the mirrored `SessionState`/`DeviceInfo`.
+/// Device/status header bound to the mirrored `SessionState`/`DeviceInfo` and
+/// battery read model. Actions dispatch through `AppModel` only; views never
+/// touch CoreBluetooth/BmapBLE.
 struct HeaderView: View {
   let model: AppModel
 
   var body: some View {
     let header = model.header
-    HStack(alignment: .top, spacing: 10) {
-      ZStack {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-          .fill(Color.primary.opacity(0.06))
-          .frame(width: 36, height: 36)
-        if header.showsProgress {
-          ProgressView()
-            .controlSize(.small)
-            .accessibilityLabel(Text(L10n.onboardingProgressAccessibilityLabel))
-        } else {
-          Image(systemName: header.systemImage)
-            .font(.title3)
-            .accessibilityHidden(true)
+    let battery = header.battery
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .top, spacing: 10) {
+        ZStack {
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.primary.opacity(0.06))
+            .frame(width: 36, height: 36)
+          if header.showsProgress {
+            ProgressView()
+              .controlSize(.small)
+              .accessibilityLabel(Text(L10n.onboardingProgressAccessibilityLabel))
+          } else {
+            Image(systemName: header.systemImage)
+              .font(.title3)
+              .accessibilityHidden(true)
+          }
+        }
+
+        VStack(alignment: .leading, spacing: 2) {
+          Text(header.title)
+            .font(.headline)
+            .lineLimit(2)
+            .truncationMode(.tail)
+            .help(header.fullTitle)
+            .accessibilityLabel(Text(header.accessibilityLabel))
+            .accessibilityIdentifier("header.deviceName")
+          Text(header.subtitle)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("header.statusDetail")
+        }
+
+        Spacer(minLength: 4)
+
+        VStack(alignment: .trailing, spacing: 4) {
+          Text(header.status)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(header.showsDisconnect ? Color.green : Color.secondary)
+            .lineLimit(3)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("header.status")
+
+          HStack(spacing: 4) {
+            Image(systemName: battery.systemImage)
+              .font(.caption)
+              .accessibilityHidden(true)
+            Text(battery.valueText)
+              .font(.caption.monospacedDigit().weight(.semibold))
+          }
+          .foregroundStyle(
+            battery.isLow ? Color.red : (battery.isStale ? Color.secondary : Color.primary)
+          )
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(Color.primary.opacity(0.06), in: Capsule())
+          .opacity(battery.isStale ? 0.7 : 1)
+          .help(battery.helpText)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(battery.accessibilityLabel))
+          .accessibilityIdentifier("header.battery")
+
+          if let caption = battery.caption {
+            Text(caption)
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .lineLimit(2)
+              .multilineTextAlignment(.trailing)
+              .accessibilityIdentifier("header.batteryStatus")
+          }
         }
       }
 
-      VStack(alignment: .leading, spacing: 2) {
-        Text(header.title)
-          .font(.headline)
-          .lineLimit(2)
-          .truncationMode(.tail)
-          .help(header.fullTitle)
-          .accessibilityLabel(Text(header.accessibilityLabel))
-          .accessibilityIdentifier("header.deviceName")
-        Text(header.subtitle)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .lineLimit(2)
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityIdentifier("header.statusDetail")
-      }
-
-      Spacer(minLength: 4)
-
-      VStack(alignment: .trailing, spacing: 4) {
-        Text(header.status)
-          .font(.caption.weight(.medium))
-          .foregroundStyle(header.showsDisconnect ? Color.green : Color.secondary)
-          .lineLimit(2)
-          .multilineTextAlignment(.trailing)
-          .accessibilityIdentifier("header.status")
-        if header.showsDisconnect {
-          Button {
-            Task { await model.disconnect() }
-          } label: {
-            Image(systemName: "xmark.circle")
+      if !header.actions.isEmpty {
+        HStack(spacing: 6) {
+          ForEach(header.actions, id: \.kind) { action in
+            Button {
+              perform(action.kind)
+            } label: {
+              HStack(spacing: 4) {
+                if action.showsProgress {
+                  ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityHidden(true)
+                } else if let systemImage = action.systemImage {
+                  Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+                }
+                Text(action.title)
+                  .lineLimit(1)
+              }
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!action.isEnabled)
+            .help(action.help)
+            .accessibilityLabel(Text(action.title))
+            .accessibilityHint(Text(action.help))
+            .accessibilityIdentifier(action.accessibilityIdentifier)
           }
-          .buttonStyle(.borderless)
-          .controlSize(.small)
-          .help(L10n.headerDisconnectHelp)
-          .accessibilityLabel(Text(L10n.headerDisconnectButton))
-          .accessibilityIdentifier("header.disconnectButton")
+          Spacer(minLength: 0)
         }
       }
     }
@@ -123,13 +169,32 @@ struct HeaderView: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("panel.header")
   }
+
+  private func perform(_ kind: HeaderActionKind) {
+    switch kind {
+    case .connect:
+      Task { await model.connect() }
+    case .retry:
+      Task { await model.retry() }
+    case .cancel:
+      Task { await model.cancelConnection() }
+    case .disconnect:
+      Task { await model.disconnect() }
+    case .refresh:
+      Task { await model.refreshBattery() }
+    case .openBluetoothSettings:
+      model.openBluetoothSettings()
+    }
+  }
 }
 
 /// Onboarding/permission card derived from `OnboardingPresentation`.
+///
+/// Informational only: state-specific actions live in the header so the same
+/// Connect/Retry/Cancel/Open Bluetooth Settings controls are not duplicated or
+/// contradicted between header and card.
 struct OnboardingCardView: View {
   let presentation: OnboardingPresentation
-  let onRetry: () -> Void
-  let onOpenBluetoothSettings: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -164,27 +229,6 @@ struct OnboardingCardView: View {
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("onboarding.guidance")
-      }
-
-      if presentation.showsRetry || presentation.showsOpenBluetoothSettings {
-        HStack(spacing: 8) {
-          if presentation.showsRetry {
-            Button(L10n.onboardingRetryButton, action: onRetry)
-              .disabled(!presentation.retryEnabled)
-              .help(
-                presentation.retryEnabled
-                  ? L10n.onboardingRetryHelp
-                  : L10n.onboardingRetryDisabledHint
-              )
-              .accessibilityLabel(Text(L10n.onboardingRetryButton))
-              .accessibilityIdentifier("onboarding.retryButton")
-          }
-          if presentation.showsOpenBluetoothSettings {
-            Button(L10n.onboardingOpenBluetoothSettingsButton, action: onOpenBluetoothSettings)
-              .accessibilityLabel(Text(L10n.onboardingOpenBluetoothSettingsButton))
-              .accessibilityIdentifier("onboarding.openBluetoothSettingsButton")
-          }
-        }
       }
     }
     .padding(12)
