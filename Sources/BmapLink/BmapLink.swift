@@ -338,7 +338,7 @@ public actor BmapLink {
       }
     } else if packet.operator == .start {
       switch expectation {
-      case .result, .processingOrResult, .statusStream:
+      case .result, .resultOrStatus, .processingOrResult, .statusStream:
         break
       default:
         throw BmapLinkError.invalidRequest(
@@ -707,6 +707,19 @@ public actor BmapLink {
       } else if packet.operator == .processing {
         // Valid interim packet; keep waiting for the final RESULT.
       } else if packet.operator == .result {
+        if let filter = spec.payloadMatches, !filter(response) {
+          emitEvent(.unsolicited(packet))
+          return
+        }
+        finishActive(id: spec.id, result: .success([response]))
+      } else {
+        finishActive(id: spec.id, result: .failure(.unexpectedResponse(response)))
+      }
+
+    case .resultOrStatus:
+      if packet.operator == .processing {
+        // Interim packet; keep waiting for RESULT or STATUS.
+      } else if packet.operator == .result || packet.operator == .status {
         if let filter = spec.payloadMatches, !filter(response) {
           emitEvent(.unsolicited(packet))
           return

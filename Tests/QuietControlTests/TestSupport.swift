@@ -118,6 +118,11 @@ enum FakeHostMetadataOutcome: Sendable {
   case failure(AudioSourcesFailure)
 }
 
+enum FakeAudioSourceSwitchOutcome: Sendable {
+  case result(AudioSourceSwitchResult)
+  case failure(AudioSourceSwitchFailure)
+}
+
 struct RecordedEQBandWrite: Equatable, Sendable {
   let band: EQBand
   let value: Int
@@ -154,9 +159,11 @@ actor FakeSession: HeadphoneSessionControlling {
   nonisolated let stateUpdates: AsyncStream<SessionState>
   nonisolated let batteryUpdates: AsyncStream<BatteryPush>
   nonisolated let modeUpdates: AsyncStream<ModePush>
+  nonisolated let audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent>
   private let continuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
   private let modeContinuation: AsyncStream<ModePush>.Continuation
+  private let audioSourceSwitchContinuation: AsyncStream<AudioSourceSwitchEvent>.Continuation
 
   private var currentSnapshot: SessionSnapshot
   private(set) var callLog: [String] = []
@@ -205,6 +212,13 @@ actor FakeSession: HeadphoneSessionControlling {
     [(id: UUID, address: DeviceAddress, continuation: CheckedContinuation<HostMetadataReadResult, Error>)] = []
   private var requestedHostMetadataAddressesStorage: [DeviceAddress] = []
   private var audioSourcesFastRequestCount = 0
+  private var currentAudioSourcesSnapshot: AudioSourcesSnapshot?
+  private var switchOutcomes: [FakeAudioSourceSwitchOutcome] = []
+  private var manualAudioSourceSwitches = false
+  private var pendingAudioSourceSwitches:
+    [(id: UUID, target: DeviceAddress, consent: AudioSourceSwitchConsent?, continuation: CheckedContinuation<AudioSourceSwitchResult, Error>)] = []
+  private var recordedSwitchTargets: [DeviceAddress] = []
+  private var recordedSwitchConsents: [AudioSourceSwitchConsent?] = []
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -230,6 +244,11 @@ actor FakeSession: HeadphoneSessionControlling {
     )
     self.modeUpdates = modeStream
     self.modeContinuation = modeCont
+    let (switchStream, switchCont) = AsyncStream<AudioSourceSwitchEvent>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.audioSourceSwitchEvents = switchStream
+    self.audioSourceSwitchContinuation = switchCont
   }
 
   func recordedCalls() -> [String] {
@@ -819,7 +838,10 @@ actor FakeSession: HeadphoneSessionControlling {
   // MARK: Audio Sources (QC-16)
 
   private func defaultAudioSourcesSnapshot() -> AudioSourcesSnapshot {
-    AudioSourcesSnapshot(
+    if let currentAudioSourcesSnapshot {
+      return currentAudioSourcesSnapshot
+    }
+    return AudioSourcesSnapshot(
       remembered: [],
       activeAddress: nil,
       activeAddresses: [],
@@ -842,7 +864,9 @@ actor FakeSession: HeadphoneSessionControlling {
     if !audioSourcesFastOutcomes.isEmpty {
       let outcome = audioSourcesFastOutcomes.removeFirst()
       switch outcome {
-      case .success(let result): return result
+      case .success(let result):
+        currentAudioSourcesSnapshot = result.snapshot
+        return result
       case .failure(let failure): throw failure
       }
     }
@@ -884,6 +908,7 @@ actor FakeSession: HeadphoneSessionControlling {
     let pending = pendingAudioSourcesFast.removeFirst()
     switch outcome {
     case .success(let result):
+      currentAudioSourcesSnapshot = result.snapshot
       pending.continuation.resume(returning: result)
     case .failure(let failure):
       pending.continuation.resume(throwing: failure)
@@ -968,6 +993,158 @@ actor FakeSession: HeadphoneSessionControlling {
     pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
   }
 
+  // MARK: Audio Sources switching (QC-17)
+
+  private func updateSnapshotCapability(_ capability: RoutingCapability) {
+    currentSnapshot = SessionSnapshot(
+      state: currentSnapshot.state,
+      deviceInfo: currentSnapshot.deviceInfo,
+      capabilities: currentSnapshot.capabilities,
+      lastError: currentSnapshot.lastError,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      audioSourceRoutingCapability: capability
+    )
+  }
+
+  func switchAudioSource(
+    to target: DeviceAddress,
+    consent: AudioSourceSwitchConsent?,
+    knownSnapshot: AudioSourcesSnapshot?
+  ) async throws -> AudioSourceSwitchResult {
+    callLog.append("switchAudioSource")
+    recordedSwitchTargets.append(target)
+    recordedSwitchConsents.append(consent)
+    _ = knownSnapshot
+    if !switchOutcomes.isEmpty {
+      let outcome = switchOutcomes.removeFirst()
+      switch outcome {
+      case .result(let result):
+        applyFakeSwitchResultCapability(result)
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualAudioSourceSwitches {
+      let id = UUID()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          pendingAudioSourceSwitches.append(
+            (id: id, target: target, consent: consent, continuation: continuation))
+        }
+      } onCancel: {
+        Task { await self.cancelPendingAudioSourceSwitch(id: id) }
+      }
+    }
+    let generation = currentSnapshot.connectionGeneration
+    let snapshot = defaultAudioSourcesSnapshot()
+    let outcome: AudioSourceSwitchOutcome
+    let confirmation: AudioSourceSwitchConfirmation
+    if snapshot.activeAddress == target {
+      outcome = .alreadyActive
+      confirmation = .alreadyActive
+    } else {
+      outcome = .routed
+      confirmation = .routingCommandAndActiveSourceReadback
+    }
+    return .completed(
+      AudioSourceSwitchCompletion(
+        target: target,
+        outcome: outcome,
+        confirmation: confirmation,
+        routingCapability: currentSnapshot.audioSourceRoutingCapability,
+        connectionGeneration: generation,
+        snapshot: snapshot
+      )
+    )
+  }
+
+  private func applyFakeSwitchResultCapability(_ result: AudioSourceSwitchResult) {
+    switch result {
+    case .completed(let completion):
+      updateSnapshotCapability(completion.routingCapability)
+      currentAudioSourcesSnapshot = completion.snapshot
+    case .requiresConsent(_, let capability, _):
+      updateSnapshotCapability(capability)
+    case .unsupported(_, _, let capability, _):
+      updateSnapshotCapability(capability)
+    }
+  }
+
+  func enqueueAudioSourceSwitchOutcome(_ outcome: FakeAudioSourceSwitchOutcome) {
+    switchOutcomes.append(outcome)
+  }
+
+  func setAudioSourceSwitchesManual(_ manual: Bool) {
+    manualAudioSourceSwitches = manual
+  }
+
+  func pendingAudioSourceSwitchCount() -> Int {
+    pendingAudioSourceSwitches.count
+  }
+
+  func pendingAudioSourceSwitchTargets() -> [DeviceAddress] {
+    pendingAudioSourceSwitches.map(\.target)
+  }
+
+  func requestedAudioSourceSwitchTargets() -> [DeviceAddress] {
+    recordedSwitchTargets
+  }
+
+  func requestedAudioSourceSwitchConsents() -> [AudioSourceSwitchConsent?] {
+    recordedSwitchConsents
+  }
+
+  @discardableResult
+  func resolveNextPendingAudioSourceSwitch(_ outcome: FakeAudioSourceSwitchOutcome) -> Bool {
+    guard !pendingAudioSourceSwitches.isEmpty else { return false }
+    let pending = pendingAudioSourceSwitches.removeFirst()
+    switch outcome {
+    case .result(let result):
+      applyFakeSwitchResultCapability(result)
+      pending.continuation.resume(returning: result)
+    case .failure(let failure):
+      pending.continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  private func cancelPendingAudioSourceSwitch(id: UUID) {
+    guard let index = pendingAudioSourceSwitches.firstIndex(where: { $0.id == id }) else {
+      return
+    }
+    let pending = pendingAudioSourceSwitches.remove(at: index)
+    pending.continuation.resume(throwing: AudioSourceSwitchFailure.cancelled)
+  }
+
+  func cancelAudioSourceSwitch() async -> Bool {
+    callLog.append("cancelAudioSourceSwitch")
+    let pending = pendingAudioSourceSwitches
+    pendingAudioSourceSwitches.removeAll()
+    for item in pending {
+      item.continuation.resume(throwing: AudioSourceSwitchFailure.cancelled)
+    }
+    return !pending.isEmpty
+  }
+
+  func emitAudioSourceSwitchProgress(
+    target: DeviceAddress,
+    generation: UInt64,
+    progress: AudioSourceSwitchProgress
+  ) {
+    audioSourceSwitchContinuation.yield(
+      AudioSourceSwitchEvent(
+        operationID: UUID(),
+        target: target,
+        connectionGeneration: generation,
+        kind: .progress(progress)
+      ))
+  }
+
+  func setAudioSourceRoutingCapability(_ capability: RoutingCapability) {
+    updateSnapshotCapability(capability)
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -1039,6 +1216,7 @@ actor FakeSession: HeadphoneSessionControlling {
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
+    audioSourceSwitchContinuation.finish()
   }
 
   private func finishPendingAudioSourcesWork() {
@@ -1051,6 +1229,11 @@ actor FakeSession: HeadphoneSessionControlling {
     pendingHostMetadata.removeAll()
     for pending in metadata {
       pending.continuation.resume(throwing: AudioSourcesFailure.cancelled)
+    }
+    let switches = pendingAudioSourceSwitches
+    pendingAudioSourceSwitches.removeAll()
+    for pending in switches {
+      pending.continuation.resume(throwing: AudioSourceSwitchFailure.cancelled)
     }
   }
 

@@ -1022,7 +1022,19 @@ public actor VirtualHeadphone: BmapTransport {
       if state.activeSourceAddresses.contains(address) {
         state.activeSourceAddresses.removeAll { $0 == address }
         if state.activeSourceAddresses.isEmpty, state.activeSourceType == .bluetooth {
-          state.activeSourceType = .none
+          if state.behavior.autoActivateRemainingLinkedHostOnDisconnect,
+            let replacement = state.hosts.first(where: {
+              $0.linked && $0.address != address
+            })
+          {
+            for hostIndex in state.hosts.indices {
+              state.hosts[hostIndex].playing = state.hosts[hostIndex].address == replacement.address
+            }
+            state.activeSourceType = .bluetooth
+            state.activeSourceAddresses = [replacement.address]
+          } else {
+            state.activeSourceType = .none
+          }
         }
       }
     }
@@ -1072,8 +1084,8 @@ public actor VirtualHeadphone: BmapTransport {
     guard packet.operator == .start else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }
-    guard state.capabilities.routing4_12 != .funcNotSupported else {
-      return [errorPacket(for: packet, code: .funcNotSupported)]
+    if let errorCode = state.capabilities.routing4_12.errorCode {
+      return [errorPacket(for: packet, code: errorCode)]
     }
     guard packet.payload.count == 7, packet.payload[0] == 0x82,
       let address = try? DeviceAddress(bytes: Array(packet.payload[1...6]))
@@ -1102,6 +1114,10 @@ public actor VirtualHeadphone: BmapTransport {
       return [statusPacket(packet, [0x00, 0x01] + address.bytes)]
     case .funcNotSupported:
       return [errorPacket(for: packet, code: .funcNotSupported)]
+    case .opNotSupported:
+      return [errorPacket(for: packet, code: .opNotSupported)]
+    case .fblockNotSupported:
+      return [errorPacket(for: packet, code: .fblockNotSupported)]
     }
   }
 

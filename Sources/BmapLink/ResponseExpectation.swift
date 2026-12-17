@@ -54,6 +54,15 @@ public enum ResponseExpectation: Equatable, Sendable {
   /// keeps waiting until timeout.
   case result
 
+  /// `START → RESULT` or `STATUS`, whichever arrives first (QC-17).
+  ///
+  /// Some firmware answers `4.12` route-source START with either a 7-byte
+  /// `RESULT` or an 8-byte `STATUS` record. `PROCESSING` is tolerated as an
+  /// interim packet and the request keeps waiting. The caller must validate the
+  /// returned payload shape and still confirm the resulting active source with
+  /// a fresh read; a same-address `STATUS` is treated as the reply here.
+  case resultOrStatus
+
   /// `START → PROCESSING` or `RESULT`, whichever arrives first.
   ///
   /// Returns immediately when the first matching-address `PROCESSING` *or*

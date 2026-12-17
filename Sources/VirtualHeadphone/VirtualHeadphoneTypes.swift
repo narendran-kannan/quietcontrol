@@ -265,12 +265,25 @@ public enum VirtualRoute412Behavior: Equatable, Sendable, CustomStringConvertibl
   case result
   case status
   case funcNotSupported
+  case opNotSupported
+  case fblockNotSupported
+
+  public var errorCode: BmapErrorCode? {
+    switch self {
+    case .result, .status: nil
+    case .funcNotSupported: .funcNotSupported
+    case .opNotSupported: .opNotSupported
+    case .fblockNotSupported: .fblockNotSupported
+    }
+  }
 
   public var description: String {
     switch self {
     case .result: "RESULT"
     case .status: "STATUS"
     case .funcNotSupported: "ERROR FuncNotSupported"
+    case .opNotSupported: "ERROR OpNotSupported"
+    case .fblockNotSupported: "ERROR FBlockNotSupported"
     }
   }
 }
@@ -388,6 +401,11 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
   public var ignoredWriteAddresses: Set<BmapAddress>
   /// `5.6` START with no configured records returns ERROR Runtime when true.
   public var emptyNowPlayingReturnsRuntimeError: Bool
+  /// When true, disconnecting the active Bluetooth host promotes the first
+  /// remaining linked host to active (`5.1`), approximating multipoint
+  /// takeover. Defaults to false so historical disconnect fixtures keep
+  /// reporting "none" until another request sets the source.
+  public var autoActivateRemainingLinkedHostOnDisconnect: Bool
 
   public init(
     modeSwitchSendsProcessing: Bool = true,
@@ -397,7 +415,8 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
     pairingResultDelay: Duration = .zero,
     hostListHeaderByte: UInt8 = 0x01,
     ignoredWriteAddresses: Set<BmapAddress> = [],
-    emptyNowPlayingReturnsRuntimeError: Bool = true
+    emptyNowPlayingReturnsRuntimeError: Bool = true,
+    autoActivateRemainingLinkedHostOnDisconnect: Bool = false
   ) {
     self.modeSwitchSendsProcessing = modeSwitchSendsProcessing
     self.hostConnectDisconnectSendsProcessing = hostConnectDisconnectSendsProcessing
@@ -407,6 +426,7 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
     self.hostListHeaderByte = hostListHeaderByte
     self.ignoredWriteAddresses = ignoredWriteAddresses
     self.emptyNowPlayingReturnsRuntimeError = emptyNowPlayingReturnsRuntimeError
+    self.autoActivateRemainingLinkedHostOnDisconnect = autoActivateRemainingLinkedHostOnDisconnect
   }
 }
 

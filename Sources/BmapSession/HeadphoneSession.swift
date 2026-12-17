@@ -62,15 +62,21 @@ public actor HeadphoneSession {
   /// current ready link, tagged with the connection generation. Finishes on
   /// `shutdown()`.
   public nonisolated let modeUpdates: AsyncStream<ModePush>
+  /// Audio-source switch progress/prompt/completion/failure events (QC-17)
+  /// for pending UI, automation hooks, and future rules. Finishes on
+  /// `shutdown()`.
+  public nonisolated let audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent>
   private let stateContinuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
   private let modeContinuation: AsyncStream<ModePush>.Continuation
+  private let audioSourceSwitchContinuation: AsyncStream<AudioSourceSwitchEvent>.Continuation
   private var stateStreamFinished = false
 
   private var _state: SessionState = .idle
   private var _deviceInfo: DeviceInfo?
   private var _capabilities: DeviceCapabilities?
   private var _lastError: SessionError?
+  private var _audioSourceRoutingCapability: RoutingCapability = .unknown
   private var currentLinkGeneration: UInt64 = 0
 
   public var state: SessionState { _state }
@@ -88,7 +94,8 @@ public actor HeadphoneSession {
       deviceInfo: _deviceInfo,
       capabilities: _capabilities,
       lastError: _lastError,
-      connectionGeneration: connectionGeneration
+      connectionGeneration: connectionGeneration,
+      audioSourceRoutingCapability: _audioSourceRoutingCapability
     )
   }
 
@@ -135,6 +142,10 @@ public actor HeadphoneSession {
   /// results (success/unsupported/malformed) are stored; transient failures
   /// are retried on the next fast pass.
   private var audioSourcesLocalAddressCache: AudioSourcesLocalAddressCache?
+  /// Single-flight token for audio-source switching (QC-17). Concurrent switch
+  /// calls fail with `.busy` before any traffic.
+  private var activeAudioSourceSwitchToken: UUID?
+  private var activeAudioSourceSwitchControl: AudioSourceSwitchControl?
 
   // MARK: - Serialized withLink gate (QC-14)
   //
@@ -180,12 +191,18 @@ public actor HeadphoneSession {
     )
     self.modeUpdates = modeStream
     self.modeContinuation = modeCont
+    let (switchStream, switchCont) = AsyncStream<AudioSourceSwitchEvent>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.audioSourceSwitchEvents = switchStream
+    self.audioSourceSwitchContinuation = switchCont
   }
 
   deinit {
     stateContinuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
+    audioSourceSwitchContinuation.finish()
   }
 
   // MARK: - Public lifecycle API
@@ -878,6 +895,200 @@ public actor HeadphoneSession {
     }
   }
 
+  // MARK: - Audio source switching (QC-17)
+
+  /// Moves playback/connect state to a remembered host with safe fallbacks and
+  /// read-only confirmation.
+  ///
+  /// The operation runs in one serialized `withLink` closure (FIFO with other
+  /// session operations) and is single-flight: concurrent calls fail with
+  /// `.busy` before any traffic. It first performs a fresh read-only fast pass
+  /// (`4.4`/`5.1`/`4.9`) and `4.5` target check. An already-active target is a
+  /// zero-write `.completed(... outcome: .alreadyActive)`.
+  ///
+  /// - Linked target: tries `4.12` START `[0x82, addr×6]` when capability is
+  ///   unknown/supported and requires a matching RESULT/STATUS plus a fresh
+  ///   `5.1` active-source confirmation. Unsupported ERROR codes 4/5/3 mark
+  ///   `4.12` unsupported for this connection generation and fall back: while
+  ///   the target is linked, no `4.2` is sent unless the caller passes explicit
+  ///   `.disconnectHost(exactHost)` consent after a `.requiresConsent` prompt.
+  /// - Unlinked target: if two other hosts are linked and `.connectWithTwoHosts`
+  ///   consent is absent, returns `.requiresConsent` with zero STARTs. Otherwise
+  ///   sends `4.1` START `[0x00, addr×6]` and polls `4.5`/`5.1` up to
+  ///   `audioSourceConnectTimeout` (default 15 s).
+  ///
+  /// Cancellation stops polling and prevents further requests; a START already
+  /// on the wire cannot be undone and may still finish on the headphones.
+  /// All results/errors carry the connection generation and are guarded
+  /// against shutdown, disconnect, product/link changes, and generation reuse.
+  public func switchAudioSource(
+    to target: DeviceAddress,
+    consent: AudioSourceSwitchConsent? = nil,
+    knownSnapshot: AudioSourcesSnapshot? = nil
+  ) async throws -> AudioSourceSwitchResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw AudioSourceSwitchFailure.notReady
+    }
+    if let capabilities = _capabilities, !capabilities.audioSourcesSupported {
+      throw AudioSourceSwitchFailure.unsupported
+    }
+    guard activeAudioSourceSwitchToken == nil else {
+      throw AudioSourceSwitchFailure.busy
+    }
+    let token = UUID()
+    activeAudioSourceSwitchToken = token
+    let control = AudioSourceSwitchControl(routingCapability: _audioSourceRoutingCapability)
+    activeAudioSourceSwitchControl = control
+    defer {
+      if activeAudioSourceSwitchToken == token {
+        activeAudioSourceSwitchToken = nil
+      }
+      if activeAudioSourceSwitchControl === control {
+        activeAudioSourceSwitchControl = nil
+      }
+    }
+
+    let generation = currentLinkGeneration
+    let cached = audioSourcesLocalAddressCache
+    let switcher = AudioSourceSwitcher(
+      connectionGeneration: generation,
+      routeCommandTimeout: configuration.audioSourceRouteCommandTimeout,
+      commandTimeout: configuration.audioSourceCommandTimeout,
+      connectTimeout: configuration.audioSourceConnectTimeout,
+      confirmTimeout: configuration.audioSourceConfirmTimeout,
+      pollInterval: configuration.audioSourceSwitchPollInterval,
+      listTimeout: configuration.audioSourcesListTimeout,
+      metadataTimeout: configuration.audioSourcesMetadataTimeout,
+      clock: clock
+    )
+    let continuation = audioSourceSwitchContinuation
+    let onProgress: @Sendable (AudioSourceSwitchProgress) async -> Void = { progress in
+      continuation.yield(
+        AudioSourceSwitchEvent(
+          operationID: token,
+          target: target,
+          connectionGeneration: generation,
+          kind: .progress(progress)
+        ))
+    }
+    let options = AudioSourceSwitchOptions(consent: consent, knownSnapshot: knownSnapshot)
+    do {
+      let execution = try await withLink { link in
+        try await switcher.run(
+          target: target,
+          options: options,
+          control: control,
+          cachedLocalAddress: cached,
+          using: link,
+          onProgress: onProgress
+        )
+      }
+      let isReadyNow: Bool
+      if case .ready = _state { isReadyNow = true } else { isReadyNow = false }
+      let stillCurrent =
+        !isShutDown && isReadyNow && currentLinkID == linkID
+        && currentLinkGeneration == generation && activeAudioSourceSwitchToken == token
+      guard stillCurrent else {
+        throw AudioSourceSwitchFailure.notReady
+      }
+      _audioSourceRoutingCapability = control.routingCapability
+      if let cacheUpdate = execution.localAddressCache, cacheUpdate.isSticky,
+        cacheUpdate.connectionGeneration == generation
+      {
+        audioSourcesLocalAddressCache = cacheUpdate
+      }
+      switch execution.result {
+      case .completed(let completion):
+        continuation.yield(
+          AudioSourceSwitchEvent(
+            operationID: token,
+            target: target,
+            connectionGeneration: generation,
+            kind: .completed(
+              outcome: completion.outcome,
+              confirmation: completion.confirmation,
+              routingCapability: completion.routingCapability
+            )
+          ))
+      case .requiresConsent(let prompt, let capability, _):
+        _ = capability
+        continuation.yield(
+          AudioSourceSwitchEvent(
+            operationID: token,
+            target: target,
+            connectionGeneration: generation,
+            kind: .promptRequired(prompt)
+          ))
+      case .unsupported(let reason, _, _, _):
+        continuation.yield(
+          AudioSourceSwitchEvent(
+            operationID: token,
+            target: target,
+            connectionGeneration: generation,
+            kind: .unsupported(reason: reason)
+          ))
+      }
+      return execution.result
+    } catch {
+      let mapped = AudioSourceSwitchFailure.map(error)
+      let isReadyNow: Bool
+      if case .ready = _state { isReadyNow = true } else { isReadyNow = false }
+      let stillCurrent =
+        !isShutDown && isReadyNow && currentLinkID == linkID
+        && currentLinkGeneration == generation && activeAudioSourceSwitchToken == token
+      if stillCurrent {
+        _audioSourceRoutingCapability = control.routingCapability
+      }
+      let final: AudioSourceSwitchFailure
+      if mapped == .cancelled {
+        if stillCurrent {
+          final = .cancelled
+        } else if isShutDown {
+          final = .notReady
+        } else {
+          final = .disconnected
+        }
+      } else if mapped == .disconnected {
+        final = .disconnected
+      } else if !stillCurrent {
+        final = .notReady
+      } else {
+        final = mapped
+      }
+      continuation.yield(
+        AudioSourceSwitchEvent(
+          operationID: token,
+          target: target,
+          connectionGeneration: generation,
+          kind: final == .cancelled ? .cancelled : .failed(final)
+        ))
+      throw final
+    }
+  }
+
+  /// Alias for `switchAudioSource(to:consent:knownSnapshot:)` matching the
+  /// documented future rules/Mac-audio hook name.
+  public func switchSource(
+    to target: DeviceAddress,
+    consent: AudioSourceSwitchConsent? = nil,
+    knownSnapshot: AudioSourcesSnapshot? = nil
+  ) async throws -> AudioSourceSwitchResult {
+    try await switchAudioSource(
+      to: target, consent: consent, knownSnapshot: knownSnapshot)
+  }
+
+  /// Marks the active audio-source switch as cancelled. Polling stops at the
+  /// next cancellation check (or immediately if the caller also cancels its
+  /// task, which cancels an in-flight `BmapLink` request). Already-sent STARTs
+  /// cannot be undone on the headphones. Returns whether a switch was active.
+  @discardableResult
+  public func cancelAudioSourceSwitch() -> Bool {
+    guard let control = activeAudioSourceSwitchControl else { return false }
+    control.cancel()
+    log(.debug, "audio-source switch cancellation requested")
+    return true
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -914,6 +1125,7 @@ public actor HeadphoneSession {
     stateContinuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
+    audioSourceSwitchContinuation.finish()
   }
 
   // MARK: - Activation / stop
@@ -923,6 +1135,7 @@ public actor HeadphoneSession {
     _lastError = nil
     _deviceInfo = nil
     _capabilities = nil
+    _audioSourceRoutingCapability = .unknown
     cancelConnectionWork()
     setState(.connecting)
     scheduleIdleTimer()
@@ -939,6 +1152,10 @@ public actor HeadphoneSession {
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
     activeEQWriteToken = nil
+    activeAudioSourceSwitchToken = nil
+    activeAudioSourceSwitchControl?.cancel()
+    activeAudioSourceSwitchControl = nil
+    _audioSourceRoutingCapability = .unknown
     failAllLinkOperationWaiters(SessionError.notReady)
     cancelIdleTimer()
     cancelConnectionWork()
@@ -1192,6 +1409,7 @@ public actor HeadphoneSession {
       currentLinkAttemptNumber = 0
       _deviceInfo = info
       _capabilities = capabilities
+      _audioSourceRoutingCapability = capabilities.routing4_12
       _lastError = nil
       setState(.ready(info))
       scheduleIdleTimer()
@@ -1306,6 +1524,8 @@ public actor HeadphoneSession {
     currentLinkAttemptNumber = 0
     linkEventsTask = nil
     audioSourcesLocalAddressCache = nil
+    _audioSourceRoutingCapability = .unknown
+    activeAudioSourceSwitchControl?.cancel()
     guard isActivated else {
       await link?.close()
       return
@@ -1345,6 +1565,8 @@ public actor HeadphoneSession {
     linkEventsTask?.cancel()
     linkEventsTask = nil
     audioSourcesLocalAddressCache = nil
+    _audioSourceRoutingCapability = .unknown
+    activeAudioSourceSwitchControl?.cancel()
     return link
   }
 
@@ -1488,6 +1710,10 @@ public actor HeadphoneSession {
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
     activeEQWriteToken = nil
+    activeAudioSourceSwitchToken = nil
+    activeAudioSourceSwitchControl?.cancel()
+    activeAudioSourceSwitchControl = nil
+    _audioSourceRoutingCapability = .unknown
     failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil
@@ -1503,6 +1729,10 @@ public actor HeadphoneSession {
     activeModeSwitchToken = nil
     activeImmersiveSetToken = nil
     activeEQWriteToken = nil
+    activeAudioSourceSwitchToken = nil
+    activeAudioSourceSwitchControl?.cancel()
+    activeAudioSourceSwitchControl = nil
+    _audioSourceRoutingCapability = .unknown
     failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil

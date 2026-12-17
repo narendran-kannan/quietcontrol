@@ -698,6 +698,182 @@ enum L10n {
     format("audioSources.sectionAccessibilityFormat", summary)
   }
 
+  // MARK: Audio Sources switching (QC-17)
+
+  static var audioSourcesSwitchActionSwitch: String {
+    string("audioSources.switch.action.switch")
+  }
+  static var audioSourcesSwitchActionConnect: String {
+    string("audioSources.switch.action.connect")
+  }
+  static var audioSourcesSwitchActionSwitching: String {
+    string("audioSources.switch.action.switching")
+  }
+  static var audioSourcesSwitchActionConnecting: String {
+    string("audioSources.switch.action.connecting")
+  }
+  static var audioSourcesSwitchDisabledBusy: String {
+    string("audioSources.switch.disabled.busy")
+  }
+  static var audioSourcesSwitchDisabledUnsupported: String {
+    string("audioSources.switch.disabled.unsupported")
+  }
+  static var audioSourcesSwitchDisabledNotReady: String {
+    string("audioSources.switch.disabled.notReady")
+  }
+  static var audioSourcesSwitchDisabledStale: String {
+    string("audioSources.switch.disabled.stale")
+  }
+  static var audioSourcesSwitchDisabledActive: String {
+    string("audioSources.switch.disabled.active")
+  }
+  static var audioSourcesSwitchDisabledLoading: String {
+    string("audioSources.switch.disabled.loading")
+  }
+  static var audioSourcesSwitchProgressPreparing: String {
+    string("audioSources.switch.progress.preparing")
+  }
+  static var audioSourcesSwitchProgressConfirming: String {
+    string("audioSources.switch.progress.confirming")
+  }
+  static var audioSourcesSwitchStopWaitingButton: String {
+    string("audioSources.switch.stopWaitingButton")
+  }
+  static var audioSourcesSwitchStopWaitingHelp: String {
+    string("audioSources.switch.stopWaitingHelp")
+  }
+  static var audioSourcesSwitchCancelButton: String {
+    string("audioSources.switch.cancelButton")
+  }
+  static var audioSourcesSwitchCancelHelp: String {
+    string("audioSources.switch.cancelHelp")
+  }
+  static var audioSourcesSwitchRetryButton: String {
+    string("audioSources.switch.retryButton")
+  }
+  static var audioSourcesSwitchRetryHelp: String {
+    string("audioSources.switch.retryHelp")
+  }
+  static var audioSourcesSwitchErrorCouldNotConfirm: String {
+    string("audioSources.switch.error.couldNotConfirm")
+  }
+  static var audioSourcesSwitchErrorUnconfirmed: String {
+    string("audioSources.switch.error.unconfirmed")
+  }
+  static var audioSourcesSwitchErrorRoutingUnsupported: String {
+    string("audioSources.switch.error.routingUnsupported")
+  }
+  static var audioSourcesSwitchErrorConnectTimeout: String {
+    string("audioSources.switch.error.connectTimeout")
+  }
+  static var audioSourcesSwitchErrorRouteTimeout: String {
+    string("audioSources.switch.error.routeTimeout")
+  }
+  static var audioSourcesSwitchErrorDisconnectTimeout: String {
+    string("audioSources.switch.error.disconnectTimeout")
+  }
+  static var audioSourcesSwitchErrorHostList: String {
+    string("audioSources.switch.error.hostList")
+  }
+  static var audioSourcesSwitchErrorActiveSource: String {
+    string("audioSources.switch.error.activeSource")
+  }
+  static var audioSourcesSwitchErrorTargetNotRemembered: String {
+    string("audioSources.switch.error.targetNotRemembered")
+  }
+  static var audioSourcesSwitchErrorConnectionStateUnknown: String {
+    string("audioSources.switch.error.connectionStateUnknown")
+  }
+  static var audioSourcesSwitchErrorUnsupported: String {
+    string("audioSources.switch.error.unsupported")
+  }
+  static var audioSourcesSwitchErrorBusy: String {
+    string("audioSources.switch.error.busy")
+  }
+  static var audioSourcesSwitchErrorNotReady: String {
+    string("audioSources.switch.error.notReady")
+  }
+  static var audioSourcesSwitchErrorDisconnected: String {
+    string("audioSources.switch.error.disconnected")
+  }
+  static var audioSourcesSwitchErrorTimeout: String {
+    string("audioSources.switch.error.timeout")
+  }
+  static var audioSourcesSwitchPromptTwoHostsDetail: String {
+    string("audioSources.switch.prompt.twoHosts.detail")
+  }
+  static var audioSourcesSwitchPromptConfirmConnectButton: String {
+    string("audioSources.switch.prompt.confirmConnectButton")
+  }
+  static var audioSourcesSwitchPromptConfirmDisconnectButton: String {
+    string("audioSources.switch.prompt.confirmDisconnectButton")
+  }
+  static var audioSourcesSwitchPromptCancelButton: String {
+    string("audioSources.switch.prompt.cancelButton")
+  }
+  static var audioSourcesSwitchNoticeStoppedWaiting: String {
+    string("audioSources.switch.notice.stoppedWaiting")
+  }
+  static var audioSourcesRoutingUnsupportedNote: String {
+    string("audioSources.routing.unsupportedNote")
+  }
+
+  static func audioSourcesDuplicateName(_ name: String, _ number: Int) -> String {
+    format("audioSources.duplicateNameFormat", name, number)
+  }
+
+  static func audioSourcesSwitchHelpSwitch(_ name: String) -> String {
+    format("audioSources.switch.help.switchFormat", name)
+  }
+
+  static func audioSourcesSwitchHelpConnect(_ name: String) -> String {
+    format("audioSources.switch.help.connectFormat", name)
+  }
+
+  static func audioSourcesSwitchHelpUnknownState(_ name: String) -> String {
+    format("audioSources.switch.help.unknownStateFormat", name)
+  }
+
+  static func audioSourcesSwitchProgressRouting(_ name: String) -> String {
+    format("audioSources.switch.progress.routingFormat", name)
+  }
+
+  static func audioSourcesSwitchProgressConnecting(_ name: String) -> String {
+    format("audioSources.switch.progress.connectingFormat", name)
+  }
+
+  static func audioSourcesSwitchProgressDisconnecting(_ name: String) -> String {
+    format("audioSources.switch.progress.disconnectingFormat", name)
+  }
+
+  static func audioSourcesSwitchGuidanceWaitingForLink(_ name: String) -> String {
+    format("audioSources.switch.guidance.waitingForLinkFormat", name)
+  }
+
+  static func audioSourcesSwitchGuidanceWaitingForActive(_ name: String) -> String {
+    format("audioSources.switch.guidance.waitingForActiveFormat", name)
+  }
+
+  static func audioSourcesSwitchRoutingUnsupportedDetail(_ name: String) -> String {
+    format("audioSources.switch.error.routingUnsupportedDetailFormat", name)
+  }
+
+  static func audioSourcesSwitchErrorDetailTarget(_ name: String) -> String {
+    format("audioSources.switch.error.detailTargetFormat", name)
+  }
+
+  static func audioSourcesSwitchPromptTwoHosts(_ name: String) -> String {
+    format("audioSources.switch.prompt.twoHosts.messageFormat", name)
+  }
+
+  static func audioSourcesSwitchPromptDisconnect(host: String, target: String) -> String {
+    format("audioSources.switch.prompt.disconnect.messageFormat", host, target)
+  }
+
+  static func audioSourcesSwitchPromptDisconnectDetail(_ host: String) -> String {
+    format("audioSources.switch.prompt.disconnect.detailFormat", host)
+  }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }

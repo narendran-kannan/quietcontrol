@@ -14,6 +14,7 @@ protocol HeadphoneSessionControlling: Sendable {
   var stateUpdates: AsyncStream<SessionState> { get }
   var batteryUpdates: AsyncStream<BatteryPush> { get }
   var modeUpdates: AsyncStream<ModePush> { get }
+  var audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent> { get }
   func snapshot() async -> SessionSnapshot
   func readBattery() async throws -> BatteryReadResult
   func readMode() async throws -> ModeReadResult
@@ -26,6 +27,12 @@ protocol HeadphoneSessionControlling: Sendable {
   func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult
   func readAudioSourcesFast() async throws -> AudioSourcesFastResult
   func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult
+  func switchAudioSource(
+    to target: DeviceAddress,
+    consent: AudioSourceSwitchConsent?,
+    knownSnapshot: AudioSourcesSnapshot?
+  ) async throws -> AudioSourceSwitchResult
+  func cancelAudioSourceSwitch() async -> Bool
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -56,6 +63,10 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   var modeUpdates: AsyncStream<ModePush> {
     session.modeUpdates
+  }
+
+  var audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent> {
+    session.audioSourceSwitchEvents
   }
 
   func snapshot() async -> SessionSnapshot {
@@ -104,6 +115,19 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult {
     try await session.readHostMetadata(address: address)
+  }
+
+  func switchAudioSource(
+    to target: DeviceAddress,
+    consent: AudioSourceSwitchConsent?,
+    knownSnapshot: AudioSourcesSnapshot?
+  ) async throws -> AudioSourceSwitchResult {
+    try await session.switchAudioSource(
+      to: target, consent: consent, knownSnapshot: knownSnapshot)
+  }
+
+  func cancelAudioSourceSwitch() async -> Bool {
+    await session.cancelAudioSourceSwitch()
   }
 
   func activate() async {
@@ -162,6 +186,7 @@ final class AppModel {
   private(set) var eqStatus: EQStatus = .empty
   private(set) var isRefreshingEQ = false
   private(set) var audioSourcesStatus: AudioSourcesStatus = .empty
+  private(set) var audioSourceSwitchStatus: AudioSourceSwitchStatus = .empty
   private(set) var isRefreshingAudioSources = false
   private(set) var eqDraftValues: [EQBand: Int] = [:]
   private(set) var customEQPresets: [CustomEQPreset] = []
@@ -220,6 +245,9 @@ final class AppModel {
   @ObservationIgnored private var audioSourcesEpoch: UInt64 = 0
   @ObservationIgnored private var audioSourcesProductID: UInt16?
   @ObservationIgnored private var audioSourcesMetadataTask: Task<Void, Never>?
+  @ObservationIgnored private var audioSourceSwitchTask: Task<Void, Never>?
+  @ObservationIgnored private var audioSourceSwitchToken: UUID?
+  @ObservationIgnored private var audioSourceSwitchEventsTask: Task<Void, Never>?
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
@@ -285,7 +313,8 @@ final class AppModel {
     AudioSourcesPresentation.make(
       status: audioSourcesStatus,
       isReady: isReady,
-      isRefreshing: isRefreshingAudioSources
+      isRefreshing: isRefreshingAudioSources,
+      switchStatus: audioSourceSwitchStatus
     )
   }
 
@@ -437,6 +466,12 @@ final class AppModel {
         self.applyModePush(push)
       }
     }
+    audioSourceSwitchEventsTask = Task { [weak self] in
+      for await event in session.audioSourceSwitchEvents {
+        guard let self else { return }
+        self.applyAudioSourceSwitchEvent(event)
+      }
+    }
   }
 
   private func apply(_ snapshot: SessionSnapshot) {
@@ -465,6 +500,10 @@ final class AppModel {
       knownProductID = info.productID
       if !sameReadyConnection || productChanged {
         lastReadyGeneration = snapshot.connectionGeneration
+        cancelAudioSourceSwitchWork()
+        audioSourceSwitchStatus = AudioSourceSwitchStatus(
+          routingCapability: snapshot.audioSourceRoutingCapability
+        )
         if productChanged {
           battery = .empty
           self.batteryProductID = nil
@@ -552,6 +591,8 @@ final class AppModel {
         if immersiveProductID == nil {
           immersiveProductID = info.productID
         }
+        audioSourceSwitchStatus = audioSourceSwitchStatus.updatingRoutingCapability(
+          snapshot.audioSourceRoutingCapability)
       }
       // Apply any URL mode intent queued while connecting/reconnecting once
       // the ready auto-refresh tasks have had a chance to start; pending
@@ -582,6 +623,8 @@ final class AppModel {
         audioSourcesUpdateSerial &+= 1
         audioSourcesEpoch &+= 1
       }
+      cancelAudioSourceSwitchWork()
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: .unknown)
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
       // while idle/connecting/reconnecting (launch-by-URL) survives until the
@@ -1343,6 +1386,254 @@ final class AppModel {
     guard audioSourcesEpoch == epoch, let snapshot = audioSourcesStatus.snapshot else { return }
     let updated = snapshot.markingHostMetadataFailed(address: address, failure: failure)
     audioSourcesStatus = audioSourcesStatus.withSnapshot(updated)
+  }
+
+  // MARK: Audio Sources switching (QC-17)
+
+  /// Applies progress events from the session's switch event stream. Terminal
+  /// events are handled by the awaited session call so prompts/success/errors
+  /// are processed exactly once with generation/product guards.
+  private func applyAudioSourceSwitchEvent(_ event: AudioSourceSwitchEvent) {
+    guard !isQuitting, case .ready = state,
+      event.connectionGeneration == currentConnectionGeneration,
+      audioSourceSwitchStatus.isSwitching,
+      audioSourceSwitchStatus.pendingTarget == event.target
+    else { return }
+    guard case .progress(let progress) = event.kind else { return }
+    let current = audioSourceSwitchStatus
+    audioSourceSwitchStatus = AudioSourceSwitchStatus(
+      pendingTarget: current.pendingTarget,
+      progress: progress,
+      isSwitching: true,
+      prompt: nil,
+      failure: nil,
+      notice: nil,
+      routingCapability: current.routingCapability
+    )
+  }
+
+  /// Switches playback/connection to a remembered host. The snapshot is never
+  /// optimistically updated: active state changes only after the session
+  /// confirms `5.1`, then a read-only reconciliation pass refreshes the rows.
+  func switchAudioSource(to address: DeviceAddress) async {
+    await performAudioSourceSwitch(target: address, consent: nil)
+  }
+
+  private func performAudioSourceSwitch(
+    target: DeviceAddress,
+    consent: AudioSourceSwitchConsent?
+  ) async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard audioSourceSwitchToken == nil, !audioSourceSwitchStatus.isSwitching else { return }
+    let token = UUID()
+    audioSourceSwitchToken = token
+    let generation = currentConnectionGeneration
+    let productID = info.productID
+    let knownSnapshot = audioSourcesStatus.snapshot
+    let capability = audioSourceSwitchStatus.routingCapability
+    audioSourceSwitchStatus = AudioSourceSwitchStatus(
+      pendingTarget: target,
+      progress: .preparing,
+      isSwitching: true,
+      prompt: nil,
+      failure: nil,
+      notice: nil,
+      routingCapability: capability
+    )
+    let session = self.session
+    let task = Task { [weak self] in
+      do {
+        let result = try await session.switchAudioSource(
+          to: target, consent: consent, knownSnapshot: knownSnapshot)
+        guard let self else { return }
+        await self.handleAudioSourceSwitchResult(
+          result,
+          target: target,
+          token: token,
+          generation: generation,
+          productID: productID
+        )
+      } catch {
+        guard let self else { return }
+        await self.handleAudioSourceSwitchFailure(
+          error,
+          target: target,
+          token: token,
+          generation: generation,
+          productID: productID
+        )
+      }
+    }
+    audioSourceSwitchTask = task
+    await task.value
+  }
+
+  private func handleAudioSourceSwitchResult(
+    _ result: AudioSourceSwitchResult,
+    target: DeviceAddress,
+    token: UUID,
+    generation: UInt64,
+    productID: UInt16
+  ) async {
+    defer { finishAudioSourceSwitchOperation(token: token) }
+    guard token == audioSourceSwitchToken else { return }
+    guard !isQuitting, case .ready(let current) = state,
+      current.productID == productID,
+      currentConnectionGeneration == generation
+    else { return }
+
+    switch result {
+    case .completed(let completion):
+      guard completion.connectionGeneration == generation, completion.target == target else {
+        return
+      }
+      // Truthful active highlight: completion already required 5.1/4.5
+      // confirmation from the session; apply that reconciled snapshot and then
+      // run a fresh read-only reconciliation pass.
+      audioSourcesStatus = AudioSourcesStatus(
+        snapshot: completion.snapshot,
+        lastUpdated: now(),
+        isStale: false,
+        failure: nil,
+        metadataPassInProgress: completion.snapshot.remembered.contains(where: \.isMetadataLoading)
+      )
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(
+        routingCapability: completion.routingCapability)
+      await refreshAudioSources()
+    case .requiresConsent(let prompt, let capability, let resultGeneration):
+      guard resultGeneration == generation else { return }
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(
+        prompt: prompt,
+        routingCapability: capability
+      )
+    case .unsupported(_, let unsupportedTarget, let capability, let resultGeneration):
+      guard resultGeneration == generation else { return }
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(
+        failure: AudioSourceSwitchFailureInfo(
+          target: unsupportedTarget, failure: .routingUnsupported),
+        routingCapability: capability
+      )
+      await refreshAudioSources()
+    }
+  }
+
+  private func handleAudioSourceSwitchFailure(
+    _ error: Error,
+    target: DeviceAddress,
+    token: UUID,
+    generation: UInt64,
+    productID: UInt16
+  ) async {
+    defer { finishAudioSourceSwitchOperation(token: token) }
+    guard token == audioSourceSwitchToken else { return }
+    guard !isQuitting, case .ready(let current) = state,
+      current.productID == productID,
+      currentConnectionGeneration == generation
+    else { return }
+    let failure = AudioSourceSwitchFailure.map(error)
+    let snapshot = await session.snapshot()
+    guard token == audioSourceSwitchToken, !isQuitting, case .ready(let latest) = state,
+      latest.productID == productID,
+      currentConnectionGeneration == generation
+    else { return }
+    let capability = snapshot.audioSourceRoutingCapability
+    if failure == .cancelled {
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(
+        notice: .stoppedWaiting(target: target),
+        routingCapability: capability
+      )
+    } else {
+      audioSourceSwitchStatus = AudioSourceSwitchStatus(
+        failure: AudioSourceSwitchFailureInfo(target: target, failure: failure),
+        routingCapability: capability
+      )
+    }
+    await refreshAudioSources()
+  }
+
+  private func finishAudioSourceSwitchOperation(token: UUID) {
+    guard audioSourceSwitchToken == token else { return }
+    audioSourceSwitchToken = nil
+    audioSourceSwitchTask = nil
+  }
+
+  /// Confirms the currently shown explicit consent prompt (two-host warning or
+  /// disconnect fallback). Only this action sends the matching consent to the
+  /// session; cancelling the prompt sends no traffic.
+  func confirmAudioSourceSwitchPrompt() async {
+    guard !isQuitting, case .ready = state, audioSourceSwitchToken == nil,
+      !audioSourceSwitchStatus.isSwitching,
+      let prompt = audioSourceSwitchStatus.prompt
+    else { return }
+    let target: DeviceAddress
+    let consent: AudioSourceSwitchConsent
+    switch prompt {
+    case .twoHostsWarning(let promptTarget, _):
+      target = promptTarget
+      consent = .connectWithTwoHosts
+    case .disconnectFallback(let host, let promptTarget):
+      target = promptTarget
+      consent = .disconnectHost(host)
+    }
+    await performAudioSourceSwitch(target: target, consent: consent)
+  }
+
+  /// Declines/cancels a consent prompt without sending any `4.1`/`4.2`/`4.12`.
+  func cancelAudioSourceSwitchPrompt() {
+    guard !audioSourceSwitchStatus.isSwitching,
+      audioSourceSwitchStatus.prompt != nil
+    else { return }
+    let capability = audioSourceSwitchStatus.routingCapability
+    audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: capability)
+  }
+
+  /// Cancels the in-flight switch operation and stops polling. An already-sent
+  /// command cannot be undone and may still complete on the headphones; the
+  /// snapshot is reconciled from a read-only pass afterwards.
+  func stopWaitingForAudioSourceSwitch() async {
+    guard audioSourceSwitchStatus.isSwitching, let task = audioSourceSwitchTask else {
+      return
+    }
+    _ = await session.cancelAudioSourceSwitch()
+    task.cancel()
+    await task.value
+  }
+
+  /// Retries the last failed switch target (fresh consent if fallback/two-host
+  /// warning is still required). Only retryable failures while ready.
+  func retryAudioSourceSwitch() async {
+    guard !isQuitting, case .ready = state, audioSourceSwitchToken == nil,
+      !audioSourceSwitchStatus.isSwitching,
+      let failure = audioSourceSwitchStatus.failure,
+      failure.isRetryable
+    else { return }
+    await performAudioSourceSwitch(target: failure.target, consent: nil)
+  }
+
+  func dismissAudioSourceSwitchError() {
+    guard !audioSourceSwitchStatus.isSwitching,
+      audioSourceSwitchStatus.failure != nil
+    else { return }
+    let capability = audioSourceSwitchStatus.routingCapability
+    audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: capability)
+  }
+
+  func cancelAudioSourceSwitchError() {
+    dismissAudioSourceSwitchError()
+  }
+
+  /// Cancels any in-flight switch task/token when the connection, generation,
+  /// product, or app lifecycle changes. Callers reset `audioSourceSwitchStatus`
+  /// to the new connection's state.
+  private func cancelAudioSourceSwitchWork() {
+    guard audioSourceSwitchToken != nil || audioSourceSwitchTask != nil else { return }
+    audioSourceSwitchTask?.cancel()
+    audioSourceSwitchTask = nil
+    audioSourceSwitchToken = nil
+    let session = self.session
+    Task {
+      _ = await session.cancelAudioSourceSwitch()
+    }
   }
 
   /// Sets one band through the verified session path. Out-of-range/invalid
@@ -2175,6 +2466,11 @@ final class AppModel {
     }
   }
 
+  /// Closing the panel cancels the background metadata pass but deliberately
+  /// does NOT silently cancel a user-confirmed source switch: long connects
+  /// and confirmations can continue while the panel is closed and the result
+  /// is shown when it reopens. Quitting/disconnecting/product changes do
+  /// cancel the switch.
   func panelDidDisappear() async {
     panelOpen = false
     cancelDebouncedPanelRefresh()
@@ -2212,6 +2508,8 @@ final class AppModel {
     eqDraftValues.removeAll()
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    cancelAudioSourceSwitchWork()
+    audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2234,6 +2532,8 @@ final class AppModel {
     eqDraftValues.removeAll()
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    cancelAudioSourceSwitchWork()
+    audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2271,6 +2571,8 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelAudioSourceSwitchWork()
+    audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
@@ -2287,6 +2589,8 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelAudioSourceSwitchWork()
+    audioSourceSwitchStatus = AudioSourceSwitchStatus()
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1

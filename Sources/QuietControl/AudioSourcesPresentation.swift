@@ -9,6 +9,25 @@ struct AudioSourcesActionPresentation: Equatable, Sendable {
   let accessibilityIdentifier: String
   let isEnabled: Bool
   let showsProgress: Bool
+  let disabledReason: String?
+
+  init(
+    title: String,
+    help: String,
+    systemImage: String,
+    accessibilityIdentifier: String,
+    isEnabled: Bool,
+    showsProgress: Bool,
+    disabledReason: String? = nil
+  ) {
+    self.title = title
+    self.help = help
+    self.systemImage = systemImage
+    self.accessibilityIdentifier = accessibilityIdentifier
+    self.isEnabled = isEnabled
+    self.showsProgress = showsProgress
+    self.disabledReason = disabledReason
+  }
 }
 
 struct AudioSourcesBadgePresentation: Equatable, Sendable {
@@ -17,9 +36,10 @@ struct AudioSourcesBadgePresentation: Equatable, Sendable {
   let accessibilityIdentifier: String
 }
 
-/// Read-only presentation for one remembered host row. Actions (switch/
-/// connect/disconnect) are deferred to QC-17; rows only display state markers,
-/// metadata loading/failure, and a local address/name.
+/// Presentation for one remembered/connected/active host row. QC-17 adds the
+/// row Switch/Connect action (disabled with an explanation where unavailable),
+/// pending spinner state, and duplicate-name numbering; the badges and
+/// metadata loading/failure indicators remain from QC-16.
 struct AudioSourcesRowPresentation: Equatable, Sendable {
   let address: DeviceAddress
   let id: String
@@ -38,6 +58,8 @@ struct AudioSourcesRowPresentation: Equatable, Sendable {
   let metadataText: String?
   let metadataIdentifier: String?
   let badges: [AudioSourcesBadgePresentation]
+  let action: AudioSourcesActionPresentation
+  let pendingSpinnerIdentifier: String?
   let accessibilityLabel: String
   let accessibilityValue: String
 }
@@ -47,8 +69,32 @@ struct AudioSourcesIssuePresentation: Equatable, Sendable {
   let accessibilityIdentifier: String
 }
 
-/// Complete read-only Audio Sources section presentation. Rows preserve the
-/// snapshot's canonical address order across metadata updates.
+struct AudioSourcesSwitchPromptPresentation: Equatable, Sendable {
+  let message: String
+  let detail: String?
+  let confirmTitle: String
+  let cancelTitle: String
+  let accessibilityIdentifier: String
+  let messageIdentifier: String
+  let detailIdentifier: String?
+  let confirmIdentifier: String
+  let cancelIdentifier: String
+}
+
+struct AudioSourcesSwitchErrorPresentation: Equatable, Sendable {
+  let headline: String
+  let detail: String?
+  let retryTitle: String
+  let cancelTitle: String
+  let accessibilityIdentifier: String
+  let retryIdentifier: String
+  let cancelIdentifier: String
+  let isRetryEnabled: Bool
+}
+
+/// Complete Audio Sources section presentation. Rows preserve the snapshot's
+/// canonical address order across metadata updates and never paint an
+/// unconfirmed active highlight.
 struct AudioSourcesPresentation: Equatable, Sendable {
   let title: String
   let rows: [AudioSourcesRowPresentation]
@@ -62,6 +108,16 @@ struct AudioSourcesPresentation: Equatable, Sendable {
   let emptyIdentifier: String?
   let issues: [AudioSourcesIssuePresentation]
   let refresh: AudioSourcesActionPresentation
+  let routingCapability: RoutingCapability
+  let routingUnsupportedText: String?
+  let routingUnsupportedIdentifier: String?
+  let switchProgressText: String?
+  let switchProgressIdentifier: String?
+  let switchStopAction: AudioSourcesActionPresentation?
+  let switchPrompt: AudioSourcesSwitchPromptPresentation?
+  let switchError: AudioSourcesSwitchErrorPresentation?
+  let switchNoticeText: String?
+  let switchNoticeIdentifier: String?
   let showsLoading: Bool
   let isUnavailable: Bool
   let isUnsupported: Bool
@@ -73,19 +129,28 @@ struct AudioSourcesPresentation: Equatable, Sendable {
   static func make(
     status: AudioSourcesStatus,
     isReady: Bool,
-    isRefreshing: Bool
+    isRefreshing: Bool,
+    switchStatus: AudioSourceSwitchStatus = .empty
   ) -> AudioSourcesPresentation {
     let snapshot = status.snapshot
     let isUnsupported = status.isUnsupported
     let hasStaleData = snapshot != nil && (status.isStale || !isReady)
     let isUnavailable = (!isReady && snapshot == nil) || isUnsupported
 
+    let hosts = snapshot?.remembered ?? []
+    let names = numberedDisplayNames(for: hosts)
+
     let rows = makeRows(
-      from: snapshot?.remembered ?? [],
-      activeAddress: snapshot?.activeAddress
+      from: hosts,
+      activeAddress: snapshot?.activeAddress,
+      names: names,
+      status: status,
+      isReady: isReady,
+      isUnsupported: isUnsupported,
+      switchStatus: switchStatus
     )
 
-    let activeSummaryText = makeActiveSummary(from: snapshot)
+    let activeSummaryText = makeActiveSummary(from: snapshot, names: names)
     let activeSummaryIdentifier = snapshot == nil ? nil : "audioSources.active"
 
     let refresh = AudioSourcesActionPresentation(
@@ -194,11 +259,49 @@ struct AudioSourcesPresentation: Equatable, Sendable {
     let metadataLoadingText = metadataLoading ? L10n.audioSourcesMetadataLoadingAll : nil
     let metadataLoadingIdentifier = metadataLoading ? "audioSources.metadataLoading" : nil
 
+    let routingUnsupportedText =
+      switchStatus.routingCapability == .unsupported && !isUnsupported
+      ? L10n.audioSourcesRoutingUnsupportedNote : nil
+    let routingUnsupportedIdentifier =
+      routingUnsupportedText == nil ? nil : "audioSources.routing.unsupported"
+
+    let switchProgressText: String? =
+      switchStatus.isSwitching
+      ? makeProgressText(switchStatus.progress, names: names) : nil
+    let switchProgressIdentifier =
+      switchProgressText == nil ? nil : "audioSources.switch.progress"
+
+    let switchStopAction: AudioSourcesActionPresentation? =
+      switchStatus.isSwitching
+      ? makeStopAction(switchStatus: switchStatus) : nil
+    let switchPrompt = makePrompt(switchStatus.prompt, names: names)
+    let switchError = makeError(
+      switchStatus.failure,
+      names: names,
+      isReady: isReady,
+      isSwitching: switchStatus.isSwitching,
+      isUnsupported: isUnsupported
+    )
+    let switchNoticeText: String?
+    let switchNoticeIdentifier: String?
+    if case .stoppedWaiting = switchStatus.notice {
+      switchNoticeText = L10n.audioSourcesSwitchNoticeStoppedWaiting
+      switchNoticeIdentifier = "audioSources.switch.notice"
+    } else {
+      switchNoticeText = nil
+      switchNoticeIdentifier = nil
+    }
+
     let summaryParts: [String] = [
       activeSummaryText,
       statusText,
       emptyText,
       metadataLoadingText,
+      routingUnsupportedText,
+      switchProgressText,
+      switchPrompt?.message,
+      switchError?.headline,
+      switchNoticeText,
     ].compactMap { $0 }
     let sectionAccessibilityValue =
       summaryParts.isEmpty ? L10n.audioSourcesEmpty : summaryParts.joined(separator: ", ")
@@ -216,6 +319,16 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       emptyIdentifier: emptyIdentifier,
       issues: issues,
       refresh: refresh,
+      routingCapability: switchStatus.routingCapability,
+      routingUnsupportedText: routingUnsupportedText,
+      routingUnsupportedIdentifier: routingUnsupportedIdentifier,
+      switchProgressText: switchProgressText,
+      switchProgressIdentifier: switchProgressIdentifier,
+      switchStopAction: switchStopAction,
+      switchPrompt: switchPrompt,
+      switchError: switchError,
+      switchNoticeText: switchNoticeText,
+      switchNoticeIdentifier: switchNoticeIdentifier,
       showsLoading: showsLoading,
       isUnavailable: isUnavailable,
       isUnsupported: isUnsupported,
@@ -226,18 +339,57 @@ struct AudioSourcesPresentation: Equatable, Sendable {
     )
   }
 
-  private static func makeActiveSummary(from snapshot: AudioSourcesSnapshot?) -> String? {
+  // MARK: - Display names
+
+  private static func baseDisplayName(for host: RememberedHost) -> String {
+    let trimmedName = host.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let trimmedName, !trimmedName.isEmpty {
+      return trimmedName
+    }
+    if host.isMetadataLoaded {
+      return L10n.audioSourcesUnnamed
+    }
+    return host.address.description
+  }
+
+  /// Localized duplicate-name numbering: the first occurrence keeps its name,
+  /// subsequent duplicates become “Name (2)”, “Name (3)”, … in canonical order.
+  private static func numberedDisplayNames(for hosts: [RememberedHost]) -> [DeviceAddress: String] {
+    let bases = hosts.map { ($0.address, baseDisplayName(for: $0)) }
+    var totals: [String: Int] = [:]
+    for (_, base) in bases {
+      totals[base, default: 0] += 1
+    }
+    var seen: [String: Int] = [:]
+    var result: [DeviceAddress: String] = [:]
+    for (address, base) in bases {
+      let occurrence = (seen[base] ?? 0) + 1
+      seen[base] = occurrence
+      if (totals[base] ?? 0) > 1 && occurrence > 1 {
+        result[address] = L10n.audioSourcesDuplicateName(base, occurrence)
+      } else {
+        result[address] = base
+      }
+    }
+    return result
+  }
+
+  private static func displayName(
+    for address: DeviceAddress,
+    names: [DeviceAddress: String]
+  ) -> String {
+    names[address] ?? address.description
+  }
+
+  // MARK: - Summary/rows
+
+  private static func makeActiveSummary(
+    from snapshot: AudioSourcesSnapshot?,
+    names: [DeviceAddress: String]
+  ) -> String? {
     guard let snapshot else { return nil }
     if let active = snapshot.activeAddress {
-      let host = snapshot.remembered.first { $0.address == active }
-      let display: String
-      if let name = host?.name, !name.isEmpty {
-        display = name
-      } else if let host, host.isMetadataLoaded {
-        display = L10n.audioSourcesUnnamed
-      } else {
-        display = active.description
-      }
+      let display = displayName(for: active, names: names)
       return L10n.audioSourcesActivePlaying(display)
     }
     if snapshot.auxiliaryActive {
@@ -251,23 +403,24 @@ struct AudioSourcesPresentation: Equatable, Sendable {
 
   private static func makeRows(
     from hosts: [RememberedHost],
-    activeAddress: DeviceAddress?
+    activeAddress: DeviceAddress?,
+    names: [DeviceAddress: String],
+    status: AudioSourcesStatus,
+    isReady: Bool,
+    isUnsupported: Bool,
+    switchStatus: AudioSourceSwitchStatus
   ) -> [AudioSourcesRowPresentation] {
-    hosts.map { host in
+    let hasFreshSnapshot =
+      isReady && !isUnsupported && !status.isStale && status.failure == nil
+      && status.snapshot != nil
+
+    return hosts.map { host in
       let addressText = host.address.description
       let effectiveActive = host.isActive || (activeAddress != nil && host.address == activeAddress)
       let id = addressText
       let trimmedName = host.name?.trimmingCharacters(in: .whitespacesAndNewlines)
       let nameText = (trimmedName?.isEmpty == true) ? nil : trimmedName
-
-      let displayName: String
-      if let nameText {
-        displayName = nameText
-      } else if host.isMetadataLoaded {
-        displayName = L10n.audioSourcesUnnamed
-      } else {
-        displayName = addressText
-      }
+      let displayName = displayName(for: host.address, names: names)
 
       let metadataText: String?
       let metadataIdentifier: String?
@@ -285,6 +438,19 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       }
 
       let isConnected = host.isConnected && host.isConnectionKnown
+      let pending = switchStatus.isSwitching && switchStatus.pendingTarget == host.address
+      let action = makeAction(
+        host: host,
+        displayName: displayName,
+        id: id,
+        effectiveActive: effectiveActive,
+        isReady: isReady,
+        isUnsupported: isUnsupported,
+        hasFreshSnapshot: hasFreshSnapshot,
+        switchStatus: switchStatus,
+        isPending: pending
+      )
+
       var badges: [AudioSourcesBadgePresentation] = []
       if effectiveActive {
         badges.append(
@@ -323,7 +489,9 @@ struct AudioSourcesPresentation: Equatable, Sendable {
         )
       }
 
-      let stateDescriptions = badges.map(\.title) + [metadataText].compactMap { $0 }
+      var stateDescriptions = badges.map(\.title)
+      if let metadataText { stateDescriptions.append(metadataText) }
+      if pending { stateDescriptions.append(action.title) }
       let accessibilityValue =
         stateDescriptions.isEmpty ? addressText : stateDescriptions.joined(separator: ", ")
       let accessibilityLabel = L10n.audioSourcesRowAccessibility(
@@ -347,9 +515,238 @@ struct AudioSourcesPresentation: Equatable, Sendable {
         metadataText: metadataText,
         metadataIdentifier: metadataIdentifier,
         badges: badges,
+        action: action,
+        pendingSpinnerIdentifier: pending ? "audioSources.switch.spinner.\(id)" : nil,
         accessibilityLabel: accessibilityLabel,
         accessibilityValue: accessibilityValue
       )
     }
+  }
+
+  private static func makeAction(
+    host: RememberedHost,
+    displayName: String,
+    id: String,
+    effectiveActive: Bool,
+    isReady: Bool,
+    isUnsupported: Bool,
+    hasFreshSnapshot: Bool,
+    switchStatus: AudioSourceSwitchStatus,
+    isPending: Bool
+  ) -> AudioSourcesActionPresentation {
+    let identifier = "audioSources.switch.action.\(id)"
+    let baseTitle: String
+    let baseIcon: String
+    let baseHelp: String
+    let isConnect = host.isConnectionKnown && !host.isConnected && !effectiveActive
+    if isConnect {
+      baseTitle = L10n.audioSourcesSwitchActionConnect
+      baseIcon = "link"
+      baseHelp = L10n.audioSourcesSwitchHelpConnect(displayName)
+    } else {
+      baseTitle = L10n.audioSourcesSwitchActionSwitch
+      baseIcon = "arrow.left.arrow.right"
+      if host.isMetadataFailed || !host.isConnectionKnown && !host.isMetadataLoading {
+        baseHelp = L10n.audioSourcesSwitchHelpUnknownState(displayName)
+      } else {
+        baseHelp = L10n.audioSourcesSwitchHelpSwitch(displayName)
+      }
+    }
+
+    if isPending {
+      let connecting: Bool
+      switch switchStatus.progress {
+      case .connecting, .waitingForLink:
+        connecting = true
+      default:
+        connecting = false
+      }
+      let title =
+        connecting ? L10n.audioSourcesSwitchActionConnecting : L10n.audioSourcesSwitchActionSwitching
+      let progressText = makeProgressText(switchStatus.progress, names: [host.address: displayName])
+      return AudioSourcesActionPresentation(
+        title: title,
+        help: progressText ?? title,
+        systemImage: baseIcon,
+        accessibilityIdentifier: identifier,
+        isEnabled: false,
+        showsProgress: true,
+        disabledReason: nil
+      )
+    }
+
+    let disabledReason: String?
+    if switchStatus.isSwitching {
+      disabledReason = L10n.audioSourcesSwitchDisabledBusy
+    } else if isUnsupported {
+      disabledReason = L10n.audioSourcesSwitchDisabledUnsupported
+    } else if !isReady {
+      disabledReason = L10n.audioSourcesSwitchDisabledNotReady
+    } else if !hasFreshSnapshot {
+      disabledReason = L10n.audioSourcesSwitchDisabledStale
+    } else if effectiveActive {
+      disabledReason = L10n.audioSourcesSwitchDisabledActive
+    } else if host.isMetadataLoading {
+      disabledReason = L10n.audioSourcesSwitchDisabledLoading
+    } else if host.isMetadataFailed || !host.isConnectionKnown {
+      disabledReason = nil
+    } else {
+      disabledReason = nil
+    }
+
+    return AudioSourcesActionPresentation(
+      title: baseTitle,
+      help: disabledReason ?? baseHelp,
+      systemImage: baseIcon,
+      accessibilityIdentifier: identifier,
+      isEnabled: disabledReason == nil,
+      showsProgress: false,
+      disabledReason: disabledReason
+    )
+  }
+
+  // MARK: - Switching presentations
+
+  private static func makeProgressText(
+    _ progress: AudioSourceSwitchProgress?,
+    names: [DeviceAddress: String]
+  ) -> String? {
+    guard let progress else { return nil }
+    switch progress {
+    case .preparing:
+      return L10n.audioSourcesSwitchProgressPreparing
+    case .routing(let target):
+      return L10n.audioSourcesSwitchProgressRouting(displayName(for: target, names: names))
+    case .connecting(let target):
+      return L10n.audioSourcesSwitchProgressConnecting(displayName(for: target, names: names))
+    case .disconnecting(let host):
+      return L10n.audioSourcesSwitchProgressDisconnecting(displayName(for: host, names: names))
+    case .waitingForLink(let target, _):
+      return L10n.audioSourcesSwitchGuidanceWaitingForLink(
+        displayName(for: target, names: names))
+    case .waitingForActiveSource(let target, _):
+      return L10n.audioSourcesSwitchGuidanceWaitingForActive(
+        displayName(for: target, names: names))
+    case .confirming:
+      return L10n.audioSourcesSwitchProgressConfirming
+    }
+  }
+
+  private static func makeStopAction(
+    switchStatus: AudioSourceSwitchStatus
+  ) -> AudioSourcesActionPresentation {
+    let waiting = switchStatus.isWaitingForConfirmation
+    return AudioSourcesActionPresentation(
+      title: waiting
+        ? L10n.audioSourcesSwitchStopWaitingButton : L10n.audioSourcesSwitchCancelButton,
+      help: waiting
+        ? L10n.audioSourcesSwitchStopWaitingHelp : L10n.audioSourcesSwitchCancelHelp,
+      systemImage: waiting ? "stop.circle" : "xmark.circle",
+      accessibilityIdentifier: waiting
+        ? "audioSources.switch.stopWaitingButton" : "audioSources.switch.cancelButton",
+      isEnabled: true,
+      showsProgress: false
+    )
+  }
+
+  private static func makePrompt(
+    _ prompt: AudioSourceSwitchPrompt?,
+    names: [DeviceAddress: String]
+  ) -> AudioSourcesSwitchPromptPresentation? {
+    guard let prompt else { return nil }
+    switch prompt {
+    case .twoHostsWarning(let target, _):
+      let targetName = displayName(for: target, names: names)
+      return AudioSourcesSwitchPromptPresentation(
+        message: L10n.audioSourcesSwitchPromptTwoHosts(targetName),
+        detail: L10n.audioSourcesSwitchPromptTwoHostsDetail,
+        confirmTitle: L10n.audioSourcesSwitchPromptConfirmConnectButton,
+        cancelTitle: L10n.audioSourcesSwitchPromptCancelButton,
+        accessibilityIdentifier: "audioSources.switch.prompt",
+        messageIdentifier: "audioSources.switch.prompt.message",
+        detailIdentifier: "audioSources.switch.prompt.detail",
+        confirmIdentifier: "audioSources.switch.prompt.confirmButton",
+        cancelIdentifier: "audioSources.switch.prompt.cancelButton"
+      )
+    case .disconnectFallback(let host, let target):
+      let hostName = displayName(for: host, names: names)
+      let targetName = displayName(for: target, names: names)
+      return AudioSourcesSwitchPromptPresentation(
+        message: L10n.audioSourcesSwitchPromptDisconnect(host: hostName, target: targetName),
+        detail: L10n.audioSourcesSwitchPromptDisconnectDetail(hostName),
+        confirmTitle: L10n.audioSourcesSwitchPromptConfirmDisconnectButton,
+        cancelTitle: L10n.audioSourcesSwitchPromptCancelButton,
+        accessibilityIdentifier: "audioSources.switch.prompt",
+        messageIdentifier: "audioSources.switch.prompt.message",
+        detailIdentifier: "audioSources.switch.prompt.detail",
+        confirmIdentifier: "audioSources.switch.prompt.confirmButton",
+        cancelIdentifier: "audioSources.switch.prompt.cancelButton"
+      )
+    }
+  }
+
+  private static func makeError(
+    _ info: AudioSourceSwitchFailureInfo?,
+    names: [DeviceAddress: String],
+    isReady: Bool,
+    isSwitching: Bool,
+    isUnsupported: Bool
+  ) -> AudioSourcesSwitchErrorPresentation? {
+    guard let info else { return nil }
+    let targetName = displayName(for: info.target, names: names)
+    let headline: String
+    var detail: String?
+    switch info.failure {
+    case .unconfirmed(.activeSourceNotTarget):
+      headline = L10n.audioSourcesSwitchErrorUnconfirmed
+    case .unconfirmed(.hostNotLinked):
+      headline = L10n.audioSourcesSwitchErrorCouldNotConfirm
+      detail = L10n.audioSourcesSwitchErrorDetailTarget(targetName)
+    case .connectTimeout:
+      headline = L10n.audioSourcesSwitchErrorConnectTimeout
+      detail = L10n.audioSourcesSwitchGuidanceWaitingForLink(targetName)
+    case .routeTimeout:
+      headline = L10n.audioSourcesSwitchErrorRouteTimeout
+      detail = L10n.audioSourcesSwitchErrorDetailTarget(targetName)
+    case .disconnectTimeout:
+      headline = L10n.audioSourcesSwitchErrorDisconnectTimeout
+    case .hostListUnavailable:
+      headline = L10n.audioSourcesSwitchErrorHostList
+    case .activeSourceUnavailable:
+      headline = L10n.audioSourcesSwitchErrorActiveSource
+    case .targetNotRemembered:
+      headline = L10n.audioSourcesSwitchErrorTargetNotRemembered
+    case .connectionStateUnknown:
+      headline = L10n.audioSourcesSwitchErrorConnectionStateUnknown
+    case .routingUnsupported:
+      headline = L10n.audioSourcesSwitchErrorRoutingUnsupported
+      detail = L10n.audioSourcesSwitchRoutingUnsupportedDetail(targetName)
+    case .unsupported:
+      headline = L10n.audioSourcesSwitchErrorUnsupported
+    case .busy:
+      headline = L10n.audioSourcesSwitchErrorBusy
+    case .notReady:
+      headline = L10n.audioSourcesSwitchErrorNotReady
+    case .disconnected:
+      headline = L10n.audioSourcesSwitchErrorDisconnected
+    case .timeout:
+      headline = L10n.audioSourcesSwitchErrorTimeout
+    case .malformedResponse, .deviceError, .protocolError, .unexpectedResponse, .failed:
+      headline = L10n.audioSourcesSwitchErrorCouldNotConfirm
+      detail = L10n.audioSourcesSwitchErrorDetailTarget(targetName)
+    case .cancelled:
+      headline = L10n.audioSourcesSwitchErrorCouldNotConfirm
+    }
+    let retryEnabled = info.isRetryable && isReady && !isSwitching && !isUnsupported
+    return AudioSourcesSwitchErrorPresentation(
+      headline: headline,
+      detail: detail,
+      retryTitle: L10n.audioSourcesSwitchRetryButton,
+      cancelTitle: L10n.audioSourcesSwitchCancelButton,
+      accessibilityIdentifier: "audioSources.switch.error",
+      retryIdentifier: "audioSources.switch.retryButton",
+      cancelIdentifier: "audioSources.switch.cancelButton",
+      isRetryEnabled: retryEnabled
+    )
   }
 }

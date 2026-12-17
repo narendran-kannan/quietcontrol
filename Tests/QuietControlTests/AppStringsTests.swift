@@ -283,6 +283,59 @@ import Testing
     "audioSources.accessibility.label",
     "audioSources.row.accessibilityFormat",
     "audioSources.sectionAccessibilityFormat",
+    "audioSources.duplicateNameFormat",
+    "audioSources.switch.action.switch",
+    "audioSources.switch.action.connect",
+    "audioSources.switch.action.switching",
+    "audioSources.switch.action.connecting",
+    "audioSources.switch.help.switchFormat",
+    "audioSources.switch.help.connectFormat",
+    "audioSources.switch.help.unknownStateFormat",
+    "audioSources.switch.disabled.busy",
+    "audioSources.switch.disabled.unsupported",
+    "audioSources.switch.disabled.notReady",
+    "audioSources.switch.disabled.stale",
+    "audioSources.switch.disabled.active",
+    "audioSources.switch.disabled.loading",
+    "audioSources.switch.progress.preparing",
+    "audioSources.switch.progress.routingFormat",
+    "audioSources.switch.progress.connectingFormat",
+    "audioSources.switch.progress.disconnectingFormat",
+    "audioSources.switch.progress.confirming",
+    "audioSources.switch.guidance.waitingForLinkFormat",
+    "audioSources.switch.guidance.waitingForActiveFormat",
+    "audioSources.switch.stopWaitingButton",
+    "audioSources.switch.stopWaitingHelp",
+    "audioSources.switch.cancelButton",
+    "audioSources.switch.cancelHelp",
+    "audioSources.switch.retryButton",
+    "audioSources.switch.retryHelp",
+    "audioSources.switch.error.couldNotConfirm",
+    "audioSources.switch.error.unconfirmed",
+    "audioSources.switch.error.routingUnsupported",
+    "audioSources.switch.error.routingUnsupportedDetailFormat",
+    "audioSources.switch.error.connectTimeout",
+    "audioSources.switch.error.routeTimeout",
+    "audioSources.switch.error.disconnectTimeout",
+    "audioSources.switch.error.hostList",
+    "audioSources.switch.error.activeSource",
+    "audioSources.switch.error.targetNotRemembered",
+    "audioSources.switch.error.connectionStateUnknown",
+    "audioSources.switch.error.unsupported",
+    "audioSources.switch.error.busy",
+    "audioSources.switch.error.notReady",
+    "audioSources.switch.error.disconnected",
+    "audioSources.switch.error.timeout",
+    "audioSources.switch.error.detailTargetFormat",
+    "audioSources.switch.prompt.twoHosts.messageFormat",
+    "audioSources.switch.prompt.twoHosts.detail",
+    "audioSources.switch.prompt.disconnect.messageFormat",
+    "audioSources.switch.prompt.disconnect.detailFormat",
+    "audioSources.switch.prompt.confirmConnectButton",
+    "audioSources.switch.prompt.confirmDisconnectButton",
+    "audioSources.switch.prompt.cancelButton",
+    "audioSources.switch.notice.stoppedWaiting",
+    "audioSources.routing.unsupportedNote",
     "footer.launchAtLogin",
     "footer.launchAtLoginHelp",
     "launchAtLogin.state.on",
@@ -410,6 +463,45 @@ import Testing
   #expect(L10n.audioSourcesMetadataFailed == "Name unavailable")
   #expect(L10n.audioSourcesEmpty == "No remembered sources")
   #expect(L10n.audioSourcesRowAccessibility(name: "Phone", state: "Playing").contains("Phone"))
+
+  // QC-17 Audio Sources switching copy.
+  #expect(L10n.audioSourcesDuplicateName("Phone", 2) == "Phone (2)")
+  #expect(L10n.audioSourcesSwitchActionSwitch == "Switch")
+  #expect(L10n.audioSourcesSwitchActionConnect == "Connect")
+  #expect(L10n.audioSourcesSwitchActionSwitching == "Switching…")
+  #expect(L10n.audioSourcesSwitchActionConnecting == "Connecting…")
+  #expect(L10n.audioSourcesSwitchDisabledActive == "Already playing on this source.")
+  #expect(L10n.audioSourcesSwitchDisabledBusy == "Another source switch is in progress.")
+  #expect(L10n.audioSourcesSwitchDisabledStale == "Refresh audio sources before switching.")
+  #expect(L10n.audioSourcesSwitchDisabledLoading == "Waiting for device details.")
+  #expect(L10n.audioSourcesSwitchProgressPreparing == "Checking audio sources…")
+  #expect(L10n.audioSourcesSwitchProgressRouting("Mac").contains("Mac"))
+  #expect(L10n.audioSourcesSwitchProgressConnecting("Mac").contains("Mac"))
+  #expect(L10n.audioSourcesSwitchProgressDisconnecting("Phone").contains("Phone"))
+  #expect(L10n.audioSourcesSwitchProgressConfirming == "Confirming the active source…")
+  #expect(L10n.audioSourcesSwitchGuidanceWaitingForLink("Mac")
+    == "Still waiting for Mac. Bose may finish connecting in the background.")
+  #expect(L10n.audioSourcesSwitchGuidanceWaitingForActive("Mac")
+    == "Still waiting for Mac to become the active source.")
+  #expect(L10n.audioSourcesSwitchStopWaitingButton == "Stop Waiting")
+  #expect(L10n.audioSourcesSwitchCancelButton == "Cancel")
+  #expect(L10n.audioSourcesSwitchRetryButton == "Retry")
+  #expect(L10n.audioSourcesSwitchErrorCouldNotConfirm
+    == "Couldn't confirm the source switch. Try again.")
+  #expect(L10n.audioSourcesSwitchErrorUnconfirmed
+    == "Streaming may have changed, but Bose did not confirm the active source.")
+  #expect(L10n.audioSourcesSwitchErrorRoutingUnsupported
+    == "Source switching is not supported by this firmware.")
+  #expect(L10n.audioSourcesSwitchRoutingUnsupportedDetail("Mac").contains("Mac"))
+  #expect(L10n.audioSourcesSwitchPromptTwoHosts("Tablet")
+    == "Two devices are already connected. Connecting Tablet may replace one of them.")
+  #expect(L10n.audioSourcesSwitchPromptDisconnect(host: "Phone", target: "Mac")
+    == "Disconnect Phone and switch to Mac?")
+  #expect(L10n.audioSourcesSwitchPromptDisconnectDetail("Phone").contains("Phone"))
+  #expect(L10n.audioSourcesSwitchPromptConfirmConnectButton == "Connect Anyway")
+  #expect(L10n.audioSourcesSwitchPromptConfirmDisconnectButton == "Disconnect and Switch")
+  #expect(L10n.audioSourcesSwitchNoticeStoppedWaiting.contains("Stopped waiting"))
+  #expect(L10n.audioSourcesRoutingUnsupportedNote.contains("can't move playback directly"))
 
   // QC-13 Launch at Login / acknowledgements copy.
   #expect(L10n.footerLaunchAtLogin == "Launch at Login")

@@ -159,18 +159,26 @@ public struct SessionSnapshot: Equatable, Sendable {
   /// no link is attached). Battery pushes/results carry the same generation so
   /// stale link data can be ignored after reconnect.
   public let connectionGeneration: UInt64
+  /// Session-scoped `4.12` route-source capability for the current connection
+  /// generation (QC-17). Starts from the product profile (usually `.unknown`),
+  /// becomes `.supported` after a matching route reply or `.unsupported` when
+  /// firmware answers `FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`,
+  /// and resets on reconnect/product change.
+  public let audioSourceRoutingCapability: RoutingCapability
 
   public init(
     state: SessionState,
     deviceInfo: DeviceInfo?,
     capabilities: DeviceCapabilities?,
     lastError: SessionError?,
-    connectionGeneration: UInt64 = 0
+    connectionGeneration: UInt64 = 0,
+    audioSourceRoutingCapability: RoutingCapability = .unknown
   ) {
     self.state = state
     self.deviceInfo = deviceInfo
     self.capabilities = capabilities
     self.lastError = lastError
     self.connectionGeneration = connectionGeneration
+    self.audioSourceRoutingCapability = audioSourceRoutingCapability
   }
 }

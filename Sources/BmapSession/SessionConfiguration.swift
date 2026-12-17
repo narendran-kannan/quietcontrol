@@ -23,7 +23,17 @@ import Foundation
 /// Audio Sources (QC-16): `audioSourcesListTimeout` bounds each fast-pass GET
 /// (`4.4`, `5.1`, and the once-per-connection `4.9`; default 4 s) and
 /// `audioSourcesMetadataTimeout` bounds each sequential `4.5` metadata GET
-/// (default 3 s). All requests are GET-only.
+/// (default 3 s). All requests are GET-only for the read model.
+///
+/// Audio source switching (QC-17): `audioSourceRouteCommandTimeout` (default
+/// 4 s) bounds the `4.12` START response wait, `audioSourceCommandTimeout`
+/// (default 4 s) bounds `4.1`/`4.2` START acknowledgement waits,
+/// `audioSourceSwitchPollInterval` (default 500 ms) is the interval between
+/// read-only `5.1`/`4.5` confirmation polls, `audioSourceConfirmTimeout`
+/// (default 5 s) bounds active-source confirmation after an accepted `4.12`
+/// command, and `audioSourceConnectTimeout` (default 15 s) bounds the `4.1`
+/// connect polling window and post-disconnect takeover wait. All polling uses
+/// only read-only GETs.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -48,6 +58,17 @@ public struct SessionConfiguration: Equatable, Sendable {
   public var audioSourcesListTimeout: Duration
   /// Per-request timeout for each sequential `4.5` host metadata GET (QC-16).
   public var audioSourcesMetadataTimeout: Duration
+  /// Timeout for the `4.12` route-source START response wait (QC-17).
+  public var audioSourceRouteCommandTimeout: Duration
+  /// Timeout for the `4.1`/`4.2` connect/disconnect START ack wait (QC-17).
+  public var audioSourceCommandTimeout: Duration
+  /// Interval between read-only `5.1`/`4.5` confirmation polls (QC-17).
+  public var audioSourceSwitchPollInterval: Duration
+  /// Confirmation window after an accepted `4.12` route command (QC-17).
+  public var audioSourceConfirmTimeout: Duration
+  /// Overall connect/takeover polling window for `4.1` and post-disconnect
+  /// active-source confirmation (QC-17).
+  public var audioSourceConnectTimeout: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -65,7 +86,12 @@ public struct SessionConfiguration: Equatable, Sendable {
     eqReadTimeout: Duration = .seconds(4),
     eqWriteTimeout: Duration = .seconds(4),
     audioSourcesListTimeout: Duration = .seconds(4),
-    audioSourcesMetadataTimeout: Duration = .seconds(3)
+    audioSourcesMetadataTimeout: Duration = .seconds(3),
+    audioSourceRouteCommandTimeout: Duration = .seconds(4),
+    audioSourceCommandTimeout: Duration = .seconds(4),
+    audioSourceSwitchPollInterval: Duration = .milliseconds(500),
+    audioSourceConfirmTimeout: Duration = .seconds(5),
+    audioSourceConnectTimeout: Duration = .seconds(15)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -83,6 +109,11 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.eqWriteTimeout = eqWriteTimeout
     self.audioSourcesListTimeout = audioSourcesListTimeout
     self.audioSourcesMetadataTimeout = audioSourcesMetadataTimeout
+    self.audioSourceRouteCommandTimeout = audioSourceRouteCommandTimeout
+    self.audioSourceCommandTimeout = audioSourceCommandTimeout
+    self.audioSourceSwitchPollInterval = audioSourceSwitchPollInterval
+    self.audioSourceConfirmTimeout = audioSourceConfirmTimeout
+    self.audioSourceConnectTimeout = audioSourceConnectTimeout
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

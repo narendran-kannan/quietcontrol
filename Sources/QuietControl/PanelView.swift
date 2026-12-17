@@ -1,3 +1,4 @@
+import BmapCore
 import BmapSession
 import SwiftUI
 
@@ -49,6 +50,24 @@ struct PanelView: View {
             presentation: model.audioSources,
             onRefresh: {
               Task { await model.refreshAudioSources() }
+            },
+            onSwitch: { address in
+              Task { await model.switchAudioSource(to: address) }
+            },
+            onConfirmPrompt: {
+              Task { await model.confirmAudioSourceSwitchPrompt() }
+            },
+            onCancelPrompt: {
+              model.cancelAudioSourceSwitchPrompt()
+            },
+            onStopWaiting: {
+              Task { await model.stopWaitingForAudioSourceSwitch() }
+            },
+            onRetry: {
+              Task { await model.retryAudioSourceSwitch() }
+            },
+            onDismissError: {
+              model.cancelAudioSourceSwitchError()
             }
           )
           ForEach(model.placeholders, id: \.id) { section in
@@ -1046,14 +1065,24 @@ private struct SaveEQPresetSheet: View {
   }
 }
 
-/// Audio Sources section (QC-16, read-only): fast-pass remembered hosts with
-/// active/connected/remembered/This-Mac markers, per-host metadata loading/
-/// failure, honest active-stream summary, partial-failure warnings, and an
-/// explicit Refresh button. Switching/routing/pairing actions are deferred to
-/// QC-17/QC-18; no write commands are exposed here.
+/// Audio Sources section (QC-16 read model + QC-17 switching): fast-pass
+/// remembered hosts with active/connected/remembered/This-Mac markers,
+/// per-host metadata loading/failure, honest active-stream summary,
+/// partial-failure warnings, fold-out row Switch/Connect actions, pending
+/// progress with Stop Waiting/Cancel, explicit consent prompts (two-host
+/// warning or disconnect fallback), inline Retry/Cancel errors, and an explicit
+/// Refresh button. Pairing and Mac audio output routing are deferred to
+/// QC-18/QC-19. No row action is optimistically active; confirmation comes from
+/// the session's read-only 5.1/4.5 passes.
 struct AudioSourcesSectionView: View {
   let presentation: AudioSourcesPresentation
   let onRefresh: () -> Void
+  let onSwitch: (DeviceAddress) -> Void
+  let onConfirmPrompt: () -> Void
+  let onCancelPrompt: () -> Void
+  let onStopWaiting: () -> Void
+  let onRetry: () -> Void
+  let onDismissError: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -1144,10 +1173,179 @@ struct AudioSourcesSectionView: View {
         .accessibilityIdentifier(metadataIdentifier)
       }
 
+      if let routingText = presentation.routingUnsupportedText,
+        let routingIdentifier = presentation.routingUnsupportedIdentifier
+      {
+        HStack(alignment: .top, spacing: 6) {
+          Image(systemName: "info.circle")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          Text(routingText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(routingIdentifier)
+      }
+
+      if let progressText = presentation.switchProgressText,
+        let progressIdentifier = presentation.switchProgressIdentifier
+      {
+        HStack(alignment: .top, spacing: 6) {
+          ProgressView()
+            .controlSize(.mini)
+            .accessibilityLabel(Text(progressText))
+            .accessibilityIdentifier("audioSources.switch.spinner")
+          Text(progressText)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 4)
+          if let stop = presentation.switchStopAction {
+            Button(action: onStopWaiting) {
+              Label(stop.title, systemImage: stop.systemImage)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!stop.isEnabled)
+            .help(stop.help)
+            .accessibilityLabel(Text(stop.title))
+            .accessibilityHint(Text(stop.help))
+            .accessibilityIdentifier(stop.accessibilityIdentifier)
+          }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(progressIdentifier)
+      }
+
+      if let prompt = presentation.switchPrompt {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(prompt.message)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(prompt.messageIdentifier)
+              if let detail = prompt.detail,
+                let detailIdentifier = prompt.detailIdentifier
+              {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier(detailIdentifier)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            Button(action: onConfirmPrompt) {
+              Text(prompt.confirmTitle)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .accessibilityLabel(Text(prompt.confirmTitle))
+            .accessibilityIdentifier(prompt.confirmIdentifier)
+
+            Button(action: onCancelPrompt) {
+              Text(prompt.cancelTitle)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .accessibilityLabel(Text(prompt.cancelTitle))
+            .accessibilityIdentifier(prompt.cancelIdentifier)
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(prompt.accessibilityIdentifier)
+      }
+
+      if let error = presentation.switchError {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.headline)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+              if let detail = error.detail {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            Button(action: onRetry) {
+              Text(error.retryTitle)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!error.isRetryEnabled)
+            .help(L10n.audioSourcesSwitchRetryHelp)
+            .accessibilityLabel(Text(error.retryTitle))
+            .accessibilityHint(Text(L10n.audioSourcesSwitchRetryHelp))
+            .accessibilityIdentifier(error.retryIdentifier)
+
+            Button(action: onDismissError) {
+              Text(error.cancelTitle)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .help(L10n.audioSourcesSwitchCancelHelp)
+            .accessibilityLabel(Text(error.cancelTitle))
+            .accessibilityHint(Text(L10n.audioSourcesSwitchCancelHelp))
+            .accessibilityIdentifier(error.cancelIdentifier)
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error.accessibilityIdentifier)
+      }
+
+      if let noticeText = presentation.switchNoticeText,
+        let noticeIdentifier = presentation.switchNoticeIdentifier
+      {
+        Text(noticeText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(noticeIdentifier)
+      }
+
       if !presentation.rows.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
           ForEach(presentation.rows, id: \.identifier) { row in
-            AudioSourceRowView(row: row)
+            AudioSourceRowView(row: row, onSwitch: { onSwitch(row.address) })
           }
         }
         .opacity(presentation.isStale ? 0.72 : 1)
@@ -1197,6 +1395,7 @@ struct AudioSourcesSectionView: View {
 
 private struct AudioSourceRowView: View {
   let row: AudioSourcesRowPresentation
+  let onSwitch: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -1219,6 +1418,31 @@ private struct AudioSourceRowView: View {
           }
         }
         Spacer(minLength: 4)
+        Button(action: onSwitch) {
+          HStack(spacing: 4) {
+            if row.action.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityLabel(Text(row.action.title))
+                .accessibilityIdentifier(
+                  row.pendingSpinnerIdentifier ?? row.action.accessibilityIdentifier)
+            } else {
+              Image(systemName: row.action.systemImage)
+                .font(.caption2)
+                .accessibilityHidden(true)
+            }
+            Text(row.action.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!row.action.isEnabled)
+        .help(row.action.help)
+        .accessibilityLabel(Text(row.action.title))
+        .accessibilityHint(Text(row.action.help))
+        .accessibilityIdentifier(row.action.accessibilityIdentifier)
       }
 
       if !row.badges.isEmpty {

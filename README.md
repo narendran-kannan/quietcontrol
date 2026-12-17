@@ -61,8 +61,10 @@ case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two f
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
 listening modes, QC-13 Launch at Login / About / URL / CLI integration, QC-14
 Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution,
-QC-15 manual 3-band EQ with verified presets and reset, and QC-16 read-only
-Audio Sources fast/metadata read model with reconciliation. An
+QC-15 manual 3-band EQ with verified presets and reset, QC-16 read-only
+Audio Sources fast/metadata read model with reconciliation, and QC-17 Audio
+Sources switching with capability-gated `4.12` routing, `4.1`/`4.2` fallbacks,
+explicit consent prompts, bounded read-only confirmation, and cancellation. An
 AppKit status item (same template headphones glyph, optional low-battery warning glyph,
 and fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
 replaces SwiftUI's `MenuBarExtra` so `quietcontrol://status` and the CLI `show` command
@@ -79,11 +81,14 @@ a Still | Motion control appears under Listening Mode; `0xFF` resolved read-only
 Still/Motion merges into “Modified — Immersive (Still/Motion)” without highlighting a
 preset. The **Sound** section provides the 3-band equalizer (Bass/Mid/Treble) with
 verified read-back/pending/error states, built-in and custom presets, Reset Flat, and a
-Save Preset sheet. The **Audio Sources** section is read-only for QC-16: it paints
+Save Preset sheet. The **Audio Sources** section paints
 remembered/active/connected/This Mac state from a fast pass then merges per-host
-metadata asynchronously, with honest unreported/unsupported/partial-error states and
-no switching/routing/pairing actions yet (deferred to QC-17/QC-18). No placeholder
-sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
+metadata asynchronously, with honest unreported/unsupported/partial-error states.
+QC-17 adds Switch/Connect row actions with disabled explanations, pending
+spinners, explicit two-host/disconnect consent prompts, Stop Waiting/Cancel,
+inline Retry/Cancel errors, and read-only reconciliation; pairing new devices
+(QC-18) and Mac audio output switching/recovery (QC-19) remain deferred. No
+placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
@@ -254,6 +259,86 @@ sent; the app only sends GETs expecting STATUS for `4.4`, `5.1`, `4.9`, and `4.5
   does not log real names/addresses. Switching/routing/pairing remain deferred to
   QC-17/QC-18.
 
+### Audio Sources switching (QC-17)
+
+QC-17 adds `AudioSourceSwitcher` (`BmapSession`, Foundation-only) and
+`HeadphoneSession.switchAudioSource(to:consent:knownSnapshot:)` with explicit
+consent, read-only confirmation, and no optimistic state:
+
+- **Commands and gating:** the only writes possible are three validated STARTs:
+  `4.12` route `[0x82, addr×6]`, `4.1` connect `[0x00, addr×6]`, and `4.2`
+  disconnect `[addr×6]` (no plain SET/SETGET, `4.8` pairing, `4.14`, pairing
+  UI, or Mac audio calls). `4.12` is capability-gated per connection generation
+  (starting from the product profile, usually `.unknown`): RESULT is accepted
+  only as 7 bytes ending in the target address and STATUS only as 8 bytes whose
+  last six are the target address (new `BmapLink` `.resultOrStatus`
+  expectation tolerates PROCESSING and accepts either reply shape); ERROR
+  codes 4/5/3 (`FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`) mark
+  routing `.unsupported` for that generation and fall back safely. Capability
+  resets on reconnect/product change and is exposed on `SessionSnapshot` and
+  switch results/events. Other ERROR/unexpected/timeout/disconnect responses
+  fail typed with no retry/fallback write spam.
+- **Fresh snapshot and confirmation:** each operation starts with a fresh
+  read-only `4.4`/`5.1`/`4.9` fast pass plus a fresh `4.5` target check; a
+  target already equal to the deterministic `5.1` `activeAddress` is a
+  zero-write `.alreadyActive` no-op. Multiple `5.1` addresses are retained, but
+  only the first/`activeAddress` counts as confirmed active. A linked target
+  routes via `4.12` when capability is unknown/supported and requires a fresh
+  `5.1` `activeAddress == target` poll within `audioSourceConfirmTimeout`
+  (default 5 s, polled every 500 ms); mismatch/timeout maps to `.unconfirmed`
+  (“Streaming may have changed, but Bose did not confirm the active source”)
+  and never highlights the target. An unlinked target goes through `4.1`
+  PROCESSING-only connect polling `4.5` linked / `5.1` active up to
+  `audioSourceConnectTimeout` (default 15 s; `.connectTimeout` on expiry).
+- **Safe fallbacks and explicit consent:** when routing is unsupported and the
+  target is linked, the session never disconnects silently: it returns a
+  `disconnectFallback` prompt naming the currently active host, and sends `4.2`
+  only after the UI passes `.disconnectHost(exactHost)` consent for that host;
+  a mismatched/stale consent or decline sends nothing. With no active Bluetooth
+  host to disconnect it returns `.unsupported(.firmwareCannotRoute)` so the UI
+  says source switching is not supported by this firmware. Connecting an
+  unlinked third host while two others are linked returns a `twoHostsWarning`
+  prompt and requires explicit `.connectWithTwoHosts` consent before `4.1`; if
+  `4.5` cannot report linked state and routing is unsupported, the operation
+  fails `.connectionStateUnknown` rather than guessing connect vs disconnect.
+  After a consented `4.2`, the switcher confirms `5.1` active target (and only
+  sends `4.1` if the target is no longer linked); the VirtualHeadphone
+  multipoint-takeover behavior is opt-in for tests.
+- **Single-flight, timeouts, cancellation, hooks:** concurrent switches fail
+  `.busy` before traffic; each operation runs in one serialized `withLink`
+  closure and is guarded against shutdown, disconnect, link/generation changes,
+  and product changes. Defaults: route command timeout 4 s, connect/disconnect
+  command timeout 4 s, poll interval 500 ms, confirm timeout 5 s, connect
+  timeout 15 s (all injectable via `SessionConfiguration`). Cancelling
+  (`stopWaitingForAudioSourceSwitch` / `cancelAudioSourceSwitch` / task
+  cancellation) stops polling and prevents further requests, while an
+  already-sent START cannot be undone and may finish in the background. The
+  session exposes `audioSourceSwitchEvents` (progress/prompt/completed/
+  unsupported/failed/cancelled) for the app and future rules/Mac-audio hooks.
+- **App/UI:** `AppModel` adds `AudioSourceSwitchStatus` (pending target,
+  staged progress, consent prompt, inline failure with Retry, stopped-waiting
+  notice, routing capability) and a read-only reconciliation pass after
+  confirmation/failure/cancel. Rows show Switch/Connect disabled with an
+  explanation when not ready/stale/unsupported/busy/already active/metadata
+  loading; duplicate names are numbered (“Name (2)”); pending rows show a
+  spinner and guidance (“Still waiting for X. Bose may finish connecting in
+  the background.”) with Stop Waiting/Cancel; consent prompts are explicit
+  inline confirm/cancel choices with no default auto-confirm; errors show
+  localized copy plus Retry/Cancel; an unsupported-routing notice explains
+  firmware limits. Panel close cancels the background metadata pass but does
+  not silently cancel a user-confirmed switch; disconnect/reconnect/product
+  change/shutdown cancel it. Accessibility identifiers cover row actions,
+  pending spinners, progress, prompts, errors, retry/cancel/stop, and routing
+  note. Pairing and Mac audio output remain out of scope.
+- **Known Gen 1 limitation:** on QC Ultra Headphones Gen 1 `0x4066` firmware
+  `1.6.7+g6ebabd2`, `5.1`/`4.9` GETs work while `4.4`/`4.5` GETs timed out during
+  the QC-16 smoke. The switcher treats a failed host list/active source as a
+  typed failure with no STARTs and the UI keeps painting the active summary
+  plus partial failure copy, so no hosts are guessed. Whether `4.12` works on
+  this firmware and end-to-end switching with a second host still require
+  orchestrator hardware smoke (this implementation was verified with
+  VirtualHeadphone and unit tests only, not live Bluetooth).
+
 ### Launch at Login
 
 The footer toggle wraps `SMAppService.mainApp` via `LaunchAtLoginManager` behind an
@@ -398,7 +483,10 @@ product/firmware/battery/modes/EQ/Immersive/hosts/sources/pairing/now-playing, f
 injection (delay, error, drop, silence, duplicate, malformed, unsolicited push),
 scripted responses, a shared `VirtualClock`, and a wire traffic log. QC-16 adds
 per-operation `4.4`/`4.5`/`4.9`/`5.1` capability flags for unsupported-path tests and
-`rawNameBytes` for NUL/empty/invalid-UTF-8 host-name fixtures. See
+`rawNameBytes` for NUL/empty/invalid-UTF-8 host-name fixtures. QC-17 adds `4.12`
+route error variants (`FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`),
+opt-in multipoint takeover `autoActivateRemainingLinkedHostOnDisconnect`, and
+`.resultOrStatus` broker tests for RESULT/STATUS route replies. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
@@ -435,7 +523,11 @@ stop-on-first-failure `.partialApply`, single-flight `.busy` write token, bounde
 with `4.4`/`5.1`/`4.9` fast pass, sequential `4.5` metadata, per-connection `4.9`
 caching, partial-failure snapshot indicators, cancellation/generation guards, and
 bounded `audioSourcesListTimeout`/`audioSourcesMetadataTimeout`; no writes are
-possible through these APIs. All mode/EQ/audio-sources results/pushes carry the
+possible through these APIs. QC-17 adds `switchAudioSource(to:consent:knownSnapshot:)`
+over `AudioSourceSwitcher` with capability-gated `4.12`, `4.1` connect, explicit
+`4.2` disconnect consent, read-only `5.1`/`4.5` confirmation, bounded switching
+timeouts, single-flight/cancellation, `audioSourceSwitchEvents`, and session-scoped
+`audioSourceRoutingCapability` exposed in `SessionSnapshot`. All mode/EQ/audio-sources results/pushes carry the
 connection generation. Transports are injected through
 `HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 

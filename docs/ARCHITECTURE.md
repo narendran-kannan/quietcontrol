@@ -392,6 +392,166 @@ APFS).
   for its SETGET to be on the wire before advancing the fake clock to avoid a
   timer race.
 
+## Audio Sources switching (QC-17)
+
+- **Models/controller:** `BmapSession/AudioSourceSwitching.swift` defines
+  `AudioSourceSwitchFailure` (notReady, busy, cancelled, disconnected, timeout,
+  route/connect/disconnect timeouts, host-list/active-source unavailable,
+  target-not-remembered, connection-state-unknown, routing/device unsupported,
+  `.unconfirmed`, malformed/device/protocol/unexpected/failed),
+  `AudioSourceSwitchUnconfirmed` (`.activeSourceNotTarget(lastObserved:)`,
+  `.hostNotLinked`), `AudioSourceSwitchConsent` (`.connectWithTwoHosts`,
+  `.disconnectHost(DeviceAddress)`), `AudioSourceSwitchPrompt`
+  (`.twoHostsWarning(target:linkedHosts:)`,
+  `.disconnectFallback(host:target:)`), `AudioSourceSwitchProgress`
+  (preparing/routing/connecting/disconnecting/waitingForLink/
+  waitingForActiveSource/confirming), `AudioSourceSwitchOutcome`/
+  `Confirmation`/`Completion`/`Result` (`completed`,
+  `requiresConsent`, `unsupported(.firmwareCannotRoute)`),
+  `AudioSourceSwitchOptions`, `AudioSourceSwitchControl` (thread-safe
+  cancellation + generation routing capability), and
+  `AudioSourceSwitchEvent`/`Kind` published through
+  `HeadphoneSession.audioSourceSwitchEvents`. `AudioSourceSwitcher` is a
+  Foundation-only state machine over `BmapLink`; `HeadphoneSession` wraps each
+  operation in one serialized `withLink` closure with a single-flight token
+  (`.busy`), guards results against shutdown/disconnect/link/generation/product
+  changes, cancels the control flag on lifecycle teardown, and exposes
+  `cancelAudioSourceSwitch()`.
+- **Command and confirmation rules:** only three STARTs are constructed:
+  `4.12` `[0x82, addr×6]`, `4.1` `[0x00, addr×6]`, and `4.2` `[addr×6]`.
+  `HeadphoneSession.switchAudioSource(to:consent:knownSnapshot:)` first runs a
+  fresh read-only `4.4`/`5.1`/`4.9` fast pass (`AudioSourcesReader.readFast`,
+  reusing the per-connection local-address cache) and merges optional known
+  metadata, then reads fresh `4.5` for the target. If `5.1`'s deterministic
+  first/`activeAddress` already equals the target it returns `.completed(... outcome:
+  .alreadyActive)` with zero writes; later addresses in a multi-address `5.1`
+  payload do not suppress the switch. Host-list/active-source failures map to
+  typed failures with no STARTs; a target absent from a successful `4.4` list
+  fails `.targetNotRemembered`.
+  - Linked target: `4.12` is attempted only when the connection-generation
+    `routingCapability` is `.unknown`/`.supported`. `BmapLink` gains
+    `.resultOrStatus` (tolerates PROCESSING, accepts RESULT or STATUS); the
+    switcher validates RESULT as exactly 7 bytes ending in the target address
+    and STATUS as exactly 8 bytes whose last six are the target address. ERROR
+    codes 4/5/3 mark capability `.unsupported` for the generation; other
+    errors/timeouts/unexpected payloads fail typed without fallback writes. A
+    matching reply still requires a bounded `5.1` `activeAddress == target` poll
+    (`audioSourceConfirmTimeout` default 5 s, `audioSourceSwitchPollInterval`
+    default 500 ms); mismatch/timeout/5.1 failure maps to `.unconfirmed` and
+    never applies an active highlight. A successful reply marks capability
+    `.supported`. Capability overrides from `DeviceCapabilityOverride` seed the
+    initial state and reset on reconnect/product change; `SessionSnapshot`
+    carries `audioSourceRoutingCapability`.
+  - Unlinked target: checks other remembered hosts' linked state (known
+    metadata reused; unknown hosts read `4.5`), and if two other hosts are
+    linked without `.connectWithTwoHosts` consent returns `.requiresConsent`
+    with zero STARTs. Otherwise sends `4.1`, accepts PROCESSING/RESULT, and
+    polls `4.5` linked and `5.1` active target every 500 ms up to
+    `audioSourceConnectTimeout` (default 15 s). Success is `4.5` linked
+    (`.hostLinkedReadback`) or `5.1` active target (`.activeSourceReadback`);
+    expiry fails `.connectTimeout`. One `4.1` is sent per operation (no retry
+    spam).
+  - Routing-unsupported fallback: with a linked target and an active different
+    host, the switcher returns `.requiresConsent(.disconnectFallback)` with no
+    `4.2`; only an exact matching `.disconnectHost(host)` sends `4.2` to that
+    host (PROCESSING/RESULT acknowledged) and then polls `5.1` for the target
+    (using a fresh `4.5` check to send `4.1` only if the target is no longer
+    linked) up to `audioSourceConnectTimeout`; mismatch/timeout is
+    `.unconfirmed(.activeSourceNotTarget)`. With no active Bluetooth host it
+    returns `.unsupported(.firmwareCannotRoute)` instead of dropping anything.
+    If `4.5` could not determine target linked state and routing is unsupported,
+    the operation fails `.connectionStateUnknown` without `4.1`/`4.2`.
+  - Timeouts: `audioSourceRouteCommandTimeout` 4 s, `audioSourceCommandTimeout`
+    4 s (4.1/4.2 ack), `audioSourceSwitchPollInterval` 500 ms,
+    `audioSourceConfirmTimeout` 5 s (post-4.12 readback),
+    `audioSourceConnectTimeout` 15 s (connect and post-disconnect takeover);
+    all injectable via `SessionConfiguration`. Every request/poll is bounded
+    and uses the session's injectable `BmapClock`.
+  - Cancellation: caller task cancellation interrupts an in-flight `BmapLink`
+    request/sleep; `cancelAudioSourceSwitch()` sets the per-operation flag so
+    polling stops at the next check. Cancellation stops further requests but an
+    already-sent START cannot be undone and may still complete on the
+    headphones. AppModel / `HeadphoneSession` state guards drop stale results
+    after shutdown/disconnect/product/generation changes.
+- **App state/UI:** `AudioSourcesSwitchStatus.swift` holds pending target,
+  progress, isSwitching, consent prompt, inline failure info (retryable), notice
+  (`.stoppedWaiting`), and mirrored routing capability. `AppModel` starts a
+  single inner switch task, consumes `audioSourceSwitchEvents` only for staged
+  progress matching the current generation/target, applies completion snapshots
+  only after session confirmation, then runs `refreshAudioSources()` as a
+  read-only reconciliation pass after success/failure/cancel/unsupported.
+  Prompt results store the prompt without writes; `cancelAudioSourceSwitchPrompt`
+  clears it with zero traffic; `confirmAudioSourceSwitchPrompt` sends the exact
+  consent token; `retryAudioSourceSwitch` re-runs with no old consent so any
+  fallback/two-host prompt is shown again; `dismiss/cancelAudioSourceSwitchError`
+  clears only the inline error. `stopWaitingForAudioSourceSwitch` cancels both
+  the session control and the inner task and waits for the cancelled result.
+  Disconnect/reconnect/product change/shutdown/quit cancel the task and clear
+  switch state; panel close cancels the metadata pass but deliberately leaves a
+  user-confirmed switch running (documented in code/UI).
+  `AudioSourcesPresentation` now includes duplicate-name numbering
+  (`audioSources.duplicateNameFormat`, first unnumbered then `(2)`, `(3)`…),
+  row action presentations (Switch/Connect with disabled reasons for busy/
+  unsupported/not-ready/stale/already-active/metadata-loading; unknown
+  metadata-failed rows stay switchable via routing), pending spinner
+  identifiers, separate switch progress text/Stop Waiting/Cancel action,
+  explicit prompt presentation (message/detail/confirm/cancel identifiers;
+  no default keyboard confirm), inline error presentation with Retry/Cancel,
+  stopped-waiting notice, unsupported-routing note, and accessibility value
+  summary integration. `AudioSourcesSectionView` renders these inline in the
+  existing 340×620 scrollable panel with footer intact using SF Symbols only;
+  no CoreBluetooth/BmapBLE imports were added. New identifiers include
+  `audioSources.switch.action.<address>`,
+  `audioSources.switch.spinner.<address>`,
+  `audioSources.switch.spinner`, `audioSources.switch.progress`,
+  `audioSources.switch.stopWaitingButton`, `audioSources.switch.cancelButton`,
+  `audioSources.switch.retryButton`, `audioSources.switch.prompt`,
+  `audioSources.switch.prompt.message/detail/confirmButton/cancelButton`,
+  `audioSources.switch.error`, `audioSources.switch.notice`, and
+  `audioSources.routing.unsupported`.
+- **VirtualHeadphone extensions:** `VirtualRoute412Behavior` adds
+  `.opNotSupported`/`.fblockNotSupported` (with `errorCode`);
+  `VirtualResponderBehavior.autoActivateRemainingLinkedHostOnDisconnect`
+  (default false) optionally promotes the remaining linked host to active on
+  `4.2` disconnect to model multipoint takeover without changing historical
+  fixtures. Existing 4.12 RESULT/STATUS and 4.1/4.2 PROCESSING/delay responders,
+  faults, scripts, and wire log cover malformed/wrong-target/timeout/error
+  route replies, delayed linked transitions, silent PROCESSING-only connects,
+  cancellation traffic bounds, and consent wire-log assertions.
+- **Tests:** `AudioSourceSwitchingSessionTests` cover configuration defaults,
+  already-active zero-write no-op, route RESULT/STATUS confirmation,
+  multi-address 5.1 deterministic matching, ERROR 4/5/3 capability marking and
+  no-retry fallback, exact-host disconnect consent/decline/wrong-consent/4.2
+  wire, route readback mismatch/timeout unconfirmed, malformed/wrong-target/
+  device-error/route-timeout failures, unsupported-no-active-host result,
+  connect PROCESSING-only immediate/delayed success, connect timeout/cancel
+  bounded traffic, two-host consent gating, host-list/active/connection-state
+  safe failures, target-not-remembered/unsupported session, single-flight,
+  reconnect capability reset/override, shutdown/disconnect stale guards,
+  progress events, privacy-safe failure/log descriptions, and whitelist wire
+  assertions (only allowed GET/START, no SET/SETGET/4.8/4.14).
+  `VirtualHeadphoneAudioSourceSwitchingTests` cover route error codes,
+  `.resultOrStatus` with PROCESSING, opt-in takeover behavior, and
+  scripted/fault state assertions. `AudioSourcesSwitchAppModelTests` cover
+  pending stage/guidance/no optimistic active/confirmation reconciliation,
+  unconfirmed error/Retry/Cancel, fallback prompt decline/confirm exact consent,
+  two-host warning, Stop Waiting cancellation/reconciliation, firmware
+  unsupported result, disabled-action explanations (loading/stale/not-ready/
+  metadata failed), duplicate numbering, separate refresh/metadata spinners,
+  panel-close behavior, and disconnect/product-change/shutdown cancellation.
+  `AudioSourcesSwitchPresentationTests` cover actions/identifiers/pending
+  spinner/duplicate numbering/routing note/progress/stop action/prompt/error
+  copy; `AppStringsTests` validate every new localized key. Existing tests
+  remain green (no expected-call adjustments were needed).
+- **Known hardware limitation:** QC Ultra Headphones Gen 1 `0x4066` firmware
+  `1.6.7+g6ebabd2` timed out on `4.4`/`4.5` in the QC-16 smoke while `5.1`/`4.9`
+  worked. The switcher sends no STARTs when the fresh host list/active source
+  is unavailable and reports typed failures; the UI keeps the active summary
+  and partial-error copy without guessing hosts. `4.12` support on that
+  firmware, `4.1`/`4.2` behavior, and end-to-end switching with a second host
+  remain for orchestrator hardware smoke; no live Bluetooth/GUI verification
+  is claimed by this issue implementation.
+
 ## Listening modes (QC-12)
 
 - **Read/push transport:** `HeadphoneSession.readMode()` runs a read-only `31.3` GET
@@ -576,10 +736,13 @@ let reply = try await link.request(BmapRequests.getBattery(), expecting: .status
 - capabilities include per-operation audio-sources switches
   (`hostListSupported`, `hostInfoSupported`, `localAddressSupported`,
   `activeSourceSupported`, all default true under master
-  `audioSourcesSupported`) for unsupported-path tests;
+  `audioSourcesSupported`) for unsupported-path tests, and `routing4_12`
+  variants `.result`/`.status`/`.funcNotSupported`/`.opNotSupported`/
+  `.fblockNotSupported`;
 - responder behavior: PROCESSING toggles, host link update delay, pairing
   result delay, host-list header, ignored SETGET addresses, empty now-playing
-  error mode.
+  error mode, and opt-in
+  `autoActivateRemainingLinkedHostOnDisconnect` for multipoint takeover tests.
 
 All default addresses/names are synthetic (`02:00:00:00:00:0x`); never put real
 MACs, serials, or device names in fixtures or tests.
@@ -602,7 +765,7 @@ Every operation in the simulator parses incoming bytes with
 | `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
 | `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address; each gated by master `audioSourcesSupported` + its per-op capability flag; `4.14` is intentionally unknown (ERROR FuncNotSupported) |
 | `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay) |
-| `4.12` | START `[0x82, addr×6]` → RESULT, STATUS, or ERROR FuncNotSupported per capability; success updates host/active source |
+| `4.12` | START `[0x82, addr×6]` → RESULT, STATUS, or ERROR FuncNotSupported/OpNotSupported/FBlockNotSupported per capability; success updates host/active source |
 | `5.1` | GET → `[mask_hi, mask_lo, type, addr×6...]` |
 | `5.6` | GET → title attribute STATUS; START → STATUS stream of attributes (see approximations) |
 | `5.15` | Gen 1 GET/SETGET `[0/1/2]` with safety config |
