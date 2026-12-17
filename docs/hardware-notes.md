@@ -428,3 +428,41 @@ never recorded here.
   trigger (gated off by design), Bose audio-output/headphones-connect rule
   triggers, app running-app picker selection, and rule action failure/unsupported
   paths; these are covered by fake-clock/VirtualHeadphone/FakeSession tests.
+
+## 2026-12-17 — Automation surface GUI/hotkey smoke (#22)
+
+- **Environment:** QuietControl ad-hoc bundled app on macOS 27, Gen 1 headphones
+  (`0x4066`, firmware `1.6.7+g6ebabd2`) connected for hotkey switching; CLT-only
+  toolchain (no `appintentsmetadataprocessor`/Xcode).
+- **Hotkeys UI:** Footer “Hotkeys” opened the Global Hotkeys sheet with the
+  disabled-by-default toggle, defaults `⌥⌘1/2/3/0`, Record/Clear controls, status
+  summary, and Application Support/QuietControl/hotkeys.json persistence. Enabling
+  registered all four shortcuts (“All configured global hotkeys are registered”,
+  each row “Registered”).
+- **Live global hotkeys:** With another app frontmost, synthetic ⌥⌘2 switched the
+  headphones’ confirmed mode Quiet → Aware; ⌥⌘1 restored Quiet; ⌥⌘0 (cycle) moved
+  Quiet → Aware. App logs recorded “Hotkey aware/quiet/cycle: Listening mode set
+  to …”. Disabling unregistered all shortcuts and wrote `isEnabled: false`;
+  quitting removed the temporary hotkey file. (System Events `keystroke` did not
+  deliver the combo reliably; raw CGEvent keycodes with Option+Command modifiers
+  did, confirming the Carbon registrar/handler path.)
+- **Footer layout:** The new Hotkeys button fit alongside Rules/About/Quit on the
+  second footer row without clipping.
+- **App Intents/Shortcuts:** Types compile and unit tests pass, but this CLT-only
+  machine has no `appintentsmetadataprocessor`; `bundle.sh` reports that
+  `Metadata.appintents` is not embedded and docs/APP_INTENTS.md documents the
+  Xcode steps. Shortcuts action discovery/execution was NOT verified here.
+- **Widget extension & snapshot fix (from smoke):** The widget extension builds,
+  is embedded/signed at `Contents/PlugIns/QuietControlWidget.appex`, and passes
+  plist/codesign checks; the live widget gallery/timeline was not installed or
+  verified. Smoke found `FileManager.containerURL(forSecurityApplicationGroupIdentifier:)`
+  returns a non-nil, nonexistent, unwritable Group Containers path for this
+  unentitled ad-hoc build, causing every widget snapshot save to fail with EPERM.
+  `FileWidgetSnapshotStore.defaultURL` now only uses the group container when it
+  is an existing writable directory or can be created; otherwise it falls back
+  to `Application Support/QuietControl/widget-snapshot.json` (unit test added).
+  After the fix the app wrote a valid disconnected-state snapshot there; a
+  connected snapshot re-check was not run after the fix because the headphones
+  went to sleep (connected/mode/battery snapshot encoding is covered by
+  Automation/AppModel tests). Temporary hotkey/snapshot files were removed after
+  smoke; no rules remain.
