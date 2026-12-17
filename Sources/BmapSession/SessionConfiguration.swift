@@ -34,6 +34,14 @@ import Foundation
 /// command, and `audioSourceConnectTimeout` (default 15 s) bounds the `4.1`
 /// connect polling window and post-disconnect takeover wait. All polling uses
 /// only read-only GETs.
+///
+/// Pairing (QC-18): `pairingReadTimeout` (default 4 s) bounds read-only `4.8`
+/// GET state reads/read-back polls, `pairingCommandTimeout` (default 4 s)
+/// bounds the `4.8` START `[0x01]`/`[0x00]` RESULT wait,
+/// `pairingConfirmTimeout` (default 5 s) bounds the read-only `4.8` GET
+/// read-back window used after a PROCESSING-only/timeout START, and
+/// `pairingPollInterval` (default 500 ms) is the interval between read-back
+/// GETs.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -69,6 +77,15 @@ public struct SessionConfiguration: Equatable, Sendable {
   /// Overall connect/takeover polling window for `4.1` and post-disconnect
   /// active-source confirmation (QC-17).
   public var audioSourceConnectTimeout: Duration
+  /// Per-request timeout for read-only `4.8` pairing GET state reads (QC-18).
+  public var pairingReadTimeout: Duration
+  /// Timeout for `4.8` START `[0x01]`/`[0x00]` RESULT wait (QC-18).
+  public var pairingCommandTimeout: Duration
+  /// Read-only `4.8` GET read-back window after a PROCESSING-only/timeout START
+  /// (QC-18).
+  public var pairingConfirmTimeout: Duration
+  /// Interval between read-only `4.8` GET read-back polls (QC-18).
+  public var pairingPollInterval: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -91,7 +108,11 @@ public struct SessionConfiguration: Equatable, Sendable {
     audioSourceCommandTimeout: Duration = .seconds(4),
     audioSourceSwitchPollInterval: Duration = .milliseconds(500),
     audioSourceConfirmTimeout: Duration = .seconds(5),
-    audioSourceConnectTimeout: Duration = .seconds(15)
+    audioSourceConnectTimeout: Duration = .seconds(15),
+    pairingReadTimeout: Duration = .seconds(4),
+    pairingCommandTimeout: Duration = .seconds(4),
+    pairingConfirmTimeout: Duration = .seconds(5),
+    pairingPollInterval: Duration = .milliseconds(500)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -114,6 +135,10 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.audioSourceSwitchPollInterval = audioSourceSwitchPollInterval
     self.audioSourceConfirmTimeout = audioSourceConfirmTimeout
     self.audioSourceConnectTimeout = audioSourceConnectTimeout
+    self.pairingReadTimeout = pairingReadTimeout
+    self.pairingCommandTimeout = pairingCommandTimeout
+    self.pairingConfirmTimeout = pairingConfirmTimeout
+    self.pairingPollInterval = pairingPollInterval
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

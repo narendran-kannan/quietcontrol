@@ -336,6 +336,52 @@ import Testing
     "audioSources.switch.prompt.cancelButton",
     "audioSources.switch.notice.stoppedWaiting",
     "audioSources.routing.unsupportedNote",
+    "pairing.pairNewDeviceButton",
+    "pairing.pairNewDeviceHelp",
+    "pairing.disabled.notReady",
+    "pairing.disabled.unsupported",
+    "pairing.disabled.alreadyPairing",
+    "pairing.disabled.busy",
+    "pairing.disabled.failed",
+    "pairing.cancelButton",
+    "pairing.cancelHelp",
+    "pairing.cancelDisabled.starting",
+    "pairing.cancelDisabled.stopping",
+    "pairing.status.starting",
+    "pairing.status.pairing",
+    "pairing.status.canceling",
+    "pairing.instructions",
+    "pairing.detail.starting",
+    "pairing.detail.pairing",
+    "pairing.detail.canceling",
+    "pairing.unsupported",
+    "pairing.error.unconfirmedStart",
+    "pairing.error.unconfirmedStartDetail",
+    "pairing.error.unconfirmedCancel",
+    "pairing.error.unconfirmedCancelStillPairing",
+    "pairing.error.unconfirmedCancelDetail",
+    "pairing.error.rejected",
+    "pairing.error.rejectedDetail",
+    "pairing.error.timeoutStart",
+    "pairing.error.timeoutStartDetail",
+    "pairing.error.timeoutCancel",
+    "pairing.error.timeoutCancelDetail",
+    "pairing.error.timeoutOther",
+    "pairing.error.timeoutOtherDetail",
+    "pairing.error.disconnected",
+    "pairing.error.disconnectedDetail",
+    "pairing.error.notReady",
+    "pairing.error.busy",
+    "pairing.error.malformed",
+    "pairing.error.malformedDetail",
+    "pairing.error.unexpected",
+    "pairing.error.unexpectedDetail",
+    "pairing.error.generic",
+    "pairing.error.genericDetail",
+    "pairing.retryButton",
+    "pairing.retryHelp",
+    "pairing.dismissButton",
+    "pairing.dismissHelp",
     "footer.launchAtLogin",
     "footer.launchAtLoginHelp",
     "launchAtLogin.state.on",
@@ -502,6 +548,29 @@ import Testing
   #expect(L10n.audioSourcesSwitchPromptConfirmDisconnectButton == "Disconnect and Switch")
   #expect(L10n.audioSourcesSwitchNoticeStoppedWaiting.contains("Stopped waiting"))
   #expect(L10n.audioSourcesRoutingUnsupportedNote.contains("can't move playback directly"))
+
+
+  // QC-18 Pairing copy.
+  #expect(L10n.pairingPairNewDeviceButton == "Pair New Device")
+  #expect(L10n.pairingDisabledNotReady == "Connect to the headphones to pair a new device.")
+  #expect(L10n.pairingDisabledUnsupported == "Pairing mode is not supported on this device.")
+  #expect(L10n.pairingDisabledAlreadyPairing == "Pairing mode is already active.")
+  #expect(L10n.pairingDisabledBusy == "A pairing request is already in progress.")
+  #expect(L10n.pairingCancelButton == "Cancel Pairing")
+  #expect(L10n.pairingStatusStarting == "Starting…")
+  #expect(L10n.pairingStatusPairing == "Waiting for New Device")
+  #expect(L10n.pairingStatusCanceling == "Stopping…")
+  #expect(L10n.pairingInstructions.contains("Bluetooth settings"))
+  #expect(L10n.pairingDetailPairing.contains("new device"))
+  #expect(L10n.pairingUnsupported.contains("not supported"))
+  #expect(L10n.pairingErrorUnconfirmedStart == "Couldn't confirm pairing mode started")
+  #expect(L10n.pairingErrorUnconfirmedCancel == "Couldn't confirm pairing mode stopped")
+  #expect(L10n.pairingErrorRejected == "Pairing request was rejected")
+  #expect(L10n.pairingErrorTimeoutStart == "Pairing request timed out")
+  #expect(L10n.pairingErrorTimeoutCancel == "Cancel pairing timed out")
+  #expect(L10n.pairingErrorDisconnected == "Headphones disconnected")
+  #expect(L10n.pairingRetryButton == "Retry")
+  #expect(L10n.pairingDismissButton == "Dismiss")
 
   // QC-13 Launch at Login / acknowledgements copy.
   #expect(L10n.footerLaunchAtLogin == "Launch at Login")

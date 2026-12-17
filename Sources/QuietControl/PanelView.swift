@@ -68,6 +68,18 @@ struct PanelView: View {
             },
             onDismissError: {
               model.cancelAudioSourceSwitchError()
+            },
+            onPairNewDevice: {
+              Task { await model.startPairing() }
+            },
+            onCancelPairing: {
+              Task { await model.cancelPairing() }
+            },
+            onRetryPairing: {
+              Task { await model.retryPairing() }
+            },
+            onDismissPairingError: {
+              model.dismissPairingError()
             }
           )
           ForEach(model.placeholders, id: \.id) { section in
@@ -1065,15 +1077,17 @@ private struct SaveEQPresetSheet: View {
   }
 }
 
-/// Audio Sources section (QC-16 read model + QC-17 switching): fast-pass
-/// remembered hosts with active/connected/remembered/This-Mac markers,
-/// per-host metadata loading/failure, honest active-stream summary,
-/// partial-failure warnings, fold-out row Switch/Connect actions, pending
-/// progress with Stop Waiting/Cancel, explicit consent prompts (two-host
-/// warning or disconnect fallback), inline Retry/Cancel errors, and an explicit
-/// Refresh button. Pairing and Mac audio output routing are deferred to
-/// QC-18/QC-19. No row action is optimistically active; confirmation comes from
-/// the session's read-only 5.1/4.5 passes.
+/// Audio Sources section (QC-16 read model + QC-17 switching + QC-18
+/// pairing): fast-pass remembered hosts with
+/// active/connected/remembered/This-Mac markers, per-host metadata
+/// loading/failure, honest active-stream summary, partial-failure warnings,
+/// fold-out row Switch/Connect actions, pending progress with Stop Waiting/
+/// Cancel, explicit consent prompts (two-host warning or disconnect fallback),
+/// inline Retry/Cancel errors, an explicit Refresh button, and Pair New Device
+/// / active pairing waiting card / Cancel Pairing / pairing Retry-Dismiss /
+/// unsupported states. Mac audio output routing is deferred to QC-19. No row
+/// action or pairing state is optimistically confirmed; confirmation comes from
+/// the session's read-only 4.8/5.1/4.5 passes.
 struct AudioSourcesSectionView: View {
   let presentation: AudioSourcesPresentation
   let onRefresh: () -> Void
@@ -1083,6 +1097,10 @@ struct AudioSourcesSectionView: View {
   let onStopWaiting: () -> Void
   let onRetry: () -> Void
   let onDismissError: () -> Void
+  let onPairNewDevice: () -> Void
+  let onCancelPairing: () -> Void
+  let onRetryPairing: () -> Void
+  let onDismissPairingError: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -1378,6 +1396,168 @@ struct AudioSourcesSectionView: View {
             .accessibilityIdentifier(issue.accessibilityIdentifier)
           }
         }
+      }
+
+      Divider().opacity(0.5)
+
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 6) {
+          Button(action: onPairNewDevice) {
+            Label(presentation.pairingButton.title, systemImage: presentation.pairingButton.systemImage)
+              .lineLimit(1)
+          }
+          .buttonStyle(.borderless)
+          .controlSize(.small)
+          .font(.caption)
+          .disabled(!presentation.pairingButton.isEnabled)
+          .help(presentation.pairingButton.help)
+          .accessibilityLabel(Text(presentation.pairingButton.title))
+          .accessibilityHint(Text(presentation.pairingButton.help))
+          .accessibilityIdentifier(presentation.pairingButton.accessibilityIdentifier)
+          Spacer(minLength: 4)
+        }
+        if let disabledReason = presentation.pairingButton.disabledReason,
+          !presentation.pairingButton.isEnabled
+        {
+          Text(disabledReason)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("pairing.disabledReason")
+        }
+        if let unsupportedText = presentation.pairingUnsupportedText,
+          let unsupportedIdentifier = presentation.pairingUnsupportedIdentifier
+        {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "info.circle")
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            Text(unsupportedText)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier(unsupportedIdentifier)
+        }
+      }
+
+      if let card = presentation.pairingCard {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            if card.showsSpinner {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityLabel(Text(card.statusText))
+                .accessibilityIdentifier(card.spinnerIdentifier ?? "pairing.spinner")
+            }
+            Text(card.statusText)
+              .font(.caption.weight(.medium))
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier(card.statusIdentifier)
+            Spacer(minLength: 4)
+            if let cancel = card.cancelAction {
+              Button(action: onCancelPairing) {
+                Label(cancel.title, systemImage: cancel.systemImage)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .disabled(!cancel.isEnabled)
+              .help(cancel.help)
+              .accessibilityLabel(Text(cancel.title))
+              .accessibilityHint(Text(cancel.help))
+              .accessibilityIdentifier(cancel.accessibilityIdentifier)
+            }
+          }
+          if let instructions = card.instructionsText,
+            let instructionsIdentifier = card.instructionsIdentifier
+          {
+            Text(instructions)
+              .font(.caption)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier(instructionsIdentifier)
+          }
+          Text(card.detailText)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(card.detailIdentifier ?? "pairing.detail")
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(card.accessibilityLabel))
+        .accessibilityValue(Text(card.accessibilityValue))
+        .accessibilityIdentifier(card.accessibilityIdentifier)
+      }
+
+      if let error = presentation.pairingError {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.headline)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+              if let detail = error.detail,
+                let detailIdentifier = error.detailIdentifier
+              {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier(detailIdentifier)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            Button(action: onRetryPairing) {
+              Label(error.retryTitle, systemImage: error.retrySystemImage)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!error.isRetryEnabled)
+            .help(error.retryHelp)
+            .accessibilityLabel(Text(error.retryTitle))
+            .accessibilityHint(Text(error.retryHelp))
+            .accessibilityIdentifier(error.retryIdentifier)
+
+            Button(action: onDismissPairingError) {
+              Text(error.dismissTitle)
+                .lineLimit(1)
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.caption)
+            .disabled(!error.isDismissEnabled)
+            .help(error.dismissHelp)
+            .accessibilityLabel(Text(error.dismissTitle))
+            .accessibilityHint(Text(error.dismissHelp))
+            .accessibilityIdentifier(error.dismissIdentifier)
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(error.accessibilityLabel))
+        .accessibilityValue(Text(error.accessibilityValue))
+        .accessibilityIdentifier(error.accessibilityIdentifier)
       }
     }
     .padding(12)

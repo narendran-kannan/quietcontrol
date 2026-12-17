@@ -393,6 +393,12 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
   public var hostConnectDisconnectDelay: Duration
   /// `4.8` START emits PROCESSING before RESULT when true.
   public var pairingSendsProcessing: Bool
+  /// `4.8` START emits RESULT when true; false models PROCESSING-only firmware
+  /// that must be confirmed with a `4.8` GET read-back.
+  public var pairingSendsResult: Bool
+  /// `4.8` START mutates `pairingState` when true; false models an ignored
+  /// START so read-back stays at the old phase.
+  public var pairingUpdatesState: Bool
   /// Delay before the `4.8` START RESULT is emitted.
   public var pairingResultDelay: Duration
   /// Header byte prepended to the `4.4` host list.
@@ -412,6 +418,8 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
     hostConnectDisconnectSendsProcessing: Bool = true,
     hostConnectDisconnectDelay: Duration = .zero,
     pairingSendsProcessing: Bool = true,
+    pairingSendsResult: Bool = true,
+    pairingUpdatesState: Bool = true,
     pairingResultDelay: Duration = .zero,
     hostListHeaderByte: UInt8 = 0x01,
     ignoredWriteAddresses: Set<BmapAddress> = [],
@@ -422,6 +430,8 @@ public struct VirtualResponderBehavior: Equatable, Sendable {
     self.hostConnectDisconnectSendsProcessing = hostConnectDisconnectSendsProcessing
     self.hostConnectDisconnectDelay = hostConnectDisconnectDelay
     self.pairingSendsProcessing = pairingSendsProcessing
+    self.pairingSendsResult = pairingSendsResult
+    self.pairingUpdatesState = pairingUpdatesState
     self.pairingResultDelay = pairingResultDelay
     self.hostListHeaderByte = hostListHeaderByte
     self.ignoredWriteAddresses = ignoredWriteAddresses

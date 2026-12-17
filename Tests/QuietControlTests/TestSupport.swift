@@ -123,6 +123,16 @@ enum FakeAudioSourceSwitchOutcome: Sendable {
   case failure(AudioSourceSwitchFailure)
 }
 
+enum FakePairingOutcome: Sendable {
+  case result(PairingOperationResult)
+  case failure(PairingFailure)
+}
+
+enum FakePairingRefreshOutcome: Sendable {
+  case success(PairingReadResult)
+  case failure(PairingFailure)
+}
+
 struct RecordedEQBandWrite: Equatable, Sendable {
   let band: EQBand
   let value: Int
@@ -160,10 +170,12 @@ actor FakeSession: HeadphoneSessionControlling {
   nonisolated let batteryUpdates: AsyncStream<BatteryPush>
   nonisolated let modeUpdates: AsyncStream<ModePush>
   nonisolated let audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent>
+  nonisolated let pairingEvents: AsyncStream<PairingEvent>
   private let continuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
   private let modeContinuation: AsyncStream<ModePush>.Continuation
   private let audioSourceSwitchContinuation: AsyncStream<AudioSourceSwitchEvent>.Continuation
+  private let pairingContinuation: AsyncStream<PairingEvent>.Continuation
 
   private var currentSnapshot: SessionSnapshot
   private(set) var callLog: [String] = []
@@ -219,6 +231,16 @@ actor FakeSession: HeadphoneSessionControlling {
     [(id: UUID, target: DeviceAddress, consent: AudioSourceSwitchConsent?, continuation: CheckedContinuation<AudioSourceSwitchResult, Error>)] = []
   private var recordedSwitchTargets: [DeviceAddress] = []
   private var recordedSwitchConsents: [AudioSourceSwitchConsent?] = []
+  private var pairingStartOutcomes: [FakePairingOutcome] = []
+  private var pairingCancelOutcomes: [FakePairingOutcome] = []
+  private var pairingRefreshOutcomes: [FakePairingRefreshOutcome] = []
+  private var manualPairingStarts = false
+  private var manualPairingCancels = false
+  private var pendingPairingStarts:
+    [(id: UUID, priorStatus: PairingStatus, continuation: CheckedContinuation<PairingOperationResult, Error>)] = []
+  private var pendingPairingCancels:
+    [(id: UUID, priorStatus: PairingStatus, continuation: CheckedContinuation<PairingOperationResult, Error>)] = []
+  private var recordedPairingDismisses = 0
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -249,6 +271,11 @@ actor FakeSession: HeadphoneSessionControlling {
     )
     self.audioSourceSwitchEvents = switchStream
     self.audioSourceSwitchContinuation = switchCont
+    let (pairingStream, pairingCont) = AsyncStream<PairingEvent>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.pairingEvents = pairingStream
+    self.pairingContinuation = pairingCont
   }
 
   func recordedCalls() -> [String] {
@@ -1145,6 +1172,375 @@ actor FakeSession: HeadphoneSessionControlling {
     updateSnapshotCapability(capability)
   }
 
+  // MARK: Pairing (QC-18)
+
+  private static let fakePairingDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+  private func updateSnapshotPairingStatus(_ status: PairingStatus) {
+    currentSnapshot = SessionSnapshot(
+      state: currentSnapshot.state,
+      deviceInfo: currentSnapshot.deviceInfo,
+      capabilities: currentSnapshot.capabilities,
+      lastError: currentSnapshot.lastError,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      audioSourceRoutingCapability: currentSnapshot.audioSourceRoutingCapability,
+      pairingStatus: status
+    )
+  }
+
+  private func applyPairingStatusEvent(_ status: PairingStatus, emit: Bool = true) {
+    updateSnapshotPairingStatus(status)
+    guard emit else { return }
+    pairingContinuation.yield(
+      PairingEvent(
+        connectionGeneration: status.connectionGeneration,
+        kind: .statusChanged(status)
+      ))
+  }
+
+  private func makePairingFailureStatus(
+    _ failure: PairingFailure,
+    operation: PairingOperation,
+    prior: PairingStatus
+  ) -> PairingStatus {
+    let unsupported = failure == .unsupported
+    let confirmed = failure == .disconnected ? nil : prior.confirmedPhase
+    return PairingStatus(
+      stage: unsupported ? .unsupported : .failed(failure),
+      confirmedPhase: confirmed,
+      lastUpdated: Self.fakePairingDate,
+      lastConfirmedAt: failure == .disconnected ? nil : prior.lastConfirmedAt,
+      pairingStartedAt: confirmed == .pairing ? prior.pairingStartedAt : nil,
+      failure: unsupported ? nil : failure,
+      failedOperation: unsupported || failure == .disconnected ? nil : operation,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      capability: unsupported
+        ? .unsupported : (prior.capability == .unknown ? .supported : prior.capability)
+    )
+  }
+
+  func startPairing() async throws -> PairingOperationResult {
+    callLog.append("startPairing")
+    let generation = currentSnapshot.connectionGeneration
+    let prior = currentSnapshot.pairingStatus
+    if !pairingStartOutcomes.isEmpty {
+      let outcome = pairingStartOutcomes.removeFirst()
+      switch outcome {
+      case .result(let result):
+        applyPairingStatusEvent(result.status)
+        return result
+      case .failure(let failure):
+        let status = makePairingFailureStatus(failure, operation: .start, prior: prior)
+        applyPairingStatusEvent(status)
+        throw failure
+      }
+    }
+    if manualPairingStarts {
+      let starting = PairingStatus(
+        stage: .starting,
+        confirmedPhase: prior.confirmedPhase,
+        lastUpdated: Self.fakePairingDate,
+        lastConfirmedAt: prior.lastConfirmedAt,
+        pairingStartedAt: prior.pairingStartedAt,
+        failure: nil,
+        failedOperation: nil,
+        connectionGeneration: generation,
+        capability: prior.capability == .unknown ? .supported : prior.capability
+      )
+      applyPairingStatusEvent(starting)
+      let id = UUID()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          pendingPairingStarts.append(
+            (id: id, priorStatus: prior, continuation: continuation))
+        }
+      } onCancel: {
+        Task { await self.cancelPendingPairingStart(id: id) }
+      }
+    }
+    if prior.stage == .pairing {
+      let result = PairingOperationResult(
+        operation: .start,
+        outcome: .alreadyPairing,
+        phase: .pairing,
+        confirmation: .alreadyPairing,
+        connectionGeneration: generation,
+        status: prior
+      )
+      return result
+    }
+    let status = PairingStatus(
+      stage: .pairing,
+      confirmedPhase: .pairing,
+      lastUpdated: Self.fakePairingDate,
+      lastConfirmedAt: Self.fakePairingDate,
+      pairingStartedAt: Self.fakePairingDate,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: generation,
+      capability: .supported
+    )
+    applyPairingStatusEvent(status)
+    return PairingOperationResult(
+      operation: .start,
+      outcome: .pairingStarted,
+      phase: .pairing,
+      confirmation: .result,
+      connectionGeneration: generation,
+      status: status
+    )
+  }
+
+  func cancelPairing() async throws -> PairingOperationResult {
+    callLog.append("cancelPairing")
+    let generation = currentSnapshot.connectionGeneration
+    let prior = currentSnapshot.pairingStatus
+    if !pairingCancelOutcomes.isEmpty {
+      let outcome = pairingCancelOutcomes.removeFirst()
+      switch outcome {
+      case .result(let result):
+        applyPairingStatusEvent(result.status)
+        return result
+      case .failure(let failure):
+        let status = makePairingFailureStatus(failure, operation: .cancel, prior: prior)
+        applyPairingStatusEvent(status)
+        throw failure
+      }
+    }
+    if manualPairingCancels {
+      let canceling = PairingStatus(
+        stage: .canceling,
+        confirmedPhase: prior.confirmedPhase,
+        lastUpdated: Self.fakePairingDate,
+        lastConfirmedAt: prior.lastConfirmedAt,
+        pairingStartedAt: prior.pairingStartedAt,
+        failure: nil,
+        failedOperation: nil,
+        connectionGeneration: generation,
+        capability: prior.capability == .unknown ? .supported : prior.capability
+      )
+      applyPairingStatusEvent(canceling)
+      let id = UUID()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          pendingPairingCancels.append(
+            (id: id, priorStatus: prior, continuation: continuation))
+        }
+      } onCancel: {
+        Task { await self.cancelPendingPairingCancel(id: id) }
+      }
+    }
+    let canCancel =
+      prior.stage == .pairing
+      || (prior.stage.isFailed && prior.confirmedPhase == .pairing)
+    if !canCancel {
+      return PairingOperationResult(
+        operation: .cancel,
+        outcome: .notPairing,
+        phase: prior.confirmedPhase ?? .idle,
+        confirmation: .notPairing,
+        connectionGeneration: generation,
+        status: prior
+      )
+    }
+    let status = PairingStatus(
+      stage: .idle,
+      confirmedPhase: .idle,
+      lastUpdated: Self.fakePairingDate,
+      lastConfirmedAt: Self.fakePairingDate,
+      pairingStartedAt: nil,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: generation,
+      capability: prior.capability == .unknown ? .supported : prior.capability
+    )
+    applyPairingStatusEvent(status)
+    return PairingOperationResult(
+      operation: .cancel,
+      outcome: .pairingStopped,
+      phase: .idle,
+      confirmation: .result,
+      connectionGeneration: generation,
+      status: status
+    )
+  }
+
+  func refreshPairingState() async throws -> PairingReadResult {
+    callLog.append("refreshPairingState")
+    let generation = currentSnapshot.connectionGeneration
+    let prior = currentSnapshot.pairingStatus
+    if !pairingRefreshOutcomes.isEmpty {
+      let outcome = pairingRefreshOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        applyPairingStatusEvent(result.status)
+        return result
+      case .failure(let failure):
+        let status = makePairingFailureStatus(failure, operation: .refresh, prior: prior)
+        applyPairingStatusEvent(status)
+        throw failure
+      }
+    }
+    let phase: PairingPhase = prior.stage == .pairing ? .pairing : .idle
+    let status = PairingStatus(
+      stage: phase == .pairing ? .pairing : .idle,
+      confirmedPhase: phase,
+      lastUpdated: Self.fakePairingDate,
+      lastConfirmedAt: Self.fakePairingDate,
+      pairingStartedAt: phase == .pairing ? prior.pairingStartedAt : nil,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: generation,
+      capability: .supported
+    )
+    applyPairingStatusEvent(status)
+    return PairingReadResult(
+      phase: phase,
+      confirmationByte: nil,
+      rawPayload: [phase.rawValue],
+      connectionGeneration: generation,
+      status: status
+    )
+  }
+
+  func dismissPairingFailure() async -> PairingStatus {
+    callLog.append("dismissPairingFailure")
+    recordedPairingDismisses += 1
+    let prior = currentSnapshot.pairingStatus
+    guard case .failed = prior.stage else { return prior }
+    let stage: PairingStage = prior.confirmedPhase == .pairing ? .pairing : .idle
+    let status = PairingStatus(
+      stage: stage,
+      confirmedPhase: prior.confirmedPhase,
+      lastUpdated: Self.fakePairingDate,
+      lastConfirmedAt: prior.lastConfirmedAt,
+      pairingStartedAt: stage == .pairing ? prior.pairingStartedAt : nil,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: prior.connectionGeneration,
+      capability: prior.capability
+    )
+    applyPairingStatusEvent(status)
+    return status
+  }
+
+  func enqueuePairingStartOutcome(_ outcome: FakePairingOutcome) {
+    pairingStartOutcomes.append(outcome)
+  }
+
+  func enqueuePairingCancelOutcome(_ outcome: FakePairingOutcome) {
+    pairingCancelOutcomes.append(outcome)
+  }
+
+  func enqueuePairingRefreshOutcome(_ outcome: FakePairingRefreshOutcome) {
+    pairingRefreshOutcomes.append(outcome)
+  }
+
+  func setPairingStartsManual(_ manual: Bool) {
+    manualPairingStarts = manual
+  }
+
+  func setPairingCancelsManual(_ manual: Bool) {
+    manualPairingCancels = manual
+  }
+
+  func pendingPairingStartCount() -> Int {
+    pendingPairingStarts.count
+  }
+
+  func pendingPairingCancelCount() -> Int {
+    pendingPairingCancels.count
+  }
+
+  func pairingDismissCount() -> Int {
+    recordedPairingDismisses
+  }
+
+  @discardableResult
+  func resolveNextPendingPairingStart(_ outcome: FakePairingOutcome) -> Bool {
+    guard !pendingPairingStarts.isEmpty else { return false }
+    let pending = pendingPairingStarts.removeFirst()
+    let generation = currentSnapshot.connectionGeneration
+    switch outcome {
+    case .result(let result):
+      if result.connectionGeneration == generation {
+        applyPairingStatusEvent(result.status)
+      }
+      pending.continuation.resume(returning: result)
+    case .failure(let failure):
+      if failure != .cancelled {
+        let status = makePairingFailureStatus(
+          failure, operation: .start, prior: pending.priorStatus)
+        applyPairingStatusEvent(status)
+      }
+      pending.continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  @discardableResult
+  func resolveNextPendingPairingCancel(_ outcome: FakePairingOutcome) -> Bool {
+    guard !pendingPairingCancels.isEmpty else { return false }
+    let pending = pendingPairingCancels.removeFirst()
+    let generation = currentSnapshot.connectionGeneration
+    switch outcome {
+    case .result(let result):
+      if result.connectionGeneration == generation {
+        applyPairingStatusEvent(result.status)
+      }
+      pending.continuation.resume(returning: result)
+    case .failure(let failure):
+      if failure != .cancelled {
+        let status = makePairingFailureStatus(
+          failure, operation: .cancel, prior: pending.priorStatus)
+        applyPairingStatusEvent(status)
+      }
+      pending.continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  private func cancelPendingPairingStart(id: UUID) {
+    guard let index = pendingPairingStarts.firstIndex(where: { $0.id == id }) else { return }
+    let pending = pendingPairingStarts.remove(at: index)
+    if !Task.isCancelled {
+      // Caller cancelled the operation; restore the prior truthful stage.
+      applyPairingStatusEvent(pending.priorStatus)
+    }
+    pending.continuation.resume(throwing: PairingFailure.cancelled)
+  }
+
+  private func cancelPendingPairingCancel(id: UUID) {
+    guard let index = pendingPairingCancels.firstIndex(where: { $0.id == id }) else { return }
+    let pending = pendingPairingCancels.remove(at: index)
+    if !Task.isCancelled {
+      applyPairingStatusEvent(pending.priorStatus)
+    }
+    pending.continuation.resume(throwing: PairingFailure.cancelled)
+  }
+
+  func setPairingStatus(_ status: PairingStatus, emit: Bool = true) {
+    applyPairingStatusEvent(status, emit: emit)
+  }
+
+  func emitPairingEvent(_ event: PairingEvent) {
+    if case .statusChanged(let status) = event.kind {
+      updateSnapshotPairingStatus(status)
+    }
+    pairingContinuation.yield(event)
+  }
+
+  func emitPairingSourcesMayHaveChanged(
+    trigger: PairingSourceRefreshTrigger,
+    generation: UInt64
+  ) {
+    pairingContinuation.yield(
+      PairingEvent(
+        connectionGeneration: generation,
+        kind: .sourcesMayHaveChanged(trigger)
+      ))
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -1172,6 +1568,7 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingImmersiveWork()
     finishPendingEQWork()
     finishPendingAudioSourcesWork()
+    finishPendingPairingWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
@@ -1188,7 +1585,8 @@ actor FakeSession: HeadphoneSessionControlling {
     deviceInfo: DeviceInfo? = nil,
     capabilities: DeviceCapabilities? = nil,
     lastError: SessionError? = nil,
-    connectionGeneration: UInt64 = 0
+    connectionGeneration: UInt64 = 0,
+    pairingStatus: PairingStatus? = nil
   ) {
     emit(
       SessionSnapshot(
@@ -1196,7 +1594,8 @@ actor FakeSession: HeadphoneSessionControlling {
         deviceInfo: deviceInfo,
         capabilities: capabilities,
         lastError: lastError,
-        connectionGeneration: connectionGeneration
+        connectionGeneration: connectionGeneration,
+        pairingStatus: pairingStatus ?? .initial
       )
     )
   }
@@ -1213,10 +1612,25 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingImmersiveWork()
     finishPendingEQWork()
     finishPendingAudioSourcesWork()
+    finishPendingPairingWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
     audioSourceSwitchContinuation.finish()
+    pairingContinuation.finish()
+  }
+
+  private func finishPendingPairingWork() {
+    let starts = pendingPairingStarts
+    pendingPairingStarts.removeAll()
+    for pending in starts {
+      pending.continuation.resume(throwing: PairingFailure.cancelled)
+    }
+    let cancels = pendingPairingCancels
+    pendingPairingCancels.removeAll()
+    for pending in cancels {
+      pending.continuation.resume(throwing: PairingFailure.cancelled)
+    }
   }
 
   private func finishPendingAudioSourcesWork() {

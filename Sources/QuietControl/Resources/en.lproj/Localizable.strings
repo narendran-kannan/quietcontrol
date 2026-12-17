@@ -367,6 +367,54 @@
 "audioSources.switch.notice.stoppedWaiting" = "Stopped waiting. The headphones may still finish the action in the background.";
 "audioSources.routing.unsupportedNote" = "This firmware can't move playback directly. You can still connect a device or disconnect the active device after confirming.";
 
+/* Pairing (QC-18) */
+"pairing.pairNewDeviceButton" = "Pair New Device";
+"pairing.pairNewDeviceHelp" = "Put the headphones into pairing mode for a new device";
+"pairing.disabled.notReady" = "Connect to the headphones to pair a new device.";
+"pairing.disabled.unsupported" = "Pairing mode is not supported on this device.";
+"pairing.disabled.alreadyPairing" = "Pairing mode is already active.";
+"pairing.disabled.busy" = "A pairing request is already in progress.";
+"pairing.disabled.failed" = "Retry or dismiss the pairing error first.";
+"pairing.cancelButton" = "Cancel Pairing";
+"pairing.cancelHelp" = "Stop pairing mode on the headphones";
+"pairing.cancelDisabled.starting" = "Pairing is starting…";
+"pairing.cancelDisabled.stopping" = "Pairing is stopping…";
+"pairing.status.starting" = "Starting…";
+"pairing.status.pairing" = "Waiting for New Device";
+"pairing.status.canceling" = "Stopping…";
+"pairing.instructions" = "Open Bluetooth settings on the new device and choose your Bose headphones.";
+"pairing.detail.starting" = "Turning on pairing mode on the headphones.";
+"pairing.detail.pairing" = "Finish choosing the headphones on the new device. Pairing completes there, not in QuietControl; the headphones may drop one connected device while pairing.";
+"pairing.detail.canceling" = "Asking the headphones to leave pairing mode.";
+"pairing.unsupported" = "Pairing mode is not supported by these headphones. Pair from the other device's Bluetooth settings instead.";
+"pairing.error.unconfirmedStart" = "Couldn't confirm pairing mode started";
+"pairing.error.unconfirmedStartDetail" = "The headphones didn't report that pairing mode is on. Try again or check the headphones.";
+"pairing.error.unconfirmedCancel" = "Couldn't confirm pairing mode stopped";
+"pairing.error.unconfirmedCancelStillPairing" = "The headphones still report pairing mode active. Try canceling again.";
+"pairing.error.unconfirmedCancelDetail" = "The headphones didn't confirm that pairing mode ended. Try again.";
+"pairing.error.rejected" = "Pairing request was rejected";
+"pairing.error.rejectedDetail" = "The headphones refused to change pairing mode. Try again.";
+"pairing.error.timeoutStart" = "Pairing request timed out";
+"pairing.error.timeoutStartDetail" = "The headphones didn't respond. Make sure they're nearby and try again.";
+"pairing.error.timeoutCancel" = "Cancel pairing timed out";
+"pairing.error.timeoutCancelDetail" = "The headphones may still be in pairing mode. Try canceling again.";
+"pairing.error.timeoutOther" = "Pairing status check timed out";
+"pairing.error.timeoutOtherDetail" = "The headphones didn't respond. Try again.";
+"pairing.error.disconnected" = "Headphones disconnected";
+"pairing.error.disconnectedDetail" = "Pairing status is unavailable. Reconnect to check the headphones.";
+"pairing.error.notReady" = "Connect to the headphones to manage pairing.";
+"pairing.error.busy" = "A pairing request is already in progress.";
+"pairing.error.malformed" = "Couldn't read pairing status";
+"pairing.error.malformedDetail" = "The headphones sent an unexpected pairing response. Try again.";
+"pairing.error.unexpected" = "Pairing status unavailable";
+"pairing.error.unexpectedDetail" = "The headphones reported an unexpected pairing state. Try again.";
+"pairing.error.generic" = "Couldn't complete the pairing request";
+"pairing.error.genericDetail" = "The pairing request didn't finish. Try again.";
+"pairing.retryButton" = "Retry";
+"pairing.retryHelp" = "Try the pairing request again";
+"pairing.dismissButton" = "Dismiss";
+"pairing.dismissHelp" = "Dismiss the pairing error";
+
 /* Footer / Launch at Login (QC-13) */
 "footer.launchAtLogin" = "Launch at Login";
 "footer.launchAtLoginHelp" = "Start QuietControl automatically when you log in";

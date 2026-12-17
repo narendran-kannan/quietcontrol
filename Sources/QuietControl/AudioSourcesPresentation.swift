@@ -92,6 +92,42 @@ struct AudioSourcesSwitchErrorPresentation: Equatable, Sendable {
   let isRetryEnabled: Bool
 }
 
+/// Active pairing card presentation (starting / waiting for new device /
+/// stopping). Never shows success until the session confirms the `4.8` phase.
+struct AudioSourcesPairingCardPresentation: Equatable, Sendable {
+  let statusText: String
+  let instructionsText: String?
+  let detailText: String
+  let showsSpinner: Bool
+  let cancelAction: AudioSourcesActionPresentation?
+  let accessibilityLabel: String
+  let accessibilityValue: String
+  let accessibilityIdentifier: String
+  let statusIdentifier: String
+  let instructionsIdentifier: String?
+  let detailIdentifier: String?
+  let spinnerIdentifier: String?
+}
+
+/// Distinct inline error for a failed pairing operation with Retry/Dismiss.
+struct AudioSourcesPairingErrorPresentation: Equatable, Sendable {
+  let headline: String
+  let detail: String?
+  let retryTitle: String
+  let dismissTitle: String
+  let retrySystemImage: String
+  let retryHelp: String
+  let dismissHelp: String
+  let isRetryEnabled: Bool
+  let isDismissEnabled: Bool
+  let accessibilityLabel: String
+  let accessibilityValue: String
+  let accessibilityIdentifier: String
+  let retryIdentifier: String
+  let dismissIdentifier: String
+  let detailIdentifier: String?
+}
+
 /// Complete Audio Sources section presentation. Rows preserve the snapshot's
 /// canonical address order across metadata updates and never paint an
 /// unconfirmed active highlight.
@@ -118,6 +154,11 @@ struct AudioSourcesPresentation: Equatable, Sendable {
   let switchError: AudioSourcesSwitchErrorPresentation?
   let switchNoticeText: String?
   let switchNoticeIdentifier: String?
+  let pairingButton: AudioSourcesActionPresentation
+  let pairingCard: AudioSourcesPairingCardPresentation?
+  let pairingError: AudioSourcesPairingErrorPresentation?
+  let pairingUnsupportedText: String?
+  let pairingUnsupportedIdentifier: String?
   let showsLoading: Bool
   let isUnavailable: Bool
   let isUnsupported: Bool
@@ -130,7 +171,8 @@ struct AudioSourcesPresentation: Equatable, Sendable {
     status: AudioSourcesStatus,
     isReady: Bool,
     isRefreshing: Bool,
-    switchStatus: AudioSourceSwitchStatus = .empty
+    switchStatus: AudioSourceSwitchStatus = .empty,
+    pairingStatus: PairingStatus = .initial
   ) -> AudioSourcesPresentation {
     let snapshot = status.snapshot
     let isUnsupported = status.isUnsupported
@@ -292,6 +334,19 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       switchNoticeIdentifier = nil
     }
 
+    let pairingUnsupported =
+      pairingStatus.stage == .unsupported || pairingStatus.capability == .unsupported
+    let pairingButton = makePairingButton(
+      pairingStatus: pairingStatus,
+      isReady: isReady,
+      pairingUnsupported: pairingUnsupported
+    )
+    let pairingCard = makePairingCard(pairingStatus: pairingStatus)
+    let pairingError = makePairingError(pairingStatus: pairingStatus, isReady: isReady)
+    let pairingUnsupportedText = pairingUnsupported ? L10n.pairingUnsupported : nil
+    let pairingUnsupportedIdentifier: String? =
+      pairingUnsupportedText == nil ? nil : "pairing.unsupported"
+
     let summaryParts: [String] = [
       activeSummaryText,
       statusText,
@@ -302,6 +357,9 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       switchPrompt?.message,
       switchError?.headline,
       switchNoticeText,
+      pairingCard?.statusText,
+      pairingError?.headline,
+      pairingUnsupportedText,
     ].compactMap { $0 }
     let sectionAccessibilityValue =
       summaryParts.isEmpty ? L10n.audioSourcesEmpty : summaryParts.joined(separator: ", ")
@@ -329,6 +387,11 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       switchError: switchError,
       switchNoticeText: switchNoticeText,
       switchNoticeIdentifier: switchNoticeIdentifier,
+      pairingButton: pairingButton,
+      pairingCard: pairingCard,
+      pairingError: pairingError,
+      pairingUnsupportedText: pairingUnsupportedText,
+      pairingUnsupportedIdentifier: pairingUnsupportedIdentifier,
       showsLoading: showsLoading,
       isUnavailable: isUnavailable,
       isUnsupported: isUnsupported,
@@ -747,6 +810,202 @@ struct AudioSourcesPresentation: Equatable, Sendable {
       retryIdentifier: "audioSources.switch.retryButton",
       cancelIdentifier: "audioSources.switch.cancelButton",
       isRetryEnabled: retryEnabled
+    )
+  }
+
+  // MARK: - Pairing presentations (QC-18)
+
+  private static func makePairingButton(
+    pairingStatus: PairingStatus,
+    isReady: Bool,
+    pairingUnsupported: Bool
+  ) -> AudioSourcesActionPresentation {
+    let disabledReason: String?
+    if pairingUnsupported {
+      disabledReason = L10n.pairingDisabledUnsupported
+    } else if !isReady {
+      disabledReason = L10n.pairingDisabledNotReady
+    } else {
+      switch pairingStatus.stage {
+      case .idle:
+        disabledReason = nil
+      case .pairing:
+        disabledReason = L10n.pairingDisabledAlreadyPairing
+      case .starting, .canceling:
+        disabledReason = L10n.pairingDisabledBusy
+      case .failed:
+        disabledReason = L10n.pairingDisabledFailed
+      case .unsupported:
+        disabledReason = L10n.pairingDisabledUnsupported
+      }
+    }
+    return AudioSourcesActionPresentation(
+      title: L10n.pairingPairNewDeviceButton,
+      help: disabledReason ?? L10n.pairingPairNewDeviceHelp,
+      systemImage: "plus.circle",
+      accessibilityIdentifier: "audioSources.pairNewDeviceButton",
+      isEnabled: disabledReason == nil,
+      showsProgress: false,
+      disabledReason: disabledReason
+    )
+  }
+
+  private static func makePairingCancelAction(
+    stage: PairingStage
+  ) -> AudioSourcesActionPresentation? {
+    let enabled: Bool
+    let help: String
+    switch stage {
+    case .starting:
+      enabled = false
+      help = L10n.pairingCancelDisabledStarting
+    case .pairing:
+      enabled = true
+      help = L10n.pairingCancelHelp
+    case .canceling:
+      enabled = false
+      help = L10n.pairingCancelDisabledStopping
+    case .idle, .failed, .unsupported:
+      return nil
+    }
+    return AudioSourcesActionPresentation(
+      title: L10n.pairingCancelButton,
+      help: help,
+      systemImage: "xmark.circle",
+      accessibilityIdentifier: "pairing.cancelButton",
+      isEnabled: enabled,
+      showsProgress: false
+    )
+  }
+
+  private static func makePairingCard(
+    pairingStatus: PairingStatus
+  ) -> AudioSourcesPairingCardPresentation? {
+    let statusText: String
+    let instructionsText: String?
+    let detailText: String
+    switch pairingStatus.stage {
+    case .starting:
+      statusText = L10n.pairingStatusStarting
+      instructionsText = L10n.pairingInstructions
+      detailText = L10n.pairingDetailStarting
+    case .pairing:
+      statusText = L10n.pairingStatusPairing
+      instructionsText = L10n.pairingInstructions
+      detailText = L10n.pairingDetailPairing
+    case .canceling:
+      statusText = L10n.pairingStatusCanceling
+      instructionsText = nil
+      detailText = L10n.pairingDetailCanceling
+    case .idle, .failed, .unsupported:
+      return nil
+    }
+    let cancelAction = makePairingCancelAction(stage: pairingStatus.stage)
+    let valueParts = [statusText, instructionsText, detailText].compactMap { $0 }
+    return AudioSourcesPairingCardPresentation(
+      statusText: statusText,
+      instructionsText: instructionsText,
+      detailText: detailText,
+      showsSpinner: true,
+      cancelAction: cancelAction,
+      accessibilityLabel: statusText,
+      accessibilityValue: valueParts.joined(separator: ", "),
+      accessibilityIdentifier: "pairing.card",
+      statusIdentifier: "pairing.status",
+      instructionsIdentifier: instructionsText == nil ? nil : "pairing.instructions",
+      detailIdentifier: "pairing.detail",
+      spinnerIdentifier: "pairing.spinner"
+    )
+  }
+
+  private static func makePairingError(
+    pairingStatus: PairingStatus,
+    isReady: Bool
+  ) -> AudioSourcesPairingErrorPresentation? {
+    guard case .failed(let failure) = pairingStatus.stage else { return nil }
+    let confirmedPairing = pairingStatus.confirmedPhase == .pairing
+    let operation = pairingStatus.failedOperation
+    let headline: String
+    var detail: String?
+    switch failure {
+    case .unconfirmed(let reason):
+      switch reason {
+      case .startNotConfirmed:
+        headline = L10n.pairingErrorUnconfirmedStart
+        detail = L10n.pairingErrorUnconfirmedStartDetail
+      case .cancelNotConfirmed:
+        headline = L10n.pairingErrorUnconfirmedCancel
+        detail = confirmedPairing
+          ? L10n.pairingErrorUnconfirmedCancelStillPairing
+          : L10n.pairingErrorUnconfirmedCancelDetail
+      case .unexpectedPhase, .unexpectedConfirmation:
+        if operation == .cancel {
+          headline = L10n.pairingErrorUnconfirmedCancel
+          detail = confirmedPairing
+            ? L10n.pairingErrorUnconfirmedCancelStillPairing
+            : L10n.pairingErrorUnconfirmedCancelDetail
+        } else {
+          headline = L10n.pairingErrorUnconfirmedStart
+          detail = L10n.pairingErrorUnconfirmedStartDetail
+        }
+      }
+    case .rejected:
+      headline = L10n.pairingErrorRejected
+      detail = L10n.pairingErrorRejectedDetail
+    case .timeout(let failedOperation):
+      switch failedOperation {
+      case .start:
+        headline = L10n.pairingErrorTimeoutStart
+        detail = L10n.pairingErrorTimeoutStartDetail
+      case .cancel:
+        headline = L10n.pairingErrorTimeoutCancel
+        detail = confirmedPairing
+          ? L10n.pairingErrorUnconfirmedCancelStillPairing
+          : L10n.pairingErrorTimeoutCancelDetail
+      case .refresh:
+        headline = L10n.pairingErrorTimeoutOther
+        detail = L10n.pairingErrorTimeoutOtherDetail
+      }
+    case .disconnected:
+      headline = L10n.pairingErrorDisconnected
+      detail = L10n.pairingErrorDisconnectedDetail
+    case .notReady:
+      headline = L10n.pairingErrorNotReady
+      detail = nil
+    case .busy:
+      headline = L10n.pairingErrorBusy
+      detail = nil
+    case .malformedResponse:
+      headline = L10n.pairingErrorMalformed
+      detail = L10n.pairingErrorMalformedDetail
+    case .unexpectedResponse, .deviceError, .protocolError:
+      headline = L10n.pairingErrorUnexpected
+      detail = L10n.pairingErrorUnexpectedDetail
+    case .unsupported, .cancelled:
+      headline = L10n.pairingErrorGeneric
+      detail = L10n.pairingErrorGenericDetail
+    case .failed:
+      headline = L10n.pairingErrorGeneric
+      detail = L10n.pairingErrorGenericDetail
+    }
+    let retryEnabled = failure.isRetryable && isReady
+    let valueParts = [headline, detail].compactMap { $0 }
+    return AudioSourcesPairingErrorPresentation(
+      headline: headline,
+      detail: detail,
+      retryTitle: L10n.pairingRetryButton,
+      dismissTitle: L10n.pairingDismissButton,
+      retrySystemImage: "arrow.clockwise",
+      retryHelp: L10n.pairingRetryHelp,
+      dismissHelp: L10n.pairingDismissHelp,
+      isRetryEnabled: retryEnabled,
+      isDismissEnabled: true,
+      accessibilityLabel: headline,
+      accessibilityValue: valueParts.joined(separator: ", "),
+      accessibilityIdentifier: "pairing.error",
+      retryIdentifier: "pairing.retryButton",
+      dismissIdentifier: "pairing.dismissButton",
+      detailIdentifier: detail == nil ? nil : "pairing.error.detail"
     )
   }
 }

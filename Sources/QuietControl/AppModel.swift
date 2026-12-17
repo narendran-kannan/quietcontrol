@@ -15,6 +15,7 @@ protocol HeadphoneSessionControlling: Sendable {
   var batteryUpdates: AsyncStream<BatteryPush> { get }
   var modeUpdates: AsyncStream<ModePush> { get }
   var audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent> { get }
+  var pairingEvents: AsyncStream<PairingEvent> { get }
   func snapshot() async -> SessionSnapshot
   func readBattery() async throws -> BatteryReadResult
   func readMode() async throws -> ModeReadResult
@@ -33,6 +34,10 @@ protocol HeadphoneSessionControlling: Sendable {
     knownSnapshot: AudioSourcesSnapshot?
   ) async throws -> AudioSourceSwitchResult
   func cancelAudioSourceSwitch() async -> Bool
+  func startPairing() async throws -> PairingOperationResult
+  func cancelPairing() async throws -> PairingOperationResult
+  func refreshPairingState() async throws -> PairingReadResult
+  func dismissPairingFailure() async -> PairingStatus
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -67,6 +72,10 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   var audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent> {
     session.audioSourceSwitchEvents
+  }
+
+  var pairingEvents: AsyncStream<PairingEvent> {
+    session.pairingEvents
   }
 
   func snapshot() async -> SessionSnapshot {
@@ -130,6 +139,22 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
     await session.cancelAudioSourceSwitch()
   }
 
+  func startPairing() async throws -> PairingOperationResult {
+    try await session.startPairing()
+  }
+
+  func cancelPairing() async throws -> PairingOperationResult {
+    try await session.cancelPairing()
+  }
+
+  func refreshPairingState() async throws -> PairingReadResult {
+    try await session.refreshPairingState()
+  }
+
+  func dismissPairingFailure() async -> PairingStatus {
+    await session.dismissPairingFailure()
+  }
+
   func activate() async {
     await session.activate()
   }
@@ -187,6 +212,7 @@ final class AppModel {
   private(set) var isRefreshingEQ = false
   private(set) var audioSourcesStatus: AudioSourcesStatus = .empty
   private(set) var audioSourceSwitchStatus: AudioSourceSwitchStatus = .empty
+  private(set) var pairingStatus: PairingStatus = .initial
   private(set) var isRefreshingAudioSources = false
   private(set) var eqDraftValues: [EQBand: Int] = [:]
   private(set) var customEQPresets: [CustomEQPreset] = []
@@ -248,6 +274,11 @@ final class AppModel {
   @ObservationIgnored private var audioSourceSwitchTask: Task<Void, Never>?
   @ObservationIgnored private var audioSourceSwitchToken: UUID?
   @ObservationIgnored private var audioSourceSwitchEventsTask: Task<Void, Never>?
+  @ObservationIgnored private var pairingEventsTask: Task<Void, Never>?
+  @ObservationIgnored private var pairingOperationTask: Task<PairingOperationResult, Error>?
+  @ObservationIgnored private var pairingRefreshTask: Task<PairingReadResult, Error>?
+  @ObservationIgnored private var pairingOperationToken: UUID?
+  @ObservationIgnored private var pairingSourceRefreshPending = false
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
@@ -314,7 +345,8 @@ final class AppModel {
       status: audioSourcesStatus,
       isReady: isReady,
       isRefreshing: isRefreshingAudioSources,
-      switchStatus: audioSourceSwitchStatus
+      switchStatus: audioSourceSwitchStatus,
+      pairingStatus: pairingStatus
     )
   }
 
@@ -472,6 +504,12 @@ final class AppModel {
         self.applyAudioSourceSwitchEvent(event)
       }
     }
+    pairingEventsTask = Task { [weak self] in
+      for await event in session.pairingEvents {
+        guard let self else { return }
+        self.applyPairingEvent(event)
+      }
+    }
   }
 
   private func apply(_ snapshot: SessionSnapshot) {
@@ -504,6 +542,7 @@ final class AppModel {
         audioSourceSwitchStatus = AudioSourceSwitchStatus(
           routingCapability: snapshot.audioSourceRoutingCapability
         )
+        cancelPairingWork()
         if productChanged {
           battery = .empty
           self.batteryProductID = nil
@@ -625,6 +664,7 @@ final class AppModel {
       }
       cancelAudioSourceSwitchWork()
       audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: .unknown)
+      cancelPairingWork()
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
       // while idle/connecting/reconnecting (launch-by-URL) survives until the
@@ -640,6 +680,62 @@ final class AppModel {
         clearPendingURLModeIntent()
       }
     }
+    pairingStatus = resolvedPairingStatus(from: snapshot)
+  }
+
+  /// Resolves the pairing status to mirror from a session snapshot. Never
+  /// leaves a pairing/starting/canceling stage active while the session is not
+  /// ready, and synthesizes a conservative profile-based status when a test
+  /// double / legacy snapshot does not carry a matching pairing generation.
+  private func resolvedPairingStatus(from snapshot: SessionSnapshot) -> PairingStatus {
+    let candidate = snapshot.pairingStatus
+    if case .ready = snapshot.state {
+      if candidate.connectionGeneration == snapshot.connectionGeneration {
+        return candidate
+      }
+      let supported = snapshot.capabilities?.pairingSupported ?? false
+      return PairingStatus(
+        stage: supported ? .idle : .unsupported,
+        confirmedPhase: nil,
+        lastUpdated: now(),
+        lastConfirmedAt: nil,
+        pairingStartedAt: nil,
+        failure: nil,
+        failedOperation: nil,
+        connectionGeneration: snapshot.connectionGeneration,
+        capability: supported ? .supported : .unsupported
+      )
+    }
+    if candidate.stage.isActive || candidate.stage == .pairing {
+      return PairingStatus(
+        stage: .failed(.disconnected),
+        confirmedPhase: nil,
+        lastUpdated: now(),
+        lastConfirmedAt: nil,
+        pairingStartedAt: nil,
+        failure: .disconnected,
+        failedOperation: nil,
+        connectionGeneration: candidate.connectionGeneration,
+        capability: candidate.capability
+      )
+    }
+    if candidate.stage.isFailed || candidate.stage == .unsupported {
+      return candidate
+    }
+    if pairingStatus.stage.isActive || pairingStatus.confirmedPhase == .pairing {
+      return PairingStatus(
+        stage: .failed(.disconnected),
+        confirmedPhase: nil,
+        lastUpdated: now(),
+        lastConfirmedAt: nil,
+        pairingStartedAt: nil,
+        failure: .disconnected,
+        failedOperation: nil,
+        connectionGeneration: pairingStatus.connectionGeneration,
+        capability: pairingStatus.capability
+      )
+    }
+    return candidate
   }
 
   private func applyBatteryPush(_ push: BatteryPush) {
@@ -1636,6 +1732,304 @@ final class AppModel {
     }
   }
 
+  // MARK: Pairing (QC-18)
+
+  /// Applies live pairing events from the session. Terminal results are also
+  /// applied by the awaited operation so results/stages stay generation-safe.
+  private func applyPairingEvent(_ event: PairingEvent) {
+    guard !isQuitting, case .ready = state,
+      event.connectionGeneration == currentConnectionGeneration
+    else { return }
+    switch event.kind {
+    case .statusChanged(let status):
+      guard status.connectionGeneration == currentConnectionGeneration else { return }
+      pairingStatus = status
+    case .phaseChanged:
+      break
+    case .confirmed, .failed, .cancelled:
+      break
+    case .sourcesMayHaveChanged:
+      if pairingOperationToken != nil {
+        pairingSourceRefreshPending = true
+      } else {
+        schedulePairingSourceRefresh()
+      }
+    }
+  }
+
+  private func schedulePairingSourceRefresh() {
+    guard !isQuitting, case .ready = state else { return }
+    Task { [weak self] in
+      guard let self, !self.isQuitting, case .ready = self.state else { return }
+      await self.refreshAudioSources()
+    }
+  }
+
+  /// Refreshes the read-only Audio Sources snapshot after a confirmed pairing
+  /// transition / new-source hook without touching any in-flight switch state.
+  private func triggerPairingSourceRefresh(force: Bool) async {
+    let pending = pairingSourceRefreshPending
+    pairingSourceRefreshPending = false
+    guard force || pending else { return }
+    guard !isQuitting, case .ready = state else { return }
+    await refreshAudioSources()
+  }
+
+  /// Starts pairing mode (`4.8` START `[0x01]`). Double starts while an
+  /// operation is in flight or pairing is already active are ignored without
+  /// sending another command.
+  func startPairing() async {
+    await performPairingStart(allowFromFailure: false)
+  }
+
+  private func performPairingStart(allowFromFailure: Bool) async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard pairingOperationToken == nil else { return }
+    if allowFromFailure {
+      guard case .failed = pairingStatus.stage else { return }
+    } else {
+      guard pairingStatus.stage == .idle else { return }
+    }
+    guard !pairingStatus.isUnsupported else { return }
+    let token = UUID()
+    pairingOperationToken = token
+    let generation = currentConnectionGeneration
+    let productID = info.productID
+    let timestamp = now()
+    pairingStatus = PairingStatus(
+      stage: .starting,
+      confirmedPhase: pairingStatus.confirmedPhase,
+      lastUpdated: timestamp,
+      lastConfirmedAt: pairingStatus.lastConfirmedAt,
+      pairingStartedAt: pairingStatus.pairingStartedAt,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: generation,
+      capability: pairingStatus.capability == .unknown ? .supported : pairingStatus.capability
+    )
+    let session = self.session
+    let task = Task { try await session.startPairing() }
+    pairingOperationTask = task
+    do {
+      let result = try await task.value
+      guard token == pairingOperationToken else { return }
+      finishPairingOperation(token: token)
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == productID,
+        currentConnectionGeneration == generation,
+        result.connectionGeneration == generation
+      else { return }
+      pairingStatus = result.status
+      await triggerPairingSourceRefresh(force: result.outcome == .pairingStarted)
+    } catch {
+      await handlePairingFailure(
+        error, operation: .start, token: token, generation: generation, productID: productID)
+    }
+  }
+
+  /// Cancels pairing mode (`4.8` START `[0x00]`). Only enabled for a confirmed
+  /// active pairing stage; cancel while idle/unsupported is ignored (and the
+  /// session also treats it as a zero-write no-op).
+  func cancelPairing() async {
+    await performPairingCancel(allowFromFailure: false)
+  }
+
+  private func performPairingCancel(allowFromFailure: Bool) async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard pairingOperationToken == nil else { return }
+    if allowFromFailure {
+      guard case .failed = pairingStatus.stage else { return }
+    } else {
+      guard pairingStatus.stage == .pairing else { return }
+    }
+    guard !pairingStatus.isUnsupported else { return }
+    let token = UUID()
+    pairingOperationToken = token
+    let generation = currentConnectionGeneration
+    let productID = info.productID
+    let timestamp = now()
+    pairingStatus = PairingStatus(
+      stage: .canceling,
+      confirmedPhase: pairingStatus.confirmedPhase,
+      lastUpdated: timestamp,
+      lastConfirmedAt: pairingStatus.lastConfirmedAt,
+      pairingStartedAt: pairingStatus.pairingStartedAt,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: generation,
+      capability: pairingStatus.capability
+    )
+    let session = self.session
+    let task = Task { try await session.cancelPairing() }
+    pairingOperationTask = task
+    do {
+      let result = try await task.value
+      guard token == pairingOperationToken else { return }
+      finishPairingOperation(token: token)
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == productID,
+        currentConnectionGeneration == generation,
+        result.connectionGeneration == generation
+      else { return }
+      pairingStatus = result.status
+      await triggerPairingSourceRefresh(force: result.outcome == .pairingStopped)
+    } catch {
+      await handlePairingFailure(
+        error, operation: .cancel, token: token, generation: generation, productID: productID)
+    }
+  }
+
+  /// Read-only `4.8` GET pairing state refresh. Uses the session's generation
+  /// guards and triggers a source snapshot refresh only when the confirmed
+  /// pairing phase actually changes.
+  func refreshPairingState() async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard pairingOperationToken == nil, !pairingStatus.isBusy else { return }
+    guard !pairingStatus.isUnsupported else { return }
+    let token = UUID()
+    pairingOperationToken = token
+    let generation = currentConnectionGeneration
+    let productID = info.productID
+    let previousPhase = pairingStatus.confirmedPhase
+    let session = self.session
+    let task = Task { try await session.refreshPairingState() }
+    pairingRefreshTask = task
+    do {
+      let result = try await task.value
+      guard token == pairingOperationToken else { return }
+      finishPairingOperation(token: token)
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == productID,
+        currentConnectionGeneration == generation,
+        result.connectionGeneration == generation
+      else { return }
+      pairingStatus = result.status
+      await triggerPairingSourceRefresh(force: previousPhase != result.phase)
+    } catch {
+      await handlePairingFailure(
+        error, operation: .refresh, token: token, generation: generation, productID: productID)
+    }
+  }
+
+  /// Retries the failed pairing operation (start, cancel, or refresh) only for
+  /// retryable failures while ready.
+  func retryPairing() async {
+    guard !isQuitting, case .ready = state, pairingOperationToken == nil else { return }
+    guard case .failed(let failure) = pairingStatus.stage, failure.isRetryable else { return }
+    switch pairingStatus.failedOperation ?? .start {
+    case .start:
+      await performPairingStart(allowFromFailure: true)
+    case .cancel:
+      await performPairingCancel(allowFromFailure: true)
+    case .refresh:
+      await refreshPairingState()
+    }
+  }
+
+  /// Dismisses the inline pairing error/notice without sending any traffic.
+  /// Confirmed pairing truth is preserved: if the headphones still reported
+  /// pairing, the active waiting card returns; otherwise the section returns to
+  /// idle with Pair New Device available.
+  func dismissPairingError() {
+    guard pairingOperationToken == nil, pairingStatus.stage.isFailed else { return }
+    let current = pairingStatus
+    let restoredStage: PairingStage = current.confirmedPhase == .pairing ? .pairing : .idle
+    pairingStatus = PairingStatus(
+      stage: restoredStage,
+      confirmedPhase: current.confirmedPhase,
+      lastUpdated: now(),
+      lastConfirmedAt: current.lastConfirmedAt,
+      pairingStartedAt: restoredStage == .pairing ? current.pairingStartedAt : nil,
+      failure: nil,
+      failedOperation: nil,
+      connectionGeneration: current.connectionGeneration,
+      capability: current.capability
+    )
+    let session = self.session
+    Task { [weak self] in
+      let sessionStatus = await session.dismissPairingFailure()
+      guard let self, !self.isQuitting, self.pairingOperationToken == nil else { return }
+      if case .ready = self.state,
+        sessionStatus.connectionGeneration == self.currentConnectionGeneration
+      {
+        self.pairingStatus = sessionStatus
+      }
+    }
+  }
+
+  private func handlePairingFailure(
+    _ error: Error,
+    operation: PairingOperation,
+    token: UUID,
+    generation: UInt64,
+    productID: UInt16
+  ) async {
+    let failure = PairingFailure.map(error, operation: operation)
+    let snapshot = await session.snapshot()
+    guard token == pairingOperationToken else { return }
+    finishPairingOperation(token: token)
+    guard !isQuitting, case .ready(let current) = state,
+      current.productID == productID,
+      currentConnectionGeneration == generation
+    else { return }
+    let candidate = snapshot.pairingStatus
+    if candidate.connectionGeneration == generation
+      || candidate.stage.isFailed || candidate.stage == .unsupported
+    {
+      pairingStatus = resolvedPairingStatus(from: snapshot)
+      return
+    }
+    if failure == .cancelled {
+      let confirmed = pairingStatus.confirmedPhase
+      let restoredStage: PairingStage = confirmed == .pairing ? .pairing : .idle
+      pairingStatus = PairingStatus(
+        stage: restoredStage,
+        confirmedPhase: confirmed,
+        lastUpdated: now(),
+        lastConfirmedAt: pairingStatus.lastConfirmedAt,
+        pairingStartedAt: restoredStage == .pairing ? pairingStatus.pairingStartedAt : nil,
+        failure: nil,
+        failedOperation: nil,
+        connectionGeneration: generation,
+        capability: pairingStatus.capability
+      )
+      return
+    }
+    let unsupported = failure.isUnsupported
+    let confirmed = failure == .disconnected ? nil : pairingStatus.confirmedPhase
+    pairingStatus = PairingStatus(
+      stage: unsupported ? .unsupported : .failed(failure),
+      confirmedPhase: confirmed,
+      lastUpdated: now(),
+      lastConfirmedAt: failure == .disconnected ? nil : pairingStatus.lastConfirmedAt,
+      pairingStartedAt: confirmed == .pairing ? pairingStatus.pairingStartedAt : nil,
+      failure: unsupported ? nil : failure,
+      failedOperation: unsupported || failure == .disconnected ? nil : operation,
+      connectionGeneration: generation,
+      capability: unsupported ? .unsupported : pairingStatus.capability
+    )
+  }
+
+  private func finishPairingOperation(token: UUID) {
+    guard pairingOperationToken == token else { return }
+    pairingOperationToken = nil
+    pairingOperationTask = nil
+    pairingRefreshTask = nil
+  }
+
+  /// Cancels any in-flight pairing task/token on disconnect/product
+  /// change/shutdown/quit. An already-sent `4.8` START is not undone by a
+  /// cancel command here; the session marks pairing unavailable on teardown
+  /// and reconnect resets the state machine truthfully.
+  private func cancelPairingWork() {
+    pairingOperationTask?.cancel()
+    pairingOperationTask = nil
+    pairingRefreshTask?.cancel()
+    pairingRefreshTask = nil
+    pairingOperationToken = nil
+    pairingSourceRefreshPending = false
+  }
+
   /// Sets one band through the verified session path. Out-of-range/invalid
   /// inputs, unavailable/stale/unconfirmed state, and overlapping taps are
   /// rejected before any session write. While pending, the confirmed profile
@@ -2467,10 +2861,10 @@ final class AppModel {
   }
 
   /// Closing the panel cancels the background metadata pass but deliberately
-  /// does NOT silently cancel a user-confirmed source switch: long connects
-  /// and confirmations can continue while the panel is closed and the result
-  /// is shown when it reopens. Quitting/disconnecting/product changes do
-  /// cancel the switch.
+  /// does NOT silently cancel a user-confirmed source switch or active pairing
+  /// mode/operation: long connects, confirmations, and pairing waiting can
+  /// continue while the panel is closed and the current stage is shown when it
+  /// reopens. Quitting/disconnecting/product changes do cancel in-flight work.
   func panelDidDisappear() async {
     panelOpen = false
     cancelDebouncedPanelRefresh()
@@ -2498,6 +2892,7 @@ final class AppModel {
     guard !isQuitting else { return }
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelPairingWork()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
@@ -2510,6 +2905,7 @@ final class AppModel {
     eqEpoch &+= 1
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
+    pairingStatus = .initial
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2522,6 +2918,7 @@ final class AppModel {
     guard !isQuitting else { return }
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    cancelPairingWork()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
@@ -2534,6 +2931,7 @@ final class AppModel {
     eqEpoch &+= 1
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
+    pairingStatus = .initial
     cancelAudioSourcesMetadataPass()
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
@@ -2573,6 +2971,8 @@ final class AppModel {
     clearPendingURLModeIntent()
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
+    cancelPairingWork()
+    pairingStatus = .initial
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
@@ -2591,6 +2991,8 @@ final class AppModel {
     clearPendingURLModeIntent()
     cancelAudioSourceSwitchWork()
     audioSourceSwitchStatus = AudioSourceSwitchStatus()
+    cancelPairingWork()
+    pairingStatus = .initial
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1

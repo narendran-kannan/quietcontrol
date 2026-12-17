@@ -66,6 +66,9 @@ public actor HeadphoneSession {
   /// for pending UI, automation hooks, and future rules. Finishes on
   /// `shutdown()`.
   public nonisolated let audioSourceSwitchEvents: AsyncStream<AudioSourceSwitchEvent>
+  /// Pairing stage/failure/phase/source-refresh events (QC-18) for the panel
+  /// and future automation hooks. Finishes on `shutdown()`.
+  public nonisolated let pairingEvents: AsyncStream<PairingEvent>
   private let stateContinuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
   private let modeContinuation: AsyncStream<ModePush>.Continuation
@@ -77,12 +80,14 @@ public actor HeadphoneSession {
   private var _capabilities: DeviceCapabilities?
   private var _lastError: SessionError?
   private var _audioSourceRoutingCapability: RoutingCapability = .unknown
+  private var _pairingStatus: PairingStatus = .initial
   private var currentLinkGeneration: UInt64 = 0
 
   public var state: SessionState { _state }
   public var deviceInfo: DeviceInfo? { _deviceInfo }
   public var capabilities: DeviceCapabilities? { _capabilities }
   public var lastError: SessionError? { _lastError }
+  public var pairingStatus: PairingStatus { _pairingStatus }
   /// Generation of the currently attached link, or `0` when none is attached.
   public var connectionGeneration: UInt64 {
     currentLinkID == nil ? 0 : currentLinkGeneration
@@ -95,7 +100,8 @@ public actor HeadphoneSession {
       capabilities: _capabilities,
       lastError: _lastError,
       connectionGeneration: connectionGeneration,
-      audioSourceRoutingCapability: _audioSourceRoutingCapability
+      audioSourceRoutingCapability: _audioSourceRoutingCapability,
+      pairingStatus: _pairingStatus
     )
   }
 
@@ -107,6 +113,7 @@ public actor HeadphoneSession {
   private let capabilityOverrides: [UInt16: DeviceCapabilityOverride]
   private let logger: any SessionLogger
   private let trace: (@Sendable (BmapTraceEvent) -> Void)?
+  private let pairingController: PairingController
 
   // MARK: - Lifecycle state
 
@@ -168,7 +175,8 @@ public actor HeadphoneSession {
     configuration: SessionConfiguration = SessionConfiguration(),
     capabilityOverrides: [UInt16: DeviceCapabilityOverride] = [:],
     logger: any SessionLogger = OSLogSessionLogger(),
-    trace: (@Sendable (BmapTraceEvent) -> Void)? = nil
+    trace: (@Sendable (BmapTraceEvent) -> Void)? = nil,
+    now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.connectionFactory = connectionFactory
     self.clock = clock
@@ -176,6 +184,10 @@ public actor HeadphoneSession {
     self.capabilityOverrides = capabilityOverrides
     self.logger = logger
     self.trace = trace
+    let pairingController = PairingController(
+      configuration: configuration, clock: clock, now: now)
+    self.pairingController = pairingController
+    self.pairingEvents = pairingController.events
     let (stream, continuation) = AsyncStream<SessionState>.makeStream(
       bufferingPolicy: .unbounded
     )
@@ -265,6 +277,7 @@ public actor HeadphoneSession {
     isShutDown = true
     log(.info, "shutdown requested")
     await stopLifecycle(clearLastError: true, reason: "shut down")
+    await pairingController.finish()
     finishStateStream()
   }
 
@@ -1089,6 +1102,176 @@ public actor HeadphoneSession {
     return true
   }
 
+  // MARK: - Pairing (QC-18)
+
+  /// Enters Bluetooth pairing mode on the headphones via `4.8` START `[0x01]`
+  /// and confirms the pairing phase through a matching RESULT `[state, 1]` or
+  /// bounded read-only `4.8` GET read-back. A double start while pairing is a
+  /// zero-write `.alreadyPairing` no-op; overlapping start/cancel/refresh is
+  /// rejected with `.busy` before any traffic. Unsupported capability or
+  /// device `FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported` marks the
+  /// generation unsupported with no repeated writes.
+  public func startPairing() async throws -> PairingOperationResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw PairingFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let supported = pairingSupportedForCurrentLink()
+    let begin: PairingOperationBegin
+    do {
+      begin = try await pairingController.beginStart(
+        generation: generation, pairingSupported: supported)
+    } catch {
+      _pairingStatus = await pairingController.currentStatus()
+      throw PairingFailure.map(error, operation: .start)
+    }
+    switch begin {
+    case .completed(let result):
+      _pairingStatus = await pairingController.currentStatus()
+      return result
+    case .proceed(let handle):
+      _pairingStatus = await pairingController.currentStatus()
+      do {
+        let result = try await withLink { link in
+          try await pairingController.executeStart(handle: handle, using: link)
+        }
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        return result
+      } catch {
+        let mapped = await pairingController.abandon(
+          handle: handle, operation: .start, error: error)
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        throw mapped
+      }
+    }
+  }
+
+  /// Leaves pairing mode via `4.8` START `[0x00]` with RESULT or bounded
+  /// read-only GET read-back confirmation. Cancel while idle or unsupported is
+  /// a zero-write no-op; overlapping operations fail `.busy` without traffic.
+  public func cancelPairing() async throws -> PairingOperationResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw PairingFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let begin: PairingOperationBegin
+    do {
+      begin = try await pairingController.beginCancel(generation: generation)
+    } catch {
+      _pairingStatus = await pairingController.currentStatus()
+      throw PairingFailure.map(error, operation: .cancel)
+    }
+    switch begin {
+    case .completed(let result):
+      _pairingStatus = await pairingController.currentStatus()
+      return result
+    case .proceed(let handle):
+      _pairingStatus = await pairingController.currentStatus()
+      do {
+        let result = try await withLink { link in
+          try await pairingController.executeCancel(handle: handle, using: link)
+        }
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        return result
+      } catch {
+        let mapped = await pairingController.abandon(
+          handle: handle, operation: .cancel, error: error)
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        throw mapped
+      }
+    }
+  }
+
+  /// Read-only `4.8` GET pairing state read-back. Updates the confirmed pairing
+  /// phase and stage truthfully; no writes are ever sent.
+  public func readPairingState() async throws -> PairingReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw PairingFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let supported = pairingSupportedForCurrentLink()
+    let begin: PairingOperationBegin
+    do {
+      begin = try await pairingController.beginRefresh(
+        generation: generation, pairingSupported: supported)
+    } catch {
+      _pairingStatus = await pairingController.currentStatus()
+      throw PairingFailure.map(error, operation: .refresh)
+    }
+    switch begin {
+    case .completed:
+      _pairingStatus = await pairingController.currentStatus()
+      throw PairingFailure.busy
+    case .proceed(let handle):
+      do {
+        let result = try await withLink { link in
+          try await pairingController.executeRefresh(handle: handle, using: link)
+        }
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        return result
+      } catch {
+        let mapped = await pairingController.abandon(
+          handle: handle, operation: .refresh, error: error)
+        _pairingStatus = await pairingController.currentStatus()
+        guard isPairingCurrent(linkID: linkID, generation: generation) else {
+          _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
+          throw pairingSessionLostFailure()
+        }
+        throw mapped
+      }
+    }
+  }
+
+  /// Alias for the pairing refresh hook name used by the AppModel/UI.
+  public func refreshPairingState() async throws -> PairingReadResult {
+    try await readPairingState()
+  }
+
+  /// Clears an inline pairing failure in the state machine without sending any
+  /// traffic. If the failure confirmed the headphones are still pairing, the
+  /// stage returns to `.pairing`; otherwise it returns to `.idle`.
+  @discardableResult
+  public func dismissPairingFailure() async -> PairingStatus {
+    let status = await pairingController.dismissFailure()
+    _pairingStatus = status
+    return status
+  }
+
+  private func pairingSupportedForCurrentLink() -> Bool {
+    (_capabilities?.pairingSupported ?? false)
+      && _pairingStatus.capability != .unsupported
+  }
+
+  private func isPairingCurrent(linkID: UUID, generation: UInt64) -> Bool {
+    guard !isShutDown else { return false }
+    guard case .ready = _state else { return false }
+    return currentLinkID == linkID && currentLinkGeneration == generation
+  }
+
+  private func pairingSessionLostFailure() -> PairingFailure {
+    isShutDown ? .notReady : .disconnected
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -1156,6 +1339,7 @@ public actor HeadphoneSession {
     activeAudioSourceSwitchControl?.cancel()
     activeAudioSourceSwitchControl = nil
     _audioSourceRoutingCapability = .unknown
+    _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
     failAllLinkOperationWaiters(SessionError.notReady)
     cancelIdleTimer()
     cancelConnectionWork()
@@ -1410,6 +1594,9 @@ public actor HeadphoneSession {
       _deviceInfo = info
       _capabilities = capabilities
       _audioSourceRoutingCapability = capabilities.routing4_12
+      _pairingStatus = await pairingController.resetForReady(
+        generation: currentLinkGeneration,
+        pairingSupported: capabilities.pairingSupported)
       _lastError = nil
       setState(.ready(info))
       scheduleIdleTimer()
@@ -1461,6 +1648,7 @@ public actor HeadphoneSession {
       log(.debug, "unsolicited packet \(packet.address) \(packet.operator)")
       handleUnsolicitedBatteryPush(packet, linkID: linkID)
       handleUnsolicitedModePush(packet, linkID: linkID)
+      await handleUnsolicitedPairingPush(packet, linkID: linkID)
     case .malformedStream(let error):
       log(.warning, "malformed stream event: \(error)")
     case .transportClosed, .closed:
@@ -1515,6 +1703,34 @@ public actor HeadphoneSession {
     }
   }
 
+  /// Surfaces validated unsolicited `4.8` STATUS pairing pushes from the
+  /// current ready link. Malformed/unknown phases and stale links are ignored.
+  private func handleUnsolicitedPairingPush(_ packet: BmapPacket, linkID: UUID) async {
+    guard packet.address == BmapRequests.pairingAddress,
+      packet.operator == .status,
+      !isShutDown,
+      currentLinkID == linkID,
+      case .ready = _state
+    else {
+      return
+    }
+    do {
+      let decoded = try PairingState(payload: packet.payload)
+      guard decoded.phase == .idle || decoded.phase == .pairing else {
+        log(.warning, "ignored pairing push with unknown phase")
+        return
+      }
+      let status = await pairingController.applyObservedPhase(
+        decoded.phase, generation: currentLinkGeneration)
+      if !isShutDown, currentLinkID == linkID, case .ready = _state {
+        _pairingStatus = status
+        log(.debug, "pairing push \(decoded.phase)")
+      }
+    } catch {
+      log(.warning, "ignored malformed pairing push: \(error)")
+    }
+  }
+
   private func handleLinkClosedUnexpectedly(linkID: UUID) async {
     guard currentLinkID == linkID, !isShutDown else { return }
     let link = currentLink
@@ -1526,6 +1742,7 @@ public actor HeadphoneSession {
     audioSourcesLocalAddressCache = nil
     _audioSourceRoutingCapability = .unknown
     activeAudioSourceSwitchControl?.cancel()
+    _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
     guard isActivated else {
       await link?.close()
       return
@@ -1552,6 +1769,7 @@ public actor HeadphoneSession {
   private func detachLinkIfCurrent(linkID: UUID) async {
     guard currentLinkID == linkID else { return }
     let link = detachCurrentLink()
+    _pairingStatus = await pairingController.markUnavailable(reason: .disconnected)
     if let link {
       await link.close()
     }

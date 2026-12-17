@@ -165,6 +165,10 @@ public struct SessionSnapshot: Equatable, Sendable {
   /// firmware answers `FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`,
   /// and resets on reconnect/product change.
   public let audioSourceRoutingCapability: RoutingCapability
+  /// Pairing state machine snapshot for the current connection generation
+  /// (QC-18). Cleared/reset on reconnect; disconnect/shutdown never leaves a
+  /// stale pairing stage active.
+  public let pairingStatus: PairingStatus
 
   public init(
     state: SessionState,
@@ -172,7 +176,8 @@ public struct SessionSnapshot: Equatable, Sendable {
     capabilities: DeviceCapabilities?,
     lastError: SessionError?,
     connectionGeneration: UInt64 = 0,
-    audioSourceRoutingCapability: RoutingCapability = .unknown
+    audioSourceRoutingCapability: RoutingCapability = .unknown,
+    pairingStatus: PairingStatus = .initial
   ) {
     self.state = state
     self.deviceInfo = deviceInfo
@@ -180,5 +185,6 @@ public struct SessionSnapshot: Equatable, Sendable {
     self.lastError = lastError
     self.connectionGeneration = connectionGeneration
     self.audioSourceRoutingCapability = audioSourceRoutingCapability
+    self.pairingStatus = pairingStatus
   }
 }

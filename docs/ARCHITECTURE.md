@@ -552,6 +552,130 @@ APFS).
   remain for orchestrator hardware smoke; no live Bluetooth/GUI verification
   is claimed by this issue implementation.
 
+## Pairing mode (QC-18)
+
+- **Models/controller:** `BmapSession/Pairing.swift` defines
+  `PairingOperation` (start/cancel/refresh), `PairingCapability`
+  (unknown/supported/unsupported), `PairingStage` (idle/starting/pairing/
+  canceling/failed/unsupported), `PairingUnconfirmed` (startNotConfirmed/
+  cancelNotConfirmed/unexpectedPhase/unexpectedConfirmation), `PairingFailure`
+  (notReady, busy, cancelled, disconnected, timeout(operation), unsupported,
+  rejected(detail), unconfirmed, malformedResponse, deviceError, protocolError,
+  unexpectedResponse, failed), `PairingConfirmation`, `PairingOutcome`,
+  `PairingOperationResult`, `PairingReadResult`, `PairingSourceRefreshTrigger`,
+  `PairingEvent` (statusChanged/phaseChanged/confirmed/failed/cancelled/
+  sourcesMayHaveChanged), and `PairingStatus` (stage, confirmedPhase,
+  timestamps, failure/failedOperation, connectionGeneration, capability).
+  `PairingController` is a Foundation-only actor over `BmapLink` owned by
+  `HeadphoneSession`. It serializes all pairing work with an active handle and
+  thread-safe cancellation marker, owns the `pairingEvents` stream, and resets
+  state on each new ready generation (`resetForReady`) or marks active state
+  unavailable on disconnect/shutdown (`markUnavailable`). `HeadphoneSession`
+  mirrors the status into `pairingStatus`/`SessionSnapshot.pairingStatus` and
+  exposes `startPairing()`, `cancelPairing()`, `readPairingState()`/
+  `refreshPairingState()`, and `dismissPairingFailure()`.
+- **Protocol/confirmation:** writes are constructed only via
+  `BmapRequests.startPairing()`/`cancelPairing()` (`4.8` START `[0x01]`/[0x00]);
+  reads use `BmapRequests.getPairingState()` (`4.8` GET expecting STATUS
+  `[state]`). `BmapCore.PairingState` defensively decodes 1- or 2-byte payloads
+  (empty/>2 malformed; phase bytes other than 0/1 preserved as `.unknown` and
+  rejected without guessing). START uses `.result`
+  (`pairingCommandTimeout` default 4 s). A RESULT is accepted only when the
+  phase matches the requested phase and any confirmation byte is `1`; a
+  one-byte `[state]` RESULT is accepted defensively. Mismatched phase/
+  confirmation -> `.unconfirmed(.unexpectedPhase/.unexpectedConfirmation)`,
+  malformed payload -> `.malformedResponse`, unknown phase ->
+  `.unexpectedResponse`. On START timeout (PROCESSING-only firmware), the
+  controller polls `4.8` GET every `pairingPollInterval` (default 500 ms) up to
+  `pairingConfirmTimeout` (default 5 s) using `pairingReadTimeout` (default 4 s)
+  as the per-request cap. Read-back confirms start on `.pairing` and cancel on
+  `.idle`; sustained opposite phase -> `.unconfirmed(.startNotConfirmed/
+  .cancelNotConfirmed(lastObserved:))`; no usable read-back -> `.timeout(operation)`;
+  malformed-only read-back -> `.malformedResponse`. Device ERROR codes 4/5/3
+  -> `.unsupported` and mark capability `.unsupported` for the generation;
+  other ERROR codes -> `.rejected(detail)`. Device capabilities with
+  `pairingSupported == false` reset directly to `.unsupported` and send no
+  pairing traffic at all.
+- **State semantics/single-flight:** double start while `.pairing` (or failed
+  cancel with confirmed pairing) is a zero-write `.alreadyPairing` no-op;
+  overlapping start/cancel/refresh while `.starting`/`.canceling` throws
+  `.busy` before traffic; cancel while idle/unsupported/failed-without-pairing
+  is a zero-write `.notPairing` no-op. Cancel from pairing sends `[0x00]` once.
+  Unconfirmed/timeout cancel keeps `confirmedPhase` truthful (for example
+  `.pairing`) and sets `failedOperation = .cancel`; Retry retries cancel.
+  Dismiss clears the error to `.pairing` if confirmed phase is pairing else
+  `.idle`. Disconnect/deactivate/shutdown cancels the active handle, clears
+  `confirmedPhase`, and turns an active/pairing state into
+  `.failed(.disconnected)`; reconnect resets to idle/unsupported from the
+  product profile. Task cancellation stops further requests/polls and restores
+  the last confirmed stage. Already-sent STARTs cannot be undone on the
+  headphones; app quit/disconnect sends no extra `[00]` and reconnect resets
+  truthfully.
+- **Events/push/source hook:** `HeadphoneSession` validates unsolicited `4.8`
+  STATUS pushes from the current ready link and applies valid idle/pairing
+  phases when no operation owns the state machine (malformed/unknown/stale
+  pushes ignored). `PairingEvent` emits `statusChanged` on every stage change,
+  `phaseChanged`, `confirmed`, `failed`, `cancelled`, and
+  `sourcesMayHaveChanged(.pairingModeStarted/.pairingModeEnded)` when confirmed
+  phase transitions start/end pairing (including refresh/push transitions).
+- **App/UI:** `AppModel` mirrors `pairingStatus` from snapshots/events with
+  generation/product guards, enforces single-flight double-start guards,
+  stores an inner pairing task token, cancels in-flight pairing work on
+  disconnect/product change/shutdown/quit (not panel close), applies Retry to
+  the failed operation (start/cancel/refresh), and calls `dismissPairingFailure`
+  for Dismiss. Confirmed start/cancel and source-hook events trigger the
+  existing read-only `refreshAudioSources()` without mutating
+  `AudioSourceSwitchStatus` or its pending target/prompt. Panel close/reopen
+  preserves the live pairing stage. `AudioSourcesPresentation` adds
+  `pairingButton`, `pairingCard` (starting/waiting/stopping with status,
+  instructions, detail, spinner, Cancel Pairing enable rules), `pairingError`
+  (distinct unconfirmed/rejected/timeout/disconnected/malformed copy,
+  Retry/Dismiss enable rules), and `pairingUnsupportedText`.
+  `AudioSourcesSectionView` renders these inline in the scrollable 340×620
+  panel below the sources rows with SF Symbols only and no Bluetooth imports.
+  Identifiers: `audioSources.pairNewDeviceButton`, `pairing.disabledReason`,
+  `pairing.card`, `pairing.status`, `pairing.instructions`, `pairing.detail`,
+  `pairing.spinner`, `pairing.cancelButton`, `pairing.error`,
+  `pairing.error.detail`, `pairing.retryButton`, `pairing.dismissButton`, and
+  `pairing.unsupported`.
+- **VirtualHeadphone extensions:** `VirtualResponderBehavior.pairingSendsResult`
+  (default true; false emits PROCESSING/RESULT suppression while optionally
+  updating state) and `pairingUpdatesState` (default true; false models an
+  ignored START so read-back stays at the old phase) sit alongside existing
+  `pairingSendsProcessing`, `pairingResultDelay`, `pairingState`,
+  `capabilities.pairingSupported` (FuncNotSupported), scripts/faults, and
+  `pushPairingChange(_:after:)` for unsolicited `4.8` STATUS pushes (updates
+  state + emits `[state]`). Existing defaults/tests are unchanged.
+- **Tests:** `VirtualHeadphonePairingTests` cover default GET/START/cancel
+  PROCESSING+RESULT, PROCESSING-only state update/read-back, ignored
+  PROCESSING-only, RESULT-only/delayed RESULT on VirtualClock, unsupported
+  FuncNotSupported, custom scripts, and pairing pushes.
+  `PairingSessionTests` cover timeout defaults, notReady/stay-ready-on-failure,
+  start RESULT confirmation/events/hooks, PROCESSING-only read-back success,
+  unconfirmed/timeout/mismatched/malformed/unknown results, capability-profile
+  and device unsupported with no repeated writes, cancel RESULT/read-back,
+  cancel unconfirmed/timeout/rejected truth + Retry/Dismiss, idle cancel and
+  double-start no-ops, busy overlap rejection, task cancellation during
+  start/read-back polling with no further traffic, disconnect during pairing/
+  starting/canceling/deactivate/shutdown, read/refresh phase truth + hooks,
+  malformed/unknown/timeout/unsupported refresh, reconnect reset, unsolicited
+  pushes (valid/malformed/unknown), and strict wire policy (only identity GETs
+  `0.3`/`0.5`, `4.8` GET, and `4.8` START `[01]`/`[00]`).
+  `PairingAppModelTests` cover manual start/cancel pending labels/cards, double
+  start ignored, panel close/reopen persistence, unsupported capability/device
+  rejection, distinct failure copy/Retry/Dismiss (start and cancel operations),
+  disconnect/reconnecting unavailable state without stuck spinner,
+  product-change/generation stale guards, read-only source refresh after
+  start/cancel/hook without disturbing a pending source switch, refresh phase
+  triggers, and shutdown/quit. `PairingPresentationTests` and updated
+  `AppStringsTests` cover all copy/identifiers/button enable rules.
+- **Known hardware limitation:** QC Ultra Headphones Gen 1 `0x4066` firmware
+  `1.6.7+g6ebabd2` has not had `4.8` probed live in the QC-16/QC-17 smokes;
+  `4.4`/`4.5` GETs timed out and `4.12` returned FuncNotSupported there, so
+  post-pairing source refreshes may show partial-failure copy. Hardware smoke
+  (enter pairing mode, observe RESULT/GET state, cancel, linked-host behavior)
+  remains for the orchestrator; no live Bluetooth verification is claimed.
+
 ## Listening modes (QC-12)
 
 - **Read/push transport:** `HeadphoneSession.readMode()` runs a read-only `31.3` GET
@@ -740,8 +864,9 @@ let reply = try await link.request(BmapRequests.getBattery(), expecting: .status
   variants `.result`/`.status`/`.funcNotSupported`/`.opNotSupported`/
   `.fblockNotSupported`;
 - responder behavior: PROCESSING toggles, host link update delay, pairing
-  result delay, host-list header, ignored SETGET addresses, empty now-playing
-  error mode, and opt-in
+  result delay (`pairingSendsResult`/`pairingUpdatesState` for QC-18
+  read-back/unconfirmed scenarios), host-list header, ignored SETGET
+  addresses, empty now-playing error mode, and opt-in
   `autoActivateRemainingLinkedHostOnDisconnect` for multipoint takeover tests.
 
 All default addresses/names are synthetic (`02:00:00:00:00:0x`); never put real
@@ -764,7 +889,7 @@ Every operation in the simulator parses incoming bytes with
 | `2.2`, `2.5` | GET → multi-component battery / charging byte |
 | `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
 | `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address; each gated by master `audioSourcesSupported` + its per-op capability flag; `4.14` is intentionally unknown (ERROR FuncNotSupported) |
-| `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay) |
+| `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay; `pairingSendsResult=false` / `pairingUpdatesState=false` model PROCESSING-only/ignored STARTs) |
 | `4.12` | START `[0x82, addr×6]` → RESULT, STATUS, or ERROR FuncNotSupported/OpNotSupported/FBlockNotSupported per capability; success updates host/active source |
 | `5.1` | GET → `[mask_hi, mask_lo, type, addr×6...]` |
 | `5.6` | GET → title attribute STATUS; START → STATUS stream of attributes (see approximations) |
@@ -834,6 +959,7 @@ await hp.enqueueCustomRawResponse(for: address, op: .get, byteRuns: [bytes])
 await hp.scheduleUnsolicitedPush(statusPacket, after: .seconds(3))
 await hp.push(statusPacket)              // immediate unsolicited push
 await hp.pushModeChange(1)               // updates 31.3 state + pushes STATUS
+await hp.pushPairingChange(1)            // updates 4.8 state + pushes STATUS
 await hp.dropConnection()
 await hp.clearScripts(); await hp.clearFaults(); await hp.clearWireLog(); await hp.reset()
 ```

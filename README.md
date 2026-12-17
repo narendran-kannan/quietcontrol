@@ -86,8 +86,12 @@ remembered/active/connected/This Mac state from a fast pass then merges per-host
 metadata asynchronously, with honest unreported/unsupported/partial-error states.
 QC-17 adds Switch/Connect row actions with disabled explanations, pending
 spinners, explicit two-host/disconnect consent prompts, Stop Waiting/Cancel,
-inline Retry/Cancel errors, and read-only reconciliation; pairing new devices
-(QC-18) and Mac audio output switching/recovery (QC-19) remain deferred. No
+inline Retry/Cancel errors, and read-only reconciliation. QC-18 adds Pair New
+Device inside the Audio Sources section with a confirmed pairing state machine
+(`4.8` GET / START `[01]`/`[00]`), waiting-for-new-device instructions, Cancel
+Pairing, distinct Retry/Dismiss errors for unsupported/rejected/unconfirmed/
+timeout/disconnect, and read-only source refresh after pairing transitions; Mac
+audio output switching/recovery (QC-19) remains deferred. No
 placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
@@ -256,8 +260,8 @@ sent; the app only sends GETs expecting STATUS for `4.4`, `5.1`, `4.9`, and `4.5
   `audioSources.status`, `audioSources.active`, `audioSources.thisMac`,
   `audioSources.metadataLoading*`, `audioSources.error.*`, `audioSources.row.*`).
   Names/addresses are synthetic in tests and are displayed locally only; the app
-  does not log real names/addresses. Switching/routing/pairing remain deferred to
-  QC-17/QC-18.
+  does not log real names/addresses. Switching/routing are addressed in QC-17
+  and pairing in QC-18.
 
 ### Audio Sources switching (QC-17)
 
@@ -329,15 +333,97 @@ consent, read-only confirmation, and no optimistic state:
   not silently cancel a user-confirmed switch; disconnect/reconnect/product
   change/shutdown cancel it. Accessibility identifiers cover row actions,
   pending spinners, progress, prompts, errors, retry/cancel/stop, and routing
-  note. Pairing and Mac audio output remain out of scope.
+  note. Pairing is covered by QC-18 below; Mac audio output remains out of scope.
 - **Known Gen 1 limitation:** on QC Ultra Headphones Gen 1 `0x4066` firmware
   `1.6.7+g6ebabd2`, `5.1`/`4.9` GETs work while `4.4`/`4.5` GETs timed out during
   the QC-16 smoke. The switcher treats a failed host list/active source as a
   typed failure with no STARTs and the UI keeps painting the active summary
-  plus partial failure copy, so no hosts are guessed. Whether `4.12` works on
-  this firmware and end-to-end switching with a second host still require
-  orchestrator hardware smoke (this implementation was verified with
-  VirtualHeadphone and unit tests only, not live Bluetooth).
+  plus partial failure copy, so no hosts are guessed. `4.12` returned `ERROR 04`
+  (`FuncNotSupported`) during the QC-17 controlled probe and the source stayed
+  unchanged. Whether `4.12` works on other firmware and end-to-end switching
+  with a second host still require orchestrator hardware smoke (this
+  implementation was verified with VirtualHeadphone and unit tests only, not
+  live Bluetooth).
+
+### Pairing mode (QC-18)
+
+QC-18 adds `PairingController` (`BmapSession`, Foundation-only) and
+`HeadphoneSession.startPairing()` / `cancelPairing()` / `readPairingState()` /
+`refreshPairingState()` / `dismissPairingFailure()` with a persistent
+per-connection-generation pairing status (`PairingStatus` on `SessionSnapshot`
+and `HeadphoneSession`) and a `pairingEvents` stream:
+
+- **States/commands:** `idle`, `starting`, `pairing` (waiting for a new device),
+  `canceling`, `failed(reason)`, and `unsupported`, with last confirmed
+  `PairingPhase`, timestamps, failure/`failedOperation`, capability, and
+  connection generation. The only writes are `4.8` START `[0x01]` (enter
+  pairing) and `[0x00]` (cancel); reads are `4.8` GET expecting STATUS `[state]`.
+  No plain SET/SETGET, no other register, and no `4.1`/`4.2`/`4.12`/`4.4`/`4.5`
+  command is sent by pairing code. `PairingState` decodes defensively (empty/
+  >2-byte payloads -> malformed; unknown phase bytes rejected without guessing).
+- **Confirmation:** a START RESULT `[state, 1]` confirms only when the phase
+  matches the request and the confirmation byte is `1` (a one-byte `[state]`
+  RESULT is accepted defensively); mismatched phase/confirmation is a typed
+  `.unconfirmed`, and malformed payloads are `.malformedResponse`. If START
+  times out (for example PROCESSING-only firmware), the controller polls
+  read-only `4.8` GET every `pairingPollInterval` (default 500 ms) up to
+  `pairingConfirmTimeout` (default 5 s): pairing confirms start only on phase
+  `pairing`, and cancel confirms stop only on phase `idle`. A read-back that
+  stays idle/ pairing ends in `.unconfirmed(...)` with the last observed phase;
+  no usable read-back ends in `.timeout(start|cancel)`; malformed read-back ends
+  in `.malformedResponse`. Device `ERROR` codes 4/5/3 map to `.unsupported` and
+  mark `pairingCapability` `.unsupported` for the connection generation (no
+  repeated writes); other ERROR codes map to `.rejected(detail)`.
+- **Single-flight/double-start/cancel semantics:** `startPairing()` while a
+  request is in flight or canceling throws `.busy` before any traffic; a start
+  while pairing is already confirmed is a zero-write `.alreadyPairing` no-op;
+  `cancelPairing()` while idle/unsupported is a zero-write `.notPairing` no-op.
+  Canceling from confirmed pairing sends `[0x00]` once and confirms idle via
+  RESULT or read-back; unconfirmed/timeout cancel keeps the truthful
+  `confirmedPhase` (for example `pairing` with failed stage) and Retry retries
+  cancel, never start. Dismiss clears the inline error back to active `.pairing`
+  when the confirmed phase was still pairing, otherwise idle.
+- **Lifecycle/cancellation/timeouts:** defaults are `pairingReadTimeout` 4 s,
+  `pairingCommandTimeout` 4 s, `pairingConfirmTimeout` 5 s, and
+  `pairingPollInterval` 500 ms (all injectable in `SessionConfiguration`).
+  Disconnect/deactivate/shutdown cancels polling/active work and marks an active
+  pairing state `.failed(.disconnected)` with `confirmedPhase = nil`, so the UI
+  never pretends pairing is still active; reconnect resets to idle/unsupported
+  from the product capability profile. Task cancellation stops further
+  requests/polls and restores the last confirmed stage. Closing the panel does
+  not cancel pairing or the operation. Quitting/disconnecting does not send an
+  extra `[00]`: an already-sent START cannot be undone locally, and reconnect
+  resets the state truthfully.
+- **Source refresh hook & expectations:** `pairingEvents` emits stage/phase/
+  confirmation/failure/cancel events plus `.sourcesMayHaveChanged` triggers on
+  confirmed pairing-mode start/stop and observed phase transitions (including
+  unsolicited `4.8` STATUS pushes). `AppModel` consumes events and triggers its
+  existing read-only Audio Sources refresh after confirmed start/cancel and
+  phase changes without touching any in-flight source-switch state. Pairing
+  completion itself is driven by the new device/headphones; the UI tells the
+  user to choose the headphones in Bluetooth settings on the new device and
+  notes that the headphones may drop one connected device while pairing.
+- **UI:** inside the Audio Sources section, “Pair New Device” is disabled with
+  an explanation when not ready/unsupported/already pairing/in-flight/failed.
+  Starting shows “Starting…” with a spinner and disabled Cancel; pairing shows
+  “Waiting for New Device”, instructions, detail, and an enabled “Cancel
+  Pairing”; canceling shows “Stopping…” with disabled Cancel. Unsupported shows
+  a distinct explanation with no Retry; failures show distinct unconfirmed/
+  rejected/timeout/disconnected/malformed copy with Retry (when ready and
+  retryable) and Dismiss. Identifiers include
+  `audioSources.pairNewDeviceButton`, `pairing.card`, `pairing.status`,
+  `pairing.instructions`, `pairing.detail`, `pairing.spinner`,
+  `pairing.cancelButton`, `pairing.error`, `pairing.error.detail`,
+  `pairing.retryButton`, `pairing.dismissButton`, and `pairing.unsupported`.
+  Panel close/reopen keeps the live stage. SF Symbols only; all copy is
+  localized; no CoreBluetooth/BmapBLE imports were added outside the adapter.
+- **Known Gen 1 limitation / hardware status:** on QC Ultra Headphones Gen 1
+  `0x4066` firmware `1.6.7+g6ebabd2`, `4.8` pairing has not yet been probed
+  live; `4.4`/`4.5` GETs timed out and `4.12` returned FuncNotSupported, so
+  pairing-triggered source refreshes may show partial-failure copy rather than
+  a host list on that firmware. This implementation was verified with
+  VirtualHeadphone and unit tests only; entering/canceling pairing and whether
+  `4.8` works while hosts are linked remain for orchestrator hardware smoke.
 
 ### Launch at Login
 
@@ -486,7 +572,12 @@ per-operation `4.4`/`4.5`/`4.9`/`5.1` capability flags for unsupported-path test
 `rawNameBytes` for NUL/empty/invalid-UTF-8 host-name fixtures. QC-17 adds `4.12`
 route error variants (`FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`),
 opt-in multipoint takeover `autoActivateRemainingLinkedHostOnDisconnect`, and
-`.resultOrStatus` broker tests for RESULT/STATUS route replies. See
+`.resultOrStatus` broker tests for RESULT/STATUS route replies. QC-18 adds
+`VirtualResponderBehavior.pairingSendsResult` / `pairingUpdatesState` (default
+true; false models PROCESSING-only or ignored `4.8` STARTs for read-back and
+unconfirmed tests), `pushPairingChange(_:after:)` for unsolicited `4.8` STATUS
+pushes, and the existing `pairingState`/`pairingSendsProcessing`/
+`pairingResultDelay`/`capabilities.pairingSupported` controls. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
@@ -527,7 +618,14 @@ possible through these APIs. QC-17 adds `switchAudioSource(to:consent:knownSnaps
 over `AudioSourceSwitcher` with capability-gated `4.12`, `4.1` connect, explicit
 `4.2` disconnect consent, read-only `5.1`/`4.5` confirmation, bounded switching
 timeouts, single-flight/cancellation, `audioSourceSwitchEvents`, and session-scoped
-`audioSourceRoutingCapability` exposed in `SessionSnapshot`. All mode/EQ/audio-sources results/pushes carry the
+`audioSourceRoutingCapability` exposed in `SessionSnapshot`. QC-18 adds
+`startPairing()`, `cancelPairing()`, `readPairingState()`/`refreshPairingState()`,
+and `dismissPairingFailure()` over the Foundation-only `PairingController` with
+`4.8` GET and START `[0x01]`/`[0x00]`, RESULT or bounded read-back confirmation,
+single-flight/double-start/cancel semantics, bounded
+`pairingReadTimeout`/`pairingCommandTimeout`/`pairingConfirmTimeout`/
+`pairingPollInterval`, `pairingEvents`, unsolicited `4.8` STATUS push handling,
+and `pairingStatus` in `SessionSnapshot`. All mode/EQ/audio-sources/pairing results/pushes carry the
 connection generation. Transports are injected through
 `HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 

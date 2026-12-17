@@ -362,6 +362,24 @@ public actor VirtualHeadphone: BmapTransport {
     }
   }
 
+  /// Updates `4.8` pairing state and emits an unsolicited `STATUS 4.8 [state]`
+  /// push, optionally after a delay on the injected clock.
+  public func pushPairingChange(_ pairingState: UInt8, after delay: Duration = .zero) {
+    guard !closed else { return }
+    state.pairingState = pairingState
+    let packet = BmapPacket(
+      block: BmapRequests.pairingAddress.block,
+      function: BmapRequests.pairingAddress.function,
+      operator: .status,
+      payload: [pairingState]
+    )
+    if delay > .zero {
+      scheduleUnsolicitedPush(packet, after: delay)
+    } else {
+      emitPacket(packet)
+    }
+  }
+
   public func scheduleUnsolicitedPush(_ packet: BmapPacket, after delay: Duration) {
     scheduleUnsolicitedPush([packet], after: delay)
   }
@@ -1056,19 +1074,23 @@ public actor VirtualHeadphone: BmapTransport {
       guard requested == 0 || requested == 1 else {
         return [errorPacket(for: packet, code: .invalidData)]
       }
-      state.pairingState = requested
+      if state.behavior.pairingUpdatesState {
+        state.pairingState = requested
+      }
       var responses: [BmapPacket] = []
       if state.behavior.pairingSendsProcessing {
         responses.append(processingPacket(packet))
       }
-      let result = resultPacket(packet, [requested, 0x01])
-      let delay = state.behavior.pairingResultDelay
-      if delay > .zero {
-        schedule(after: delay) { [weak self] in
-          await self?.emitScheduledPacket(result)
+      if state.behavior.pairingSendsResult {
+        let result = resultPacket(packet, [requested, 0x01])
+        let delay = state.behavior.pairingResultDelay
+        if delay > .zero {
+          schedule(after: delay) { [weak self] in
+            await self?.emitScheduledPacket(result)
+          }
+        } else {
+          responses.append(result)
         }
-      } else {
-        responses.append(result)
       }
       return responses
 

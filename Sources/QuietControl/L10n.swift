@@ -874,6 +874,107 @@ enum L10n {
     format("audioSources.switch.prompt.disconnect.detailFormat", host)
   }
 
+  // MARK: Pairing (QC-18)
+
+  static var pairingPairNewDeviceButton: String {
+    string("pairing.pairNewDeviceButton")
+  }
+  static var pairingPairNewDeviceHelp: String {
+    string("pairing.pairNewDeviceHelp")
+  }
+  static var pairingDisabledNotReady: String {
+    string("pairing.disabled.notReady")
+  }
+  static var pairingDisabledUnsupported: String {
+    string("pairing.disabled.unsupported")
+  }
+  static var pairingDisabledAlreadyPairing: String {
+    string("pairing.disabled.alreadyPairing")
+  }
+  static var pairingDisabledBusy: String {
+    string("pairing.disabled.busy")
+  }
+  static var pairingDisabledFailed: String {
+    string("pairing.disabled.failed")
+  }
+  static var pairingCancelButton: String { string("pairing.cancelButton") }
+  static var pairingCancelHelp: String { string("pairing.cancelHelp") }
+  static var pairingCancelDisabledStarting: String {
+    string("pairing.cancelDisabled.starting")
+  }
+  static var pairingCancelDisabledStopping: String {
+    string("pairing.cancelDisabled.stopping")
+  }
+  static var pairingStatusStarting: String { string("pairing.status.starting") }
+  static var pairingStatusPairing: String { string("pairing.status.pairing") }
+  static var pairingStatusCanceling: String { string("pairing.status.canceling") }
+  static var pairingInstructions: String { string("pairing.instructions") }
+  static var pairingDetailStarting: String { string("pairing.detail.starting") }
+  static var pairingDetailPairing: String { string("pairing.detail.pairing") }
+  static var pairingDetailCanceling: String { string("pairing.detail.canceling") }
+  static var pairingUnsupported: String { string("pairing.unsupported") }
+  static var pairingErrorUnconfirmedStart: String {
+    string("pairing.error.unconfirmedStart")
+  }
+  static var pairingErrorUnconfirmedStartDetail: String {
+    string("pairing.error.unconfirmedStartDetail")
+  }
+  static var pairingErrorUnconfirmedCancel: String {
+    string("pairing.error.unconfirmedCancel")
+  }
+  static var pairingErrorUnconfirmedCancelStillPairing: String {
+    string("pairing.error.unconfirmedCancelStillPairing")
+  }
+  static var pairingErrorUnconfirmedCancelDetail: String {
+    string("pairing.error.unconfirmedCancelDetail")
+  }
+  static var pairingErrorRejected: String { string("pairing.error.rejected") }
+  static var pairingErrorRejectedDetail: String {
+    string("pairing.error.rejectedDetail")
+  }
+  static var pairingErrorTimeoutStart: String {
+    string("pairing.error.timeoutStart")
+  }
+  static var pairingErrorTimeoutStartDetail: String {
+    string("pairing.error.timeoutStartDetail")
+  }
+  static var pairingErrorTimeoutCancel: String {
+    string("pairing.error.timeoutCancel")
+  }
+  static var pairingErrorTimeoutCancelDetail: String {
+    string("pairing.error.timeoutCancelDetail")
+  }
+  static var pairingErrorTimeoutOther: String {
+    string("pairing.error.timeoutOther")
+  }
+  static var pairingErrorTimeoutOtherDetail: String {
+    string("pairing.error.timeoutOtherDetail")
+  }
+  static var pairingErrorDisconnected: String {
+    string("pairing.error.disconnected")
+  }
+  static var pairingErrorDisconnectedDetail: String {
+    string("pairing.error.disconnectedDetail")
+  }
+  static var pairingErrorNotReady: String { string("pairing.error.notReady") }
+  static var pairingErrorBusy: String { string("pairing.error.busy") }
+  static var pairingErrorMalformed: String { string("pairing.error.malformed") }
+  static var pairingErrorMalformedDetail: String {
+    string("pairing.error.malformedDetail")
+  }
+  static var pairingErrorUnexpected: String { string("pairing.error.unexpected") }
+  static var pairingErrorUnexpectedDetail: String {
+    string("pairing.error.unexpectedDetail")
+  }
+  static var pairingErrorGeneric: String { string("pairing.error.generic") }
+  static var pairingErrorGenericDetail: String {
+    string("pairing.error.genericDetail")
+  }
+  static var pairingRetryButton: String { string("pairing.retryButton") }
+  static var pairingRetryHelp: String { string("pairing.retryHelp") }
+  static var pairingDismissButton: String { string("pairing.dismissButton") }
+  static var pairingDismissHelp: String { string("pairing.dismissHelp") }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }
