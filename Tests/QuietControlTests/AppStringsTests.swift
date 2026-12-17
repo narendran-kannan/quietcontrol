@@ -145,6 +145,45 @@ import Testing
     "listeningMode.confirmedCheckmarkFormat",
     "listeningMode.sectionAccessibilityFormat",
     "listeningMode.errorDetailFormat",
+    "immersiveAudio.title",
+    "immersiveAudio.still",
+    "immersiveAudio.motion",
+    "immersiveAudio.unavailable",
+    "immersiveAudio.rejected",
+    "immersiveAudio.unconfirmed",
+    "immersiveAudio.modifiedBannerFormat",
+    "immersiveAudio.errorDetailFormat",
+    "immersiveAudio.retryButton",
+    "immersiveAudio.retryHelp",
+    "immersiveAudio.cancelButton",
+    "immersiveAudio.cancelHelp",
+    "immersiveAudio.segmentAccessibilityFormat",
+    "immersiveAudio.pendingAccessibilityFormat",
+    "immersiveAudio.segmentSelected",
+    "immersiveAudio.segmentNotSelected",
+    "immersiveAudio.segmentSwitching",
+    "immersiveAudio.sectionAccessibilityFormat",
+    "immersiveAudio.failure.notReady",
+    "immersiveAudio.failure.disconnected",
+    "immersiveAudio.failure.cancelled",
+    "immersiveAudio.failure.timeout",
+    "immersiveAudio.failure.busy",
+    "immersiveAudio.failure.unsupportedPath",
+    "immersiveAudio.failure.writesDisabled",
+    "immersiveAudio.failure.notInImmersion",
+    "immersiveAudio.failure.autoCNCActiveFormat",
+    "immersiveAudio.failure.invalidTargetFormat",
+    "immersiveAudio.failure.invalidPayloadLengthFormat",
+    "immersiveAudio.failure.unsupportedSpatialValueFormat",
+    "immersiveAudio.failure.malformedResponse",
+    "immersiveAudio.failure.echoMismatch",
+    "immersiveAudio.failure.readBackMismatchFormat",
+    "immersiveAudio.failure.protectedFieldChangedFormat",
+    "immersiveAudio.failure.modeChangedUnexpectedlyFormat",
+    "immersiveAudio.failure.deviceErrorFormat",
+    "immersiveAudio.failure.protocolErrorFormat",
+    "immersiveAudio.failure.unexpectedResponseFormat",
+    "immersiveAudio.failure.failedFormat",
     "section.sound.title",
     "section.audioSources.title",
     "footer.launchAtLogin",
@@ -215,6 +254,21 @@ import Testing
   #expect(L10n.listeningModeOtherPresetBanner("Cinema").contains("Cinema"))
   #expect(L10n.listeningModeFailureMismatched(requested: 1, actual: 0).contains("0"))
   #expect(L10n.listeningModeFailureDeviceError("Busy").contains("Busy"))
+
+  // QC-14 Immersive Audio copy.
+  #expect(L10n.immersiveTitle == "Immersive Audio")
+  #expect(L10n.immersiveStill == "Still")
+  #expect(L10n.immersiveMotion == "Motion")
+  #expect(L10n.immersiveUnavailable == "Immersive Audio unavailable")
+  #expect(L10n.immersiveRejected == "Change rejected. Try again.")
+  #expect(L10n.immersiveUnconfirmed == "Couldn't confirm immersive audio")
+  #expect(L10n.immersiveModifiedBanner("Still") == "Modified — Immersive (Still)")
+  #expect(L10n.immersiveModifiedBanner("Motion") == "Modified — Immersive (Motion)")
+  #expect(L10n.immersiveRetryButton == "Retry")
+  #expect(L10n.immersiveCancelButton == "Cancel")
+  #expect(L10n.immersiveFailureAutoCNC(1).contains("Auto-CNC"))
+  #expect(L10n.immersiveFailureInvalidPayloadLength(field: "tuple", actual: 3, expected: 5)
+    .contains("3"))
 
   // QC-13 Launch at Login / acknowledgements copy.
   #expect(L10n.footerLaunchAtLogin == "Launch at Login")

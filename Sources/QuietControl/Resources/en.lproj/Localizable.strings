@@ -164,9 +164,50 @@
 "listeningMode.sectionAccessibilityFormat" = "Listening Mode. %@";
 "listeningMode.errorDetailFormat" = "%@ · %@";
 
+/* Immersive Audio (QC-14) */
+"immersiveAudio.title" = "Immersive Audio";
+"immersiveAudio.still" = "Still";
+"immersiveAudio.motion" = "Motion";
+"immersiveAudio.unavailable" = "Immersive Audio unavailable";
+"immersiveAudio.rejected" = "Change rejected. Try again.";
+"immersiveAudio.unconfirmed" = "Couldn't confirm immersive audio";
+"immersiveAudio.retryButton" = "Retry";
+"immersiveAudio.retryHelp" = "Try setting immersive audio again";
+"immersiveAudio.cancelButton" = "Cancel";
+"immersiveAudio.cancelHelp" = "Dismiss this immersive audio error";
+"immersiveAudio.modifiedBannerFormat" = "Modified — Immersive (%@)";
+"immersiveAudio.errorDetailFormat" = "%@ · %@";
+"immersiveAudio.segmentAccessibilityFormat" = "%@, %@";
+"immersiveAudio.pendingAccessibilityFormat" = "Changing to %@";
+"immersiveAudio.segmentSelected" = "selected";
+"immersiveAudio.segmentNotSelected" = "not selected";
+"immersiveAudio.segmentSwitching" = "changing";
+"immersiveAudio.sectionAccessibilityFormat" = "Immersive Audio. %@";
+"immersiveAudio.failure.notReady" = "headphones not ready";
+"immersiveAudio.failure.disconnected" = "connection closed";
+"immersiveAudio.failure.cancelled" = "request cancelled";
+"immersiveAudio.failure.timeout" = "request timed out";
+"immersiveAudio.failure.busy" = "another change is already in progress";
+"immersiveAudio.failure.unsupportedPath" = "not supported on this device";
+"immersiveAudio.failure.writesDisabled" = "writes are disabled for this device profile";
+"immersiveAudio.failure.notInImmersion" = "Immersion is not the current mode";
+"immersiveAudio.failure.autoCNCActiveFormat" = "Auto-CNC is active (%ld); change refused";
+"immersiveAudio.failure.invalidTargetFormat" = "spatial target %ld is not supported";
+"immersiveAudio.failure.invalidPayloadLengthFormat" = "%@ has invalid length %ld (expected %ld)";
+"immersiveAudio.failure.unsupportedSpatialValueFormat" = "unsupported spatial value %ld";
+"immersiveAudio.failure.malformedResponse" = "invalid response";
+"immersiveAudio.failure.echoMismatch" = "headphones did not echo the change";
+"immersiveAudio.failure.readBackMismatchFormat" = "headphones reported %@ instead of %@";
+"immersiveAudio.failure.protectedFieldChangedFormat" = "%@ changed from %ld to %ld";
+"immersiveAudio.failure.modeChangedUnexpectedlyFormat" = "mode changed to %@ after the write";
+"immersiveAudio.failure.deviceErrorFormat" = "device error: %@";
+"immersiveAudio.failure.protocolErrorFormat" = "protocol error: %@";
+"immersiveAudio.failure.unexpectedResponseFormat" = "unexpected response: %@";
+"immersiveAudio.failure.failedFormat" = "request failed: %@";
+
 /* Placeholder feature sections */
 "section.sound.title" = "Sound";
-"section.sound.detail" = "Placeholder — Immersive Audio and 3-band EQ controls are coming in a later update.";
+"section.sound.detail" = "Placeholder — 3-band EQ controls are coming in a later update.";
 "section.audioSources.title" = "Audio Sources";
 "section.audioSources.detail" = "Placeholder — active, connected, and remembered audio sources are coming in a later update.";
 "section.placeholderBadge" = "Coming soon";

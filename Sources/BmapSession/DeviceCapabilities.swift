@@ -85,6 +85,29 @@ public enum EarbudsBatteryComponent: String, Equatable, Sendable, CaseIterable {
   case combined
 }
 
+/// Which guarded write protocol profile QC-14 uses for Immersive Audio.
+///
+/// The profile is separate from `immersiveWritesEnabled`: the profile names
+/// the protocol path (and therefore which validators/guards apply), while
+/// `immersiveWritesEnabled` is the per-model/firmware safety gate.
+///
+/// Default policy (QC-14):
+/// - `0x4066` (Gen 1, `.spatialAudio5_15`): profile `.spatialAudio5_15`,
+///   writes enabled by default so hardware verification can exercise the
+///   guarded `5.15` SETGET path. Still marked hardware-needed until verified.
+/// - `0x4082` / `0x4062` (Gen 2 headphones / Earbuds 2,
+///   `.audioModesSettings31_10`): profile `.audioModesSettings31_10`, writes
+///   **disabled** by default because guarded `31.10` writes are unverified on
+///   available hardware. Read-only resolution/display remains allowed. Tests
+///   and future verified firmware profiles can enable writes through
+///   `DeviceCapabilityOverride(immersiveWritesEnabled: true)`.
+/// - Unknown products (`.none`): profile `.none`, writes always disabled.
+public enum ImmersiveWriteProfile: String, Equatable, Sendable, CaseIterable {
+  case none
+  case spatialAudio5_15
+  case audioModesSettings31_10
+}
+
 /// Read-only capability snapshot computed from product ID + firmware and
 /// optional per-device overrides. A conservative unknown product reports no
 /// feature/write capabilities and `.none` Immersive path.
@@ -93,6 +116,11 @@ public struct DeviceCapabilities: Equatable, Sendable {
   public let modelClass: DeviceModelClass
   public let listeningModesSupported: Bool
   public let immersivePath: ImmersivePath
+  /// Guarded Immersive write protocol profile for the selected path.
+  public let immersiveWriteProfile: ImmersiveWriteProfile
+  /// Per-profile write gate. Defaults are conservative for unverified
+  /// hardware; see `ImmersiveWriteProfile` and the resolver table below.
+  public let immersiveWritesEnabled: Bool
   public let audioSourcesSupported: Bool
   public let pairingSupported: Bool
   public let earbudsBatteryComponents: [EarbudsBatteryComponent]
@@ -106,6 +134,8 @@ public struct DeviceCapabilities: Equatable, Sendable {
     modelClass: DeviceModelClass,
     listeningModesSupported: Bool,
     immersivePath: ImmersivePath,
+    immersiveWriteProfile: ImmersiveWriteProfile = .none,
+    immersiveWritesEnabled: Bool = false,
     audioSourcesSupported: Bool,
     pairingSupported: Bool,
     earbudsBatteryComponents: [EarbudsBatteryComponent],
@@ -116,11 +146,33 @@ public struct DeviceCapabilities: Equatable, Sendable {
     self.modelClass = modelClass
     self.listeningModesSupported = listeningModesSupported
     self.immersivePath = immersivePath
+    self.immersiveWriteProfile = immersiveWriteProfile
+    self.immersiveWritesEnabled = immersiveWritesEnabled
     self.audioSourcesSupported = audioSourcesSupported
     self.pairingSupported = pairingSupported
     self.earbudsBatteryComponents = earbudsBatteryComponents
     self.routing4_12 = routing4_12
     self.supportsConfigurationWrites = supportsConfigurationWrites
+  }
+
+  /// True only when writes are enabled *and* the write profile matches the
+  /// resolved Immersive path. Production code must use this (never a
+  /// hard-coded product ID) before attempting an Immersive write.
+  public var supportsImmersiveWrites: Bool {
+    guard immersiveWritesEnabled else { return false }
+    switch (immersivePath, immersiveWriteProfile) {
+    case (.spatialAudio5_15, .spatialAudio5_15),
+      (.audioModesSettings31_10, .audioModesSettings31_10):
+      return true
+    default:
+      return false
+    }
+  }
+
+  /// Read-only Immersive resolution is possible when a supported path exists,
+  /// regardless of the write gate.
+  public var supportsImmersiveRead: Bool {
+    immersivePath != .none
   }
 }
 
@@ -129,6 +181,8 @@ public struct DeviceCapabilities: Equatable, Sendable {
 public struct DeviceCapabilityOverride: Equatable, Sendable {
   public var listeningModesSupported: Bool?
   public var immersivePath: ImmersivePath?
+  public var immersiveWriteProfile: ImmersiveWriteProfile?
+  public var immersiveWritesEnabled: Bool?
   public var audioSourcesSupported: Bool?
   public var pairingSupported: Bool?
   public var earbudsBatteryComponents: [EarbudsBatteryComponent]?
@@ -138,6 +192,8 @@ public struct DeviceCapabilityOverride: Equatable, Sendable {
   public init(
     listeningModesSupported: Bool? = nil,
     immersivePath: ImmersivePath? = nil,
+    immersiveWriteProfile: ImmersiveWriteProfile? = nil,
+    immersiveWritesEnabled: Bool? = nil,
     audioSourcesSupported: Bool? = nil,
     pairingSupported: Bool? = nil,
     earbudsBatteryComponents: [EarbudsBatteryComponent]? = nil,
@@ -146,6 +202,8 @@ public struct DeviceCapabilityOverride: Equatable, Sendable {
   ) {
     self.listeningModesSupported = listeningModesSupported
     self.immersivePath = immersivePath
+    self.immersiveWriteProfile = immersiveWriteProfile
+    self.immersiveWritesEnabled = immersiveWritesEnabled
     self.audioSourcesSupported = audioSourcesSupported
     self.pairingSupported = pairingSupported
     self.earbudsBatteryComponents = earbudsBatteryComponents
@@ -159,6 +217,8 @@ public struct DeviceCapabilityOverride: Equatable, Sendable {
       modelClass: base.modelClass,
       listeningModesSupported: listeningModesSupported ?? base.listeningModesSupported,
       immersivePath: immersivePath ?? base.immersivePath,
+      immersiveWriteProfile: immersiveWriteProfile ?? base.immersiveWriteProfile,
+      immersiveWritesEnabled: immersiveWritesEnabled ?? base.immersiveWritesEnabled,
       audioSourcesSupported: audioSourcesSupported ?? base.audioSourcesSupported,
       pairingSupported: pairingSupported ?? base.pairingSupported,
       earbudsBatteryComponents: earbudsBatteryComponents ?? base.earbudsBatteryComponents,
@@ -170,23 +230,24 @@ public struct DeviceCapabilityOverride: Equatable, Sendable {
 
 /// Built-in product matrix + override application.
 ///
-/// | Product ID | Model | Listening modes | Immersive path | Routing 4.12 |
-/// |---|---|---|---|---|
-/// | `0x4066` | QC Ultra Headphones Gen 1 | yes | `5.15` | unknown |
-/// | `0x4082` | QC Ultra Headphones Gen 2 | yes | `31.10` | unknown |
-/// | `0x4062` | QC Ultra Earbuds 2 | yes | `31.10` | unknown |
-/// | other | unknown (conservative) | no | none | unknown |
+/// | Product ID | Model | Listening modes | Immersive path/profile | Immersive writes | Routing 4.12 |
+/// |---|---|---|---|---|---|
+/// | `0x4066` | QC Ultra Headphones Gen 1 | yes | `5.15` / `.spatialAudio5_15` | **enabled** (guarded, hardware-verify pending) | unknown |
+/// | `0x4082` | QC Ultra Headphones Gen 2 | yes | `31.10` / `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution allowed) | unknown |
+/// | `0x4062` | QC Ultra Earbuds 2 | yes | `31.10` / `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution allowed) | unknown |
+/// | other | unknown (conservative) | no | none / `.none` | disabled | unknown |
 ///
 /// `4.12` remains `.unknown` until a caller attempts it or a profile override
-/// supplies a result.
+/// supplies a result. Immersive writes can only be enabled for the matching
+/// path/profile and only through the guarded `ImmersiveAudioController`.
 public enum DeviceCapabilityResolver {
   public static let qcUltraGen1ProductID: UInt16 = 0x4066
   public static let qcUltraGen2ProductID: UInt16 = 0x4082
   public static let qcUltraEarbuds2ProductID: UInt16 = 0x4062
 
   public static func baseCapabilities(productID: UInt16, firmware: String) -> DeviceCapabilities {
-    // Firmware is accepted now so future firmware-specific overrides can use
-    // it without changing call sites; the base matrix keys on product ID only.
+    // Firmware is accepted so future firmware-specific gate changes can use it
+    // without changing call sites; the base matrix keys on product ID only.
     _ = firmware
     switch productID {
     case qcUltraGen1ProductID:
@@ -195,6 +256,8 @@ public enum DeviceCapabilityResolver {
         modelClass: .qcUltraGen1Headphones,
         listeningModesSupported: true,
         immersivePath: .spatialAudio5_15,
+        immersiveWriteProfile: .spatialAudio5_15,
+        immersiveWritesEnabled: true,
         audioSourcesSupported: true,
         pairingSupported: true,
         earbudsBatteryComponents: [],
@@ -207,6 +270,8 @@ public enum DeviceCapabilityResolver {
         modelClass: .qcUltraGen2Headphones,
         listeningModesSupported: true,
         immersivePath: .audioModesSettings31_10,
+        immersiveWriteProfile: .audioModesSettings31_10,
+        immersiveWritesEnabled: false,
         audioSourcesSupported: true,
         pairingSupported: true,
         earbudsBatteryComponents: [],
@@ -219,6 +284,8 @@ public enum DeviceCapabilityResolver {
         modelClass: .qcUltraEarbuds2,
         listeningModesSupported: true,
         immersivePath: .audioModesSettings31_10,
+        immersiveWriteProfile: .audioModesSettings31_10,
+        immersiveWritesEnabled: false,
         audioSourcesSupported: true,
         pairingSupported: true,
         earbudsBatteryComponents: [.right, .left, .chargingCase, .combined],
@@ -231,6 +298,8 @@ public enum DeviceCapabilityResolver {
         modelClass: .unknown,
         listeningModesSupported: false,
         immersivePath: .none,
+        immersiveWriteProfile: .none,
+        immersiveWritesEnabled: false,
         audioSourcesSupported: false,
         pairingSupported: false,
         earbudsBatteryComponents: [],

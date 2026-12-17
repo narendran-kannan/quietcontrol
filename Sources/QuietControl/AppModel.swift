@@ -18,6 +18,9 @@ protocol HeadphoneSessionControlling: Sendable {
   func readBattery() async throws -> BatteryReadResult
   func readMode() async throws -> ModeReadResult
   func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult
+  func readImmersive() async throws -> ImmersiveAudioReadResult
+  func resolveImmersiveMode() async throws -> ImmersiveModeResolution
+  func setImmersive(_ target: ImmersiveSpatialTarget) async throws -> ImmersiveAudioSetResult
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -64,6 +67,18 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult {
     try await session.selectMode(index: index, announce: announce)
+  }
+
+  func readImmersive() async throws -> ImmersiveAudioReadResult {
+    try await session.readImmersive()
+  }
+
+  func resolveImmersiveMode() async throws -> ImmersiveModeResolution {
+    try await session.resolveImmersiveMode()
+  }
+
+  func setImmersive(_ target: ImmersiveSpatialTarget) async throws -> ImmersiveAudioSetResult {
+    try await session.setImmersive(target)
   }
 
   func activate() async {
@@ -117,6 +132,8 @@ final class AppModel {
   private(set) var isRefreshingBattery = false
   private(set) var listeningModeStatus: ListeningModeStatus = .empty
   private(set) var isRefreshingMode = false
+  private(set) var immersiveAudioStatus: ImmersiveAudioStatus = .empty
+  private(set) var isRefreshingImmersive = false
 
   // MARK: App/panel state
 
@@ -151,10 +168,15 @@ final class AppModel {
   @ObservationIgnored private var modeRefreshInFlight = false
   @ObservationIgnored private var modeRefreshQueued = false
   @ObservationIgnored private var modeUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var immersiveUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var immersiveEpoch: UInt64 = 0
+  @ObservationIgnored private var immersiveResolutionInFlight = 0
+  @ObservationIgnored private var activeImmersiveSetToken: UUID?
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
   @ObservationIgnored private var modeProductID: UInt16?
+  @ObservationIgnored private var immersiveProductID: UInt16?
   @ObservationIgnored private var knownProductID: UInt16?
 
   private struct PendingURLModeIntent {
@@ -185,7 +207,19 @@ final class AppModel {
     ListeningModePresentation.make(
       status: listeningModeStatus,
       isReady: isReady,
-      isRefreshing: isRefreshingMode
+      isRefreshing: isRefreshingMode,
+      immersive: immersiveAudioStatus
+    )
+  }
+
+  var immersiveAudio: ImmersiveAudioPresentation {
+    ImmersiveAudioPresentation.make(
+      status: immersiveAudioStatus,
+      listening: listeningModeStatus,
+      capabilities: capabilities,
+      isReady: isReady,
+      isSwitching: listeningModeStatus.isSwitching,
+      isRefreshing: isRefreshingMode || isRefreshingImmersive
     )
   }
 
@@ -306,6 +340,7 @@ final class AppModel {
         (previousKnownProductID != nil && previousKnownProductID != info.productID)
         || (batteryProductID != nil && batteryProductID != info.productID)
         || (modeProductID != nil && modeProductID != info.productID)
+        || (immersiveProductID != nil && immersiveProductID != info.productID)
       knownProductID = info.productID
       if !sameReadyConnection || productChanged {
         lastReadyGeneration = snapshot.connectionGeneration
@@ -316,6 +351,10 @@ final class AppModel {
           listeningModeStatus = listeningModeStatus.cleared()
           modeProductID = nil
           modeUpdateSerial &+= 1
+          immersiveAudioStatus = .empty
+          immersiveProductID = nil
+          immersiveUpdateSerial &+= 1
+          immersiveEpoch &+= 1
         }
         if !battery.isEmpty {
           battery = battery.markedStale(failure: .notReady)
@@ -323,6 +362,13 @@ final class AppModel {
         if !listeningModeStatus.isEmpty {
           listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
         }
+        immersiveAudioStatus = immersiveAudioStatus.updatingCapabilities(
+          path: snapshot.capabilities?.immersivePath,
+          writesEnabled: snapshot.capabilities?.supportsImmersiveWrites ?? false
+        ).markedStale(failure: .notReady)
+        immersiveProductID = info.productID
+        immersiveUpdateSerial &+= 1
+        immersiveEpoch &+= 1
         cancelDebouncedPanelRefresh()
         let expectedGeneration = snapshot.connectionGeneration
         let expectedProductID = info.productID
@@ -341,6 +387,15 @@ final class AppModel {
           await self.refreshMode()
         }
       }
+      if sameReadyConnection && !productChanged {
+        immersiveAudioStatus = immersiveAudioStatus.updatingCapabilities(
+          path: snapshot.capabilities?.immersivePath,
+          writesEnabled: snapshot.capabilities?.supportsImmersiveWrites ?? false
+        )
+        if immersiveProductID == nil {
+          immersiveProductID = info.productID
+        }
+      }
       // Apply any URL mode intent queued while connecting/reconnecting once
       // the ready auto-refresh tasks have had a chance to start; pending
       // processing also retries when the refresh finishes.
@@ -352,6 +407,11 @@ final class AppModel {
       }
       if listeningModeStatus.isStale == false || !listeningModeStatus.isEmpty {
         listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
+      }
+      if immersiveAudioStatus.isStale == false || !immersiveAudioStatus.isEmpty {
+        immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
+        immersiveUpdateSerial &+= 1
+        immersiveEpoch &+= 1
       }
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
@@ -421,6 +481,7 @@ final class AppModel {
         )
         modeProductID = info.productID
         modeUpdateSerial &+= 1
+        handleModeChangedAfterPush(push.mode, timestamp: timestamp, switching: true)
       }
       // Mismatched pushes during a pending switch are ignored: they never
       // confirm the target or replace the rollback baseline.
@@ -437,6 +498,27 @@ final class AppModel {
     )
     modeProductID = info.productID
     modeUpdateSerial &+= 1
+    handleModeChangedAfterPush(push.mode, timestamp: timestamp, switching: false)
+  }
+
+  private func handleModeChangedAfterPush(
+    _ mode: ListeningMode,
+    timestamp: Date,
+    switching: Bool
+  ) {
+    switch mode {
+    case .quiet, .aware, .cinema, .custom(_), .unknown(_):
+      clearImmersiveForNonImmersion(timestamp: timestamp)
+    case .immersion, .liveModified:
+      // Clear any previous confirmed Still/Motion immediately so a stale
+      // highlight can never linger while resolution is scheduled/in flight.
+      prepareImmersiveForResolution(mode: mode)
+      if !switching {
+        scheduleImmersiveResolution()
+      }
+      // When switching, the in-flight mode switch result completion schedules
+      // the resolution (success path) without blocking its checkmark.
+    }
   }
 
   private func applyFreshMode(_ mode: ListeningMode) {
@@ -453,6 +535,375 @@ final class AppModel {
       modeProductID = info.productID
     }
     modeUpdateSerial &+= 1
+  }
+
+  // MARK: Immersive Audio state machine (QC-14)
+
+  private func currentImmersivePathAndWrites() -> (ImmersivePath?, Bool) {
+    let path = capabilities?.immersivePath ?? immersiveAudioStatus.path
+    let writes = capabilities?.supportsImmersiveWrites ?? immersiveAudioStatus.writesEnabled
+    return (path, writes)
+  }
+
+  /// Clears/hides the Immersive control when the fresh mode is not Immersion.
+  /// Never sends a command.
+  private func clearImmersiveForNonImmersion(timestamp: Date) {
+    let (path, writes) = currentImmersivePathAndWrites()
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: path,
+      writesEnabled: writes,
+      effectiveState: .none,
+      reading: nil,
+      lastUpdated: timestamp,
+      isStale: false,
+      failure: nil,
+      pendingTarget: nil,
+      isSetting: false,
+      setFailure: nil
+    )
+    if case .ready(let info) = state {
+      immersiveProductID = info.productID
+    }
+    immersiveUpdateSerial &+= 1
+    immersiveEpoch &+= 1
+  }
+
+  /// Marks the currently-known Immersive setting stale while a read-only
+  /// resolution is in flight (prevents stale Still/Motion highlights).
+  private func prepareImmersiveForResolution(mode: ListeningMode) {
+    let (path, writes) = currentImmersivePathAndWrites()
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: path,
+      writesEnabled: writes,
+      effectiveState: mode == .immersion ? .presetImmersionUnresolved : .none,
+      reading: nil,
+      lastUpdated: immersiveAudioStatus.lastUpdated,
+      isStale: true,
+      failure: nil,
+      pendingTarget: nil,
+      isSetting: false,
+      setFailure: nil
+    )
+    if case .ready(let info) = state {
+      immersiveProductID = info.productID
+    }
+    immersiveUpdateSerial &+= 1
+  }
+
+  private func applyImmersiveResolution(_ resolution: ImmersiveModeResolution) {
+    let timestamp = now()
+    applyFreshMode(resolution.mode)
+    let writes = capabilities?.supportsImmersiveWrites ?? immersiveAudioStatus.writesEnabled
+    let effectiveState: ImmersiveEffectiveState
+    switch resolution.mode {
+    case .immersion:
+      if let spatial = resolution.reading?.effectiveSpatial {
+        effectiveState = .presetImmersion(spatial)
+      } else {
+        effectiveState = .presetImmersionUnresolved
+      }
+    case .liveModified:
+      if let spatial = resolution.resolvedModifiedSpatial {
+        effectiveState = .modifiedImmersion(spatial)
+      } else {
+        effectiveState = .none
+      }
+    default:
+      effectiveState = .none
+    }
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: resolution.path,
+      writesEnabled: writes,
+      effectiveState: effectiveState,
+      reading: resolution.reading,
+      lastUpdated: timestamp,
+      isStale: false,
+      failure: resolution.readFailure,
+      pendingTarget: nil,
+      isSetting: false,
+      setFailure: nil
+    )
+    if case .ready(let info) = state {
+      immersiveProductID = info.productID
+    }
+    immersiveUpdateSerial &+= 1
+  }
+
+  /// Read-only resolution assistant. Uses a fresh `31.3` + Immersive read via
+  /// the session; never writes. The caller must have prepared the status and
+  /// captured the expected serials.
+  private func resolveImmersiveState(
+    expectedGeneration: UInt64,
+    expectedProductID: UInt16,
+    expectedModeSerial: UInt64,
+    expectedImmersiveSerial: UInt64
+  ) async {
+    do {
+      let resolution = try await session.resolveImmersiveMode()
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        resolution.connectionGeneration == expectedGeneration,
+        modeUpdateSerial == expectedModeSerial,
+        immersiveUpdateSerial == expectedImmersiveSerial,
+        !listeningModeStatus.isSwitching,
+        activeImmersiveSetToken == nil,
+        immersiveAudioStatus.isSetting == false
+      else { return }
+      applyImmersiveResolution(resolution)
+    } catch {
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        modeUpdateSerial == expectedModeSerial,
+        immersiveUpdateSerial == expectedImmersiveSerial,
+        !listeningModeStatus.isSwitching,
+        activeImmersiveSetToken == nil,
+        immersiveAudioStatus.isSetting == false
+      else { return }
+      let (path, writes) = currentImmersivePathAndWrites()
+      immersiveAudioStatus = ImmersiveAudioStatus(
+        path: path,
+        writesEnabled: writes,
+        effectiveState: .none,
+        reading: nil,
+        lastUpdated: immersiveAudioStatus.lastUpdated,
+        isStale: true,
+        failure: ImmersiveAudioFailure.map(error),
+        pendingTarget: nil,
+        isSetting: false,
+        setFailure: nil
+      )
+      immersiveUpdateSerial &+= 1
+    }
+  }
+
+  /// Prepares, performs, and applies one read-only resolution while keeping
+  /// `isRefreshingImmersive` accurate. Can be awaited (mode refresh) or called
+  /// from a background task (push/switch triggers).
+  private func runImmersiveResolution(
+    expectedGeneration: UInt64,
+    expectedProductID: UInt16
+  ) async {
+    guard !isQuitting, case .ready(let current) = state,
+      current.productID == expectedProductID,
+      currentConnectionGeneration == expectedGeneration,
+      !listeningModeStatus.isSwitching,
+      activeImmersiveSetToken == nil,
+      !immersiveAudioStatus.isSetting,
+      !listeningModeStatus.isStale,
+      listeningModeStatus.failure == nil,
+      let mode = listeningModeStatus.mode,
+      mode == .immersion || mode == .liveModified
+    else { return }
+    prepareImmersiveForResolution(mode: mode)
+    let modeSerial = modeUpdateSerial
+    let immersiveSerial = immersiveUpdateSerial
+    immersiveResolutionInFlight += 1
+    isRefreshingImmersive = true
+    defer {
+      immersiveResolutionInFlight = max(0, immersiveResolutionInFlight - 1)
+      isRefreshingImmersive = immersiveResolutionInFlight > 0
+    }
+    await resolveImmersiveState(
+      expectedGeneration: expectedGeneration,
+      expectedProductID: expectedProductID,
+      expectedModeSerial: modeSerial,
+      expectedImmersiveSerial: immersiveSerial
+    )
+  }
+
+  private func scheduleImmersiveResolution() {
+    guard !isQuitting, case .ready(let info) = state,
+      !listeningModeStatus.isSwitching,
+      activeImmersiveSetToken == nil,
+      !immersiveAudioStatus.isSetting,
+      let mode = listeningModeStatus.mode,
+      mode == .immersion || mode == .liveModified
+    else { return }
+    prepareImmersiveForResolution(mode: mode)
+    let generation = currentConnectionGeneration
+    let productID = info.productID
+    Task { [weak self] in
+      await self?.runImmersiveResolution(
+        expectedGeneration: generation,
+        expectedProductID: productID
+      )
+    }
+  }
+
+  /// Guarded Still/Motion action. Refuses silently (no session call) when not
+  /// ready, not in effective Immersion, writes are gated off, a mode switch/
+  /// refresh is running, or another set is already in flight. The confirmed
+  /// setting changes only after the session confirms echo + read-back + mode.
+  func setImmersive(_ target: ImmersiveSpatialTarget) async {
+    guard !isQuitting, case .ready(let info) = state,
+      let capabilities, capabilities.immersivePath != .none,
+      capabilities.supportsImmersiveWrites,
+      !isRefreshingMode, !modeRefreshInFlight, !isRefreshingImmersive,
+      !listeningModeStatus.isSwitching,
+      activeImmersiveSetToken == nil,
+      !immersiveAudioStatus.isSetting,
+      !immersiveAudioStatus.isStale,
+      listeningModeStatus.failure == nil,
+      immersiveAudioStatus.failure == nil,
+      !listeningModeStatus.isStale,
+      let mode = listeningModeStatus.mode
+    else { return }
+
+    let effectiveImmersion: Bool
+    switch (mode, immersiveAudioStatus.effectiveState) {
+    case (.immersion, .presetImmersion), (.liveModified, .modifiedImmersion):
+      effectiveImmersion = true
+    default:
+      effectiveImmersion = false
+    }
+    guard effectiveImmersion else { return }
+
+    let token = UUID()
+    activeImmersiveSetToken = token
+    let rollback = immersiveAudioStatus
+    let expectedGeneration = currentConnectionGeneration
+    let expectedProductID = info.productID
+    let startEpoch = immersiveEpoch
+    defer {
+      if activeImmersiveSetToken == token {
+        activeImmersiveSetToken = nil
+      }
+      urlIntentEligibilityChanged()
+    }
+
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: rollback.path,
+      writesEnabled: rollback.writesEnabled,
+      effectiveState: rollback.effectiveState,
+      reading: rollback.reading,
+      lastUpdated: rollback.lastUpdated,
+      isStale: rollback.isStale,
+      failure: rollback.failure,
+      pendingTarget: target,
+      isSetting: true,
+      setFailure: nil
+    )
+    immersiveUpdateSerial &+= 1
+
+    do {
+      let result = try await session.setImmersive(target)
+      guard activeImmersiveSetToken == token, !isQuitting,
+        case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        result.connectionGeneration == expectedGeneration,
+        immersiveEpoch == startEpoch,
+        listeningModeStatus.isSwitching == false
+      else { return }
+      guard result.target == target,
+        result.confirmedSpatial == target.setting,
+        result.modeAfter == .immersion || result.modeAfter == .liveModified
+      else {
+        applyImmersiveSetFailure(
+          target: target,
+          failure: .malformedResponse,
+          rollback: rollback
+        )
+        return
+      }
+      if let modeProductID, modeProductID != current.productID {
+        listeningModeStatus = .empty
+        self.modeProductID = nil
+      }
+      applyFreshMode(result.modeAfter)
+      modeProductID = current.productID
+      let effective: ImmersiveEffectiveState =
+        result.modeAfter == .liveModified
+        ? .modifiedImmersion(target.setting)
+        : .presetImmersion(target.setting)
+      let (path, writes) = currentImmersivePathAndWrites()
+      immersiveAudioStatus = ImmersiveAudioStatus(
+        path: path ?? result.path,
+        writesEnabled: writes,
+        effectiveState: effective,
+        reading: result.readingAfter,
+        lastUpdated: now(),
+        isStale: false,
+        failure: nil,
+        pendingTarget: nil,
+        isSetting: false,
+        setFailure: nil
+      )
+      immersiveProductID = current.productID
+      immersiveUpdateSerial &+= 1
+    } catch {
+      guard activeImmersiveSetToken == token, !isQuitting,
+        case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration,
+        immersiveEpoch == startEpoch
+      else { return }
+      applyImmersiveSetFailure(
+        target: target,
+        failure: ImmersiveAudioFailure.map(error),
+        rollback: rollback
+      )
+    }
+  }
+
+  private func applyImmersiveSetFailure(
+    target: ImmersiveSpatialTarget,
+    failure: ImmersiveAudioFailure,
+    rollback: ImmersiveAudioStatus
+  ) {
+    let (path, writes) = currentImmersivePathAndWrites()
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: path ?? rollback.path,
+      writesEnabled: writes,
+      effectiveState: rollback.effectiveState,
+      reading: rollback.reading,
+      lastUpdated: rollback.lastUpdated,
+      isStale: rollback.isStale,
+      failure: rollback.failure,
+      pendingTarget: nil,
+      isSetting: false,
+      setFailure: ImmersiveAudioSetFailure(target: target, failure: failure)
+    )
+    immersiveUpdateSerial &+= 1
+  }
+
+  /// Re-attempts the last failed Immersive target when retryable and ready.
+  func retryImmersiveSet() async {
+    guard !isQuitting, case .ready = state,
+      let failure = immersiveAudioStatus.setFailure,
+      failure.isRetryable,
+      !immersiveAudioStatus.isSetting,
+      activeImmersiveSetToken == nil,
+      !listeningModeStatus.isSwitching,
+      !isRefreshingMode, !modeRefreshInFlight, !isRefreshingImmersive
+    else { return }
+    await setImmersive(failure.target)
+  }
+
+  /// Dismisses the inline Immersive Audio error row, keeping the confirmed
+  /// selection and any other state intact.
+  func dismissImmersiveError() {
+    guard immersiveAudioStatus.setFailure != nil else { return }
+    let current = immersiveAudioStatus
+    immersiveAudioStatus = ImmersiveAudioStatus(
+      path: current.path,
+      writesEnabled: current.writesEnabled,
+      effectiveState: current.effectiveState,
+      reading: current.reading,
+      lastUpdated: current.lastUpdated,
+      isStale: current.isStale,
+      failure: current.failure,
+      pendingTarget: current.pendingTarget,
+      isSetting: current.isSetting,
+      setFailure: nil
+    )
+    immersiveUpdateSerial &+= 1
+  }
+
+  func cancelImmersiveError() {
+    dismissImmersiveError()
   }
 
   // MARK: Battery refresh
@@ -521,7 +972,9 @@ final class AppModel {
   /// confirms the mode).
   func refreshMode() async {
     guard !isQuitting, case .ready = state else { return }
-    guard !listeningModeStatus.isSwitching else { return }
+    guard !listeningModeStatus.isSwitching, activeImmersiveSetToken == nil,
+      !immersiveAudioStatus.isSetting
+    else { return }
     if modeRefreshInFlight {
       modeRefreshQueued = true
       return
@@ -540,7 +993,9 @@ final class AppModel {
     while true {
       modeRefreshQueued = false
       guard !isQuitting, case .ready(let info) = state,
-        !listeningModeStatus.isSwitching
+        !listeningModeStatus.isSwitching,
+        activeImmersiveSetToken == nil,
+        !immersiveAudioStatus.isSetting
       else { break }
       let expectedGeneration = currentConnectionGeneration
       let startSerial = modeUpdateSerial
@@ -551,7 +1006,9 @@ final class AppModel {
           currentConnectionGeneration == expectedGeneration,
           result.connectionGeneration == expectedGeneration,
           modeUpdateSerial == startSerial,
-          !listeningModeStatus.isSwitching
+          !listeningModeStatus.isSwitching,
+          activeImmersiveSetToken == nil,
+          !immersiveAudioStatus.isSetting
         else {
           if modeRefreshQueued { continue }
           break
@@ -561,11 +1018,26 @@ final class AppModel {
           self.modeProductID = nil
         }
         applyFreshMode(result.mode)
+        modeProductID = current.productID
+        switch result.mode {
+        case .immersion, .liveModified:
+          // Resolve read-only Immersive state within the same refresh so the
+          // panel never shows stale Still/Motion highlights. Resolution uses
+          // its own single serialized withLink (fresh 31.3 + Immersive GET).
+          await runImmersiveResolution(
+            expectedGeneration: expectedGeneration,
+            expectedProductID: info.productID
+          )
+        default:
+          clearImmersiveForNonImmersion(timestamp: now())
+        }
       } catch {
         guard !isQuitting, case .ready(let current) = state,
           current.productID == info.productID,
           currentConnectionGeneration == expectedGeneration,
-          !listeningModeStatus.isSwitching
+          !listeningModeStatus.isSwitching,
+          activeImmersiveSetToken == nil,
+          !immersiveAudioStatus.isSetting
         else {
           if modeRefreshQueued { continue }
           break
@@ -574,6 +1046,9 @@ final class AppModel {
           listeningModeStatus = listeningModeStatus.markedStale(
             failure: ListeningModeFailure.map(error)
           )
+          immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: nil)
+          immersiveUpdateSerial &+= 1
+          immersiveEpoch &+= 1
         }
       }
       if !modeRefreshQueued { break }
@@ -601,6 +1076,11 @@ final class AppModel {
   ) async -> Bool {
     guard !isQuitting, case .ready(let info) = state else { return false }
     guard !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight else {
+      return false
+    }
+    guard activeImmersiveSetToken == nil, !immersiveAudioStatus.isSetting,
+      !isRefreshingImmersive
+    else {
       return false
     }
     defer { urlIntentEligibilityChanged() }
@@ -675,6 +1155,14 @@ final class AppModel {
       }
       applyFreshMode(result.mode)
       modeProductID = current.productID
+      switch result.mode {
+      case .immersion, .liveModified:
+        // A mode switch to Immersion triggers a read-only Immersive
+        // resolution after confirmation without blocking the mode checkmark.
+        scheduleImmersiveResolution()
+      default:
+        clearImmersiveForNonImmersion(timestamp: now())
+      }
       return true
     } catch {
       guard !isQuitting, case .ready(let current) = state,
@@ -827,6 +1315,9 @@ final class AppModel {
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
+    immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
+    immersiveUpdateSerial &+= 1
+    immersiveEpoch &+= 1
   }
 
   /// Explicit user disconnect: cancels discovery/connect/backoff and closes the
@@ -838,6 +1329,9 @@ final class AppModel {
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
+    immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
+    immersiveUpdateSerial &+= 1
+    immersiveEpoch &+= 1
   }
 
   /// App activation hook. Returning from System Settings after toggling
@@ -871,6 +1365,7 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    immersiveEpoch &+= 1
     await session.shutdown()
   }
 
@@ -881,6 +1376,7 @@ final class AppModel {
     isQuitting = true
     cancelDebouncedPanelRefresh()
     clearPendingURLModeIntent()
+    immersiveEpoch &+= 1
     await session.shutdown()
     terminator()
   }
@@ -1040,7 +1536,9 @@ final class AppModel {
   private func urlIntentEligibilityChanged() {
     guard !isQuitting, pendingURLModeIntent != nil, urlModeTask == nil,
       case .ready = state,
-      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight,
+      activeImmersiveSetToken == nil, !immersiveAudioStatus.isSetting,
+      !isRefreshingImmersive
     else { return }
     schedulePendingURLModeIntent()
   }
@@ -1048,7 +1546,9 @@ final class AppModel {
   private func schedulePendingURLModeIntent() {
     guard !isQuitting, pendingURLModeIntent != nil, urlModeTask == nil,
       case .ready = state,
-      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight,
+      activeImmersiveSetToken == nil, !immersiveAudioStatus.isSetting,
+      !isRefreshingImmersive
     else { return }
     urlModeTask = Task { [weak self] in
       await self?.runPendingURLModeIntent()
@@ -1061,7 +1561,9 @@ final class AppModel {
       urlIntentEligibilityChanged()
     }
     guard !isQuitting, let intent = pendingURLModeIntent, case .ready = state,
-      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight,
+      activeImmersiveSetToken == nil, !immersiveAudioStatus.isSetting,
+      !isRefreshingImmersive
     else { return }
     let executed = await attemptListeningModeSelection(intent.preset, announce: intent.announce)
     if executed, pendingURLModeIntent?.token == intent.token {

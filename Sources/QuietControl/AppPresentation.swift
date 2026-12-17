@@ -914,6 +914,8 @@ struct ListeningModeBannerPresentation: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
     /// `0xFF` live-modified or unknown/non-preset index.
     case modified
+    /// `0xFF` resolved read-only to modified Immersion Still/Motion (QC-14).
+    case modifiedImmersion
     /// Cinema (`3`) or a custom slot (`4...10`): neutral note, no highlight.
     case otherPreset
   }
@@ -970,7 +972,8 @@ struct ListeningModePresentation: Equatable, Sendable {
   static func make(
     status: ListeningModeStatus,
     isReady: Bool,
-    isRefreshing: Bool
+    isRefreshing: Bool,
+    immersive: ImmersiveAudioStatus = .empty
   ) -> ListeningModePresentation {
     let freshAvailable = isReady && !status.isStale && status.failure == nil
     let isUnavailable = !isReady || status.isStale || status.failure != nil
@@ -1027,7 +1030,25 @@ struct ListeningModePresentation: Equatable, Sendable {
       switch mode {
       case .quiet, .aware, .immersion:
         return nil
-      case .liveModified, .unknown(_):
+      case .liveModified:
+        if !immersive.isStale,
+          case .modifiedImmersion(let setting) = immersive.effectiveState
+        {
+          let settingTitle = setting == .motion ? L10n.immersiveMotion : L10n.immersiveStill
+          return ListeningModeBannerPresentation(
+            kind: .modifiedImmersion,
+            text: L10n.immersiveModifiedBanner(settingTitle),
+            systemImage: "waveform",
+            accessibilityIdentifier: "immersive.modifiedBanner"
+          )
+        }
+        return ListeningModeBannerPresentation(
+          kind: .modified,
+          text: L10n.listeningModeModifiedBanner,
+          systemImage: "exclamationmark.triangle",
+          accessibilityIdentifier: "mode.banner"
+        )
+      case .unknown(_):
         return ListeningModeBannerPresentation(
           kind: .modified,
           text: L10n.listeningModeModifiedBanner,
@@ -1178,6 +1199,348 @@ struct ListeningModePresentation: Equatable, Sendable {
       L10n.listeningModeFailureMismatched(requested: Int(requested), actual: Int(actual))
     case .failed(let detail):
       L10n.listeningModeFailureFailed(detail)
+    }
+  }
+}
+
+// MARK: - Immersive Audio (QC-14)
+
+struct ImmersiveModifiedBannerPresentation: Equatable, Sendable {
+  let text: String
+  let systemImage: String
+  let accessibilityIdentifier: String
+}
+
+struct ImmersiveSegmentPresentation: Equatable, Sendable {
+  let target: ImmersiveSpatialTarget
+  let title: String
+  let systemImage: String
+  /// Confirmed selection styling only for the last confirmed hardware setting.
+  let isConfirmed: Bool
+  /// Spinner shown on the in-flight target segment.
+  let isPending: Bool
+  let isEnabled: Bool
+  let accessibilityLabel: String
+  let accessibilityIdentifier: String
+  let pendingIdentifier: String
+
+  var showsPendingSpinner: Bool { isPending }
+}
+
+struct ImmersiveErrorPresentation: Equatable, Sendable {
+  let message: String
+  let detail: String?
+  let targetTitle: String?
+  let retryTitle: String
+  let cancelTitle: String
+  let showsRetry: Bool
+  let isRetryEnabled: Bool
+  let showsCancel: Bool
+  let accessibilityIdentifier: String
+  let retryIdentifier: String
+  let cancelIdentifier: String
+}
+
+/// Pure Immersive Audio control presentation derived from
+/// `ImmersiveAudioStatus`, the listening-mode status, and capabilities.
+///
+/// Visibility/truthfulness rules:
+/// - The Still | Motion control is visible only when Immersion is the fresh
+///   effective mode: preset Immersion (2), or `0xFF` resolved read-only to
+///   modified Immersion. Quiet/Aware/Cinema/custom/unknown and unresolved
+///   `0xFF` hide the control (the generic modified banner stays for `0xFF`).
+/// - Unverified/disabled write profiles and unknown `.none` products show a
+///   disabled control with the localized “Immersive Audio unavailable” copy
+///   and never issue a write.
+/// - Only the confirmed spatial setting is marked selected; a pending target
+///   shows a spinner and disables both segments until confirmation.
+/// - A set failure rolls back to the previous confirmed selection and adds an
+///   inline Retry/Cancel row; guard/device rejections, unconfirmed
+///   echo/read-back/mode changes, and unavailable profiles map to the spec copy.
+struct ImmersiveAudioPresentation: Equatable, Sendable {
+  let title: String
+  let isVisible: Bool
+  let isEnabled: Bool
+  let isModifiedImmersion: Bool
+  let confirmedSetting: SpatialAudioSetting?
+  let pendingTarget: ImmersiveSpatialTarget?
+  let isSetting: Bool
+  let showsLoading: Bool
+  let unavailableText: String?
+  let modifiedBanner: ImmersiveModifiedBannerPresentation?
+  let still: ImmersiveSegmentPresentation
+  let motion: ImmersiveSegmentPresentation
+  let error: ImmersiveErrorPresentation?
+  let accessibilityLabel: String
+  let accessibilityIdentifier: String
+  let unavailableIdentifier: String
+
+  static func make(
+    status: ImmersiveAudioStatus,
+    listening: ListeningModeStatus,
+    capabilities: DeviceCapabilities?,
+    isReady: Bool,
+    isSwitching: Bool,
+    isRefreshing: Bool
+  ) -> ImmersiveAudioPresentation {
+    let freshMode: ListeningMode? = {
+      guard isReady, !listening.isStale, listening.failure == nil else { return nil }
+      return listening.mode
+    }()
+
+    let path = capabilities?.immersivePath ?? status.path ?? .none
+    let writesEnabled = capabilities?.supportsImmersiveWrites ?? status.writesEnabled
+    let modeFreshAvailable = freshMode != nil && !isSwitching
+
+    var isVisible = false
+    var confirmedSetting: SpatialAudioSetting?
+    var isModified = false
+
+    if case .immersion = freshMode {
+      isVisible = true
+      if !status.isStale, case .presetImmersion(let setting) = status.effectiveState {
+        confirmedSetting = setting
+      }
+    } else if freshMode == .liveModified {
+      isModified = true
+      if !status.isStale, case .modifiedImmersion(let setting) = status.effectiveState,
+        path != .none
+      {
+        isVisible = true
+        confirmedSetting = setting
+      }
+    }
+
+    if !isVisible {
+      return ImmersiveAudioPresentation(
+        title: L10n.immersiveTitle,
+        isVisible: false,
+        isEnabled: false,
+        isModifiedImmersion: false,
+        confirmedSetting: nil,
+        pendingTarget: nil,
+        isSetting: false,
+        showsLoading: false,
+        unavailableText: nil,
+        modifiedBanner: nil,
+        still: hiddenSegment(.still),
+        motion: hiddenSegment(.motion),
+        error: nil,
+        accessibilityLabel: L10n.immersiveTitle,
+        accessibilityIdentifier: "section.immersiveAudio",
+        unavailableIdentifier: "immersive.unavailable"
+      )
+    }
+
+    let profileWritable = path != .none && writesEnabled
+    let hasResult = status.isStale == false
+    let hasReadFailure = status.failure != nil
+    let unavailable: Bool = {
+      if !profileWritable { return true }
+      if hasReadFailure { return true }
+      // Preset Immersion with a resolved read is available; unresolved
+      // without a recorded failure while resolution is running is loading.
+      return false
+    }()
+    let unavailableText: String? = {
+      guard unavailable else { return nil }
+      if !profileWritable || path == .none || hasReadFailure {
+        return L10n.immersiveUnavailable
+      }
+      return nil
+    }()
+
+    let isRefreshAffecting = isRefreshing || isSwitching
+    let canInteract =
+      modeFreshAvailable && profileWritable && !unavailable && hasResult
+      && confirmedSetting != nil && status.effectiveState != .presetImmersionUnresolved
+      && !status.isSetting && !isRefreshAffecting && isVisible
+
+    let pendingTarget = status.isSetting ? status.pendingTarget : nil
+
+    func segment(_ target: ImmersiveSpatialTarget) -> ImmersiveSegmentPresentation {
+      let label = target == .still ? L10n.immersiveStill : L10n.immersiveMotion
+      let isConfirmed = confirmedSetting == target.setting
+        && !(status.isSetting && pendingTarget == target)
+      let isPending = pendingTarget == target
+      let stateText: String
+      if isPending {
+        stateText = L10n.immersiveSegmentSwitching
+      } else if isConfirmed {
+        stateText = L10n.immersiveSegmentSelected
+      } else {
+        stateText = L10n.immersiveSegmentNotSelected
+      }
+      return ImmersiveSegmentPresentation(
+        target: target,
+        title: label,
+        systemImage: target == .still ? "waveform.path" : "waveform.path.ecg",
+        isConfirmed: isConfirmed,
+        isPending: isPending,
+        isEnabled: canInteract && !status.isSetting,
+        accessibilityLabel: L10n.immersiveSegmentAccessibility(
+          label: label, state: stateText),
+        accessibilityIdentifier: "immersive.segment.\(target.identifier)",
+        pendingIdentifier: "immersive.pending.\(target.identifier)"
+      )
+    }
+
+    let still = segment(.still)
+    let motion = segment(.motion)
+
+    let modifiedBanner: ImmersiveModifiedBannerPresentation? = {
+      guard isModified, let confirmedSetting else { return nil }
+      let title = confirmedSetting == .motion ? L10n.immersiveMotion : L10n.immersiveStill
+      return ImmersiveModifiedBannerPresentation(
+        text: L10n.immersiveModifiedBanner(title),
+        systemImage: "waveform",
+        accessibilityIdentifier: "immersive.modifiedBanner"
+      )
+    }()
+
+    let error: ImmersiveErrorPresentation? = {
+      guard let setFailure = status.setFailure else { return nil }
+      let targetTitle = setFailure.target == .still ? L10n.immersiveStill : L10n.immersiveMotion
+      let message = message(for: setFailure.failure)
+      let detail = L10n.immersiveErrorDetail(
+        target: targetTitle,
+        reason: failureDescription(setFailure.failure)
+      )
+      let retryEnabled =
+        isReady && isVisible && profileWritable && !unavailable && !status.isSetting
+        && !isSwitching && !isRefreshing && setFailure.isRetryable
+      return ImmersiveErrorPresentation(
+        message: message,
+        detail: detail,
+        targetTitle: targetTitle,
+        retryTitle: L10n.immersiveRetryButton,
+        cancelTitle: L10n.immersiveCancelButton,
+        showsRetry: true,
+        isRetryEnabled: retryEnabled,
+        showsCancel: true,
+        accessibilityIdentifier: "immersive.error",
+        retryIdentifier: "immersive.retryButton",
+        cancelIdentifier: "immersive.cancelButton"
+      )
+    }()
+
+    let selectedTitle: String? = confirmedSetting.flatMap { setting in
+      switch setting {
+      case .still: L10n.immersiveStill
+      case .motion: L10n.immersiveMotion
+      case .off, .unsupported: nil
+      }
+    }
+    let summary: String
+    if let error {
+      summary = error.message
+    } else if let unavailableText {
+      summary = unavailableText
+    } else if let selectedTitle {
+      summary = selectedTitle
+    } else {
+      summary = L10n.immersiveStill
+    }
+
+    return ImmersiveAudioPresentation(
+      title: L10n.immersiveTitle,
+      isVisible: true,
+      isEnabled: canInteract && !status.isSetting,
+      isModifiedImmersion: isModified,
+      confirmedSetting: confirmedSetting,
+      pendingTarget: pendingTarget,
+      isSetting: status.isSetting,
+      showsLoading: isRefreshAffecting || (status.isStale && !unavailable),
+      unavailableText: unavailableText,
+      modifiedBanner: modifiedBanner,
+      still: still,
+      motion: motion,
+      error: error,
+      accessibilityLabel: L10n.immersiveSectionAccessibility(summary),
+      accessibilityIdentifier: "section.immersiveAudio",
+      unavailableIdentifier: "immersive.unavailable"
+    )
+  }
+
+  private static func hiddenSegment(_ target: ImmersiveSpatialTarget)
+    -> ImmersiveSegmentPresentation
+  {
+    let label = target == .still ? L10n.immersiveStill : L10n.immersiveMotion
+    return ImmersiveSegmentPresentation(
+      target: target,
+      title: label,
+      systemImage: target == .still ? "waveform.path" : "waveform.path.ecg",
+      isConfirmed: false,
+      isPending: false,
+      isEnabled: false,
+      accessibilityLabel: L10n.immersiveSegmentAccessibility(
+        label: label, state: L10n.immersiveSegmentNotSelected),
+      accessibilityIdentifier: "immersive.segment.\(target.identifier)",
+      pendingIdentifier: "immersive.pending.\(target.identifier)"
+    )
+  }
+
+  static func message(for failure: ImmersiveAudioFailure) -> String {
+    switch failure {
+    case .notInImmersion, .autoCNCActive, .invalidTarget, .deviceError, .protocolError:
+      return L10n.immersiveRejected
+    case .unsupportedPath, .writesDisabled, .notReady:
+      return L10n.immersiveUnavailable
+    case .timeout, .busy, .disconnected, .cancelled, .invalidPayloadLength,
+      .unsupportedSpatialValue, .malformedResponse, .echoMismatch, .readBackMismatch,
+      .protectedFieldChanged, .modeChangedUnexpectedly, .unexpectedResponse, .failed:
+      return L10n.immersiveUnconfirmed
+    }
+  }
+
+  static func failureDescription(_ failure: ImmersiveAudioFailure) -> String {
+    switch failure {
+    case .notReady:
+      return L10n.immersiveFailureNotReady
+    case .disconnected:
+      return L10n.immersiveFailureDisconnected
+    case .cancelled:
+      return L10n.immersiveFailureCancelled
+    case .timeout:
+      return L10n.immersiveFailureTimeout
+    case .busy:
+      return L10n.immersiveFailureBusy
+    case .unsupportedPath:
+      return L10n.immersiveFailureUnsupportedPath
+    case .writesDisabled:
+      return L10n.immersiveFailureWritesDisabled
+    case .notInImmersion:
+      return L10n.immersiveFailureNotInImmersion
+    case .autoCNCActive(let value):
+      return L10n.immersiveFailureAutoCNC(Int(value))
+    case .invalidTarget(let value):
+      return L10n.immersiveFailureInvalidTarget(Int(value))
+    case .invalidPayloadLength(let field, let expected, let actual):
+      return L10n.immersiveFailureInvalidPayloadLength(
+        field: field, actual: actual, expected: expected)
+    case .unsupportedSpatialValue(let value):
+      return L10n.immersiveFailureUnsupportedSpatial(Int(value))
+    case .malformedResponse:
+      return L10n.immersiveFailureMalformedResponse
+    case .echoMismatch:
+      return L10n.immersiveFailureEchoMismatch
+    case .readBackMismatch(let expected, let actual):
+      return L10n.immersiveFailureReadBackMismatch(
+        expected: expected.label, actual: actual.label)
+    case .protectedFieldChanged(let field, let expected, let actual):
+      return L10n.immersiveFailureProtectedField(
+        field: field, expected: Int(expected), actual: Int(actual))
+    case .modeChangedUnexpectedly(let expected, let actual):
+      _ = expected
+      return L10n.immersiveFailureModeChanged(actual.label)
+    case .deviceError(let detail):
+      return L10n.immersiveFailureDeviceError(detail)
+    case .protocolError(let detail):
+      return L10n.immersiveFailureProtocolError(detail)
+    case .unexpectedResponse(let detail):
+      return L10n.immersiveFailureUnexpectedResponse(detail)
+    case .failed(let detail):
+      return L10n.immersiveFailureFailed(detail)
     }
   }
 }

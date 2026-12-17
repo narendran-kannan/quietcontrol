@@ -411,8 +411,13 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   #expect(row(harness.model.listeningMode, .immersion).isConfirmed)
   #expect(row(harness.model.listeningMode, .quiet).isConfirmed == false)
   let packets = await headphone.sentPackets()
-  #expect(packets.filter { $0.operator == .get }.count == 1)
+  // QC-14: refreshing into Immersion also performs a read-only resolution
+  // (fresh 31.3 GET + 5.15 GET), for three read-only GETs total.
+  #expect(packets.filter { $0.operator == .get }.count == 3)
+  #expect(packets.contains { $0.address == BmapRequests.currentModeAddress && $0.operator == .get })
+  #expect(packets.contains { $0.address == BmapRequests.spatialGen1Address && $0.operator == .get })
   #expect(packets.filter { $0.operator == .start }.count == 0)
+  #expect(packets.allSatisfy { $0.operator == .get })
 
   await harness.model.panelDidDisappear()
   await harness.model.quit()

@@ -26,6 +26,10 @@ public struct SessionConfiguration: Equatable, Sendable {
   public var idleTimeout: Duration
   public var reconnectBaseDelay: Duration
   public var reconnectMaxDelay: Duration
+  /// Per-request timeout for read-only Immersive reads/resolution (QC-14).
+  public var immersiveReadTimeout: Duration
+  /// Timeout for a guarded Immersive SETGET write step (QC-14).
+  public var immersiveWriteTimeout: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -37,7 +41,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     drainWindow: Duration = .milliseconds(50),
     idleTimeout: Duration = .seconds(45),
     reconnectBaseDelay: Duration = .seconds(1),
-    reconnectMaxDelay: Duration = .seconds(30)
+    reconnectMaxDelay: Duration = .seconds(30),
+    immersiveReadTimeout: Duration = .seconds(4),
+    immersiveWriteTimeout: Duration = .seconds(4)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -49,6 +55,8 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.idleTimeout = idleTimeout
     self.reconnectBaseDelay = reconnectBaseDelay
     self.reconnectMaxDelay = reconnectMaxDelay
+    self.immersiveReadTimeout = immersiveReadTimeout
+    self.immersiveWriteTimeout = immersiveWriteTimeout
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

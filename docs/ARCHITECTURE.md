@@ -80,6 +80,95 @@ APFS).
   `MenuBarLabelView` reads the observable `AppModel`, so it updates with state/battery
   changes; evaluating it performs no CoreBluetooth work.
 
+## Immersive Audio (QC-14)
+
+- **Capability/write profile:** `DeviceCapabilities` carries `immersivePath`
+  (`5.15` Gen 1 / `31.10` Gen 2+Earbuds 2 / `.none`), `immersiveWriteProfile`
+  (`.none`, `.spatialAudio5_15`, `.audioModesSettings31_10`),
+  `immersiveWritesEnabled` (per-profile gate), and derived
+  `supportsImmersiveWrites`/`supportsImmersiveRead`. Base policy:
+  `0x4066` Gen 1 has guarded `5.15` writes enabled by default so hardware
+  verification can exercise the path (still marked hardware-needed);
+  `0x4082` Gen 2 and `0x4062` Earbuds 2 have `31.10` writes **disabled by
+  default** because guarded `31.10` writes are unverified on available hardware
+  (read-only resolution/display remains allowed); unknown products are
+  `.none`/read-only. `DeviceCapabilityOverride(immersiveWritesEnabled:)` (and
+  `immersiveWriteProfile`/`immersivePath`) is the documented test/future
+  hardware-verification override; a profile/path mismatch never enables writes.
+  `HeadphoneSession.snapshot().capabilities` exposes this typed profile so the
+  app/UI never hard-codes product IDs.
+- **Controller/transport:** `ImmersiveAudio.swift` defines typed
+  `ImmersiveSpatialTarget` (Still/Motion only; Off/unsupported are not
+  constructible), `ImmersiveAudioFailure` (capability/path/writes-disabled,
+  not-in-Immersion, autoCNC, invalid target/payload/spatial, echo/read-back/
+  protected-field/mode-changed, device/protocol/timeout/disconnected/notReady/
+  busy/cancelled; maps `BmapLinkError`/`BmapDecodeError`/guard errors at the
+  session boundary), `ImmersiveAudioReadResult`, `ImmersiveModeResolution`,
+  `ImmersiveAudioSetResult`, `ImmersiveAudioStatus`, and
+  `ImmersiveAudioController`. `HeadphoneSession` wraps controller sequences in a
+  single serialized `withLink` closure (`withLink` closures are FIFO-gated so
+  another request cannot interleave between mode check, Immersive read, SETGET,
+  read-back, and post-write mode check).
+- **Read/resolve:** `readImmersive()` issues only `5.15`/`31.10` GET and strictly
+  validates the payload (`5.15` exactly one byte 0/1/2 via
+  `Gen1SpatialValidator.validate(payload:)`; `31.10` exactly five bytes via
+  `AudioModesSettings(payload:)` with supported spatial; empty/short/unknown is a
+  typed failure, never guessed). `resolveImmersiveMode()` runs one fresh
+  read-only `31.3` GET plus, only for mode `2` or `0xFF`, one read-only
+  Immersive GET; Quiet/Aware/Cinema/custom/unknown return the mode with no
+  Immersive read. `0xFF` resolves to modified Immersion Still/Motion only when a
+  supported path read yields Still/Motion; Off/unknown/unsupported/failure/
+  missing path remain unresolved (never a confirmed preset). No SETGET/START is
+  ever sent by read/resolve.
+- **Guarded set:** `setImmersive(_:)` accepts only `.still`/`.motion` and runs
+  everything in one serialized `withLink`: fresh `31.3` (plus read-only `0xFF`
+  resolution), fresh Immersive read, guarded SETGET with exact echo, read-back
+  verification, and post-write `31.3` verification. Refuses before any write
+  unless capability path/profile writes are enabled, effective mode is
+  Immersion (preset `2` or `0xFF` resolved Still/Motion), and (Gen 2)
+  `autoCNC == 0`. Gen 2 builds the target only with
+  `original.replacingSpatial(target)` and validates via
+  `AudioModesSettingsWriteGuard`/`setGetRequest` (never
+  `unsafeSetGetLiveSettings`), preserves all four sibling bytes, verifies the
+  exact five-byte echo, then verifies read-back spatial == target and
+  `cnc`/`autoCNC`/`windBlock`/`anc` exactly equal the pre-write tuple. Gen 1
+  uses validated `BmapRequests.setGetSpatialGen1` (five-byte wire tuple),
+  expects `[target]` echo, and verifies read-back `5.15 == target`. Starting from
+  preset Immersion requires `31.3` to remain `2` (detach to `0xFF`/other is an
+  error); starting from resolved `0xFF` accepts staying `0xFF` or becoming `2`
+  only when Immersion stays effective with the verified target. Failures are
+  typed with no fallback/retry write; concurrent set calls reject `.busy`.
+- **App state/UI:** `AppModel.immersiveAudioStatus` mirrors path/writesEnabled,
+  effective state (`.none`, `.presetImmersion(Off/Still/Motion)`,
+  `.presetImmersionUnresolved`, `.modifiedImmersion(Still/Motion)`), freshness,
+  pending target, set failure/retryability. It resolves read-only on
+  ready/reconnect/panel open/mode refresh/mode switch success/mode push (stale
+  generations/out-of-order results/product changes/disconnects are ignored or
+  cleared), clears/hides on non-Immersion modes, and merges `0xFF` resolved
+  Still/Motion into the Listening Mode banner (“Modified — Immersive
+  (Still/Motion)”; preset rows stay unhighlighted). `ImmersiveAudioPresentation` +
+  `ImmersiveAudioControlView` render a Still | Motion segmented control under
+  Listening Mode only for effective Immersion (preset `2` or merged `0xFF`),
+  disabled with localized “Immersive Audio unavailable” for gated/unsupported
+  profiles (zero writes), pending spinner/disabled segments until confirmed
+  read-back, inline Retry/Cancel error rows with spec copy (“Change rejected. Try
+  again.”, “Couldn't confirm immersive audio”, “Immersive Audio unavailable”),
+  and accessibility identifiers (`section.immersiveAudio`,
+  `immersive.segment.still/motion`, `immersive.pending.still/motion`,
+  `immersive.error`, `immersive.retryButton`, `immersive.cancelButton`,
+  `immersive.modifiedBanner`, `immersive.unavailable`).
+- **Tests:** `ImmersiveAudioSessionTests` cover capability/profile defaults and
+  overrides; Gen 1 strict read valid/invalid/empty/short/unknown/error/timeout;
+  read-only `resolve` matrix incl. `0xFF` Off/unknown/unsupported; Gen 1 exact
+  SETGET bytes/read-back/mode checks; all refusal/echo/ignore/read-back/mode/
+  protected-field/error/timeout failure paths with no fallback writes; Gen 2
+  guarded tuple preservation (ANC/autoCNC/CNC/wind), default gating, override
+  enabling, `0xFF` writes, single-flight, shutdown/disconnect. App/presentation
+  tests cover live VirtualHeadphone flows, 0xFF merged banner, gated/unknown
+  unavailable state, pending/rollback/Retry/Cancel, mode changes/pushes,
+  reconnect/product/stale-generation guards, presentation visibility/pending/
+  error/copy mapping, and new localized strings.
+
 ## Listening modes (QC-12)
 
 - **Read/push transport:** `HeadphoneSession.readMode()` runs a read-only `31.3` GET

@@ -59,9 +59,10 @@ case-insensitive APFS, `quietcontrol` and `QuietControl` cannot coexist as two f
 `Contents/MacOS`).
 
 The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
-listening modes, and QC-13 Launch at Login / About / URL / CLI integration. An AppKit
-status item (same template headphones glyph, optional low-battery warning glyph, and
-fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
+listening modes, QC-13 Launch at Login / About / URL / CLI integration, and QC-14
+Immersive Audio Still/Motion with guarded writes and read-only `0xFF` resolution. An
+AppKit status item (same template headphones glyph, optional low-battery warning glyph,
+and fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
 replaces SwiftUI's `MenuBarExtra` so `quietcontrol://status` and the CLI `show` command
 can programmatically open and focus the panel. The header is bound to `HeadphoneSession`
 showing device identity, explicit connection/reconnect/error copy, and a `2.2` battery
@@ -71,14 +72,63 @@ Quiet (“Full noise cancellation”), Aware (“Hear your surroundings”), and
 with-Retry-and-Cancel states, and switches with `31.3` START `[0/1/2, 0]` confirmed only
 by a matching RESULT or one bounded read-back GET. Live-modified `0xFF`/unknown indices
 show “Current mode was changed on the headphones” without highlighting a preset;
-Cinema/custom show a neutral current-mode note. Clearly-marked placeholder sections
-remain for Sound and Audio Sources. The footer has a real Launch at Login toggle with
-state detail/approval/error handling and an “Open Login Items Settings” button when
-needed, plus repository, version, About (with non-affiliation/MIT copy and an
-Acknowledgements link to `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or
-audio calls at launch; `CBCentralManager` is created lazily only when the panel opens
-and the session connects. Battery reads are read-only `2.2` GETs; unknown (`0xFF`)
-readings show `—`, never `0%`.
+Cinema/custom show a neutral current-mode note. When Immersion is the effective mode,
+a Still | Motion control appears under Listening Mode; `0xFF` resolved read-only to
+Still/Motion merges into “Modified — Immersive (Still/Motion)” without highlighting a
+preset. Clearly-marked placeholder sections remain for Sound and Audio Sources. The
+footer has a real Launch at Login toggle with state detail/approval/error handling and
+an “Open Login Items Settings” button when needed, plus repository, version, About
+(with non-affiliation/MIT copy and an Acknowledgements link to
+`THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
+`CBCentralManager` is created lazily only when the panel opens and the session connects.
+Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`, never `0%`.
+
+### Immersive Audio (QC-14)
+
+Immersive Audio uses per-device protocol profiles resolved from the read-only `0.3`
+product ID + `0.5` firmware capabilities snapshot:
+
+| Product | Path | Guarded write profile | Default writes |
+|---|---|---|---|
+| QC Ultra Headphones Gen 1 (`0x4066`) | `5.15` spatial | `.spatialAudio5_15` | **enabled** (guarded, hardware-verification pending) |
+| QC Ultra Headphones Gen 2 (`0x4082`) | `31.10` live settings | `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution still works) |
+| QC Ultra Earbuds 2 (`0x4062`) | `31.10` live settings | `.audioModesSettings31_10` | **disabled by default** (unverified; read-only resolution still works) |
+| unknown product | `.none` | `.none` | disabled |
+
+`DeviceCapabilities` exposes `immersivePath`, `immersiveWriteProfile`,
+`immersiveWritesEnabled`, `supportsImmersiveWrites`, and `supportsImmersiveRead`;
+`DeviceCapabilityOverride(immersiveWritesEnabled:)` is the documented test/future
+hardware-verification hook to enable the Gen 2 guarded profile. Unsupported/gated
+profiles show a disabled control with “Immersive Audio unavailable” and send no writes.
+
+- **Read/resolve:** `HeadphoneSession.readImmersive()` strictly validates the payload
+  (`5.15` exactly one byte 0/1/2; `31.10` exactly five bytes with supported spatial).
+  `resolveImmersiveMode()` performs a fresh read-only `31.3` GET and, only for Immersion
+  (`2`) or live-modified (`0xFF`), a read-only Immersive GET inside one serialized
+  `withLink` closure. `0xFF` maps to modified Immersion Still/Motion only when the read
+  yields a supported Still/Motion; Off/unknown/unsupported/missing path stays unresolved
+  (generic “Current mode was changed on the headphones” banner, no control). Resolution
+  never sends SETGET/START.
+- **Guarded set:** `setImmersive(_ target: .still | .motion)` accepts only typed
+  Still/Motion targets and runs the entire fresh mode check (`0xFF` resolution included),
+  read-modify-write, SETGET echo verification, read-back verification, and post-write
+  `31.3` mode check inside one serialized `withLink` closure. Gen 2 validates the fresh
+  five-byte tuple with `AudioModesSettingsWriteGuard` (Immersion active, `autoCNC == 0`,
+  only spatial changes), preserves `cnc`/`autoCNC`/`windBlock`/`anc` exactly, and
+  verifies the read-back has the target spatial and identical protected siblings. Gen 1
+  sends only validated five-byte `5.15` SETGET `[05 0F 02 01 spatial]`. Starting from
+  preset Immersion requires `31.3` to remain `2`; starting from resolved `0xFF` accepts
+  staying `0xFF` or becoming `2` only when Immersion remains effective with the verified
+  target. Any failure returns a typed error with no fallback/retry write; concurrent set
+  calls are rejected as busy.
+- **App/UI:** `AppModel` maintains `ImmersiveAudioStatus` (confirmed setting, pending
+  target, typed set failure/retry, freshness, capability path/write gate) and resolves
+  on ready/reconnect/panel open/mode refresh/mode switch success/mode push. Taps show a
+  pending spinner/disabled segments and confirm only after matching read-back; failures
+  roll back to the previous confirmed setting with Retry/Cancel and localized copy
+  (“Change rejected. Try again.”, “Couldn't confirm immersive audio”, “Immersive Audio
+  unavailable”). Mode changes to Quiet/Aware/Cinema/custom/unknown hide the control and
+  clear pending/error state without writes.
 
 ### Launch at Login
 
@@ -230,7 +280,14 @@ capped backoff while active), 45 s idle release, `disconnectNow()`/clean shutdow
 read-only capability snapshot (`0.3` product ID + `0.5` firmware only — GET-only probing;
 `4.12` routing starts `.unknown` or comes from a profile override). The Immersive path
 (`5.15` for Gen 1 `0x4066`, `31.10` for Gen 2 `0x4082` and Earbuds 2 `0x4062`, `.none`
-for unknown products) is exposed to QC-14 via `DeviceCapabilities.immersivePath`.
+for unknown products) and the guarded write profile/write gate are exposed through
+`DeviceCapabilities` (`immersivePath`, `immersiveWriteProfile`, `immersiveWritesEnabled`,
+`supportsImmersiveWrites`). QC-14 adds `ImmersiveAudioController` plus
+`readImmersive()`, `resolveImmersiveMode()`, and guarded `setImmersive(_:)`: Gen 1 `5.15`
+writes are enabled by default pending hardware verification; Gen 2/Earbuds 2 `31.10`
+writes are gated off by default (read-only resolution still allowed) and can only be
+enabled through the documented per-product capability override. Whole `withLink`
+operations are serialized so guarded read/resolve/write sequences cannot interleave.
 QC-11 adds `readBattery()` (bounded `2.2` GET expecting STATUS) and a validated
 `batteryUpdates` stream for unsolicited `2.2` STATUS pushes from the current ready link
 (only `2.2` STATUS; malformed/unrelated/stale-link-generation packets are ignored).

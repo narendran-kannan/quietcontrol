@@ -78,6 +78,21 @@ enum FakeModeSwitchOutcome: Sendable {
   case failure(ListeningModeFailure)
 }
 
+enum FakeImmersiveReadOutcome: Sendable {
+  case success(ImmersiveAudioReadResult)
+  case failure(ImmersiveAudioFailure)
+}
+
+enum FakeImmersiveResolutionOutcome: Sendable {
+  case success(ImmersiveModeResolution)
+  case failure(ImmersiveAudioFailure)
+}
+
+enum FakeImmersiveSetOutcome: Sendable {
+  case success(ImmersiveAudioSetResult)
+  case failure(ImmersiveAudioFailure)
+}
+
 /// Controllable session double: records lifecycle calls and yields scripted
 /// states/snapshots/battery/mode pushes to `AppModel` without CoreBluetooth or
 /// SwiftUI.
@@ -103,6 +118,17 @@ actor FakeSession: HeadphoneSessionControlling {
   private var selectedModeIndicesStorage: [UInt8] = []
   private var selectedModeAnnouncementsStorage: [Bool] = []
   private var defaultMode: ListeningMode = .quiet
+  private var lastKnownMode: ListeningMode = .quiet
+  private var immersiveReadOutcomes: [FakeImmersiveReadOutcome] = []
+  private var manualImmersiveReads = false
+  private var pendingImmersiveReads: [CheckedContinuation<ImmersiveAudioReadResult, Error>] = []
+  private var immersiveResolutionOutcomes: [FakeImmersiveResolutionOutcome] = []
+  private var manualImmersiveResolutions = false
+  private var pendingImmersiveResolutions: [CheckedContinuation<ImmersiveModeResolution, Error>] = []
+  private var immersiveSetOutcomes: [FakeImmersiveSetOutcome] = []
+  private var manualImmersiveSets = false
+  private var pendingImmersiveSets: [CheckedContinuation<ImmersiveAudioSetResult, Error>] = []
+  private var immersiveTargetsStorage: [ImmersiveSpatialTarget] = []
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -197,6 +223,7 @@ actor FakeSession: HeadphoneSessionControlling {
       let outcome = modeReadOutcomes.removeFirst()
       switch outcome {
       case .success(let result):
+        lastKnownMode = result.mode
         return result
       case .failure(let failure):
         throw failure
@@ -207,6 +234,7 @@ actor FakeSession: HeadphoneSessionControlling {
         pendingModeReads.append(continuation)
       }
     }
+    lastKnownMode = defaultMode
     return ModeReadResult(
       mode: defaultMode,
       connectionGeneration: currentSnapshot.connectionGeneration
@@ -221,6 +249,7 @@ actor FakeSession: HeadphoneSessionControlling {
       let outcome = modeSwitchOutcomes.removeFirst()
       switch outcome {
       case .success(let result):
+        lastKnownMode = result.mode
         return result
       case .failure(let failure):
         throw failure
@@ -234,16 +263,13 @@ actor FakeSession: HeadphoneSessionControlling {
     guard let preset = ListeningModePreset(index: index) else {
       throw ListeningModeFailure.invalidMode(index)
     }
+    lastKnownMode = preset.listeningMode
     return ModeSwitchResult(
       requestedIndex: index,
       mode: preset.listeningMode,
       connectionGeneration: currentSnapshot.connectionGeneration,
       confirmedByFreshRead: false
     )
-  }
-
-  func setDefaultMode(_ mode: ListeningMode) {
-    defaultMode = mode
   }
 
   func selectedModeIndices() -> [UInt8] {
@@ -272,6 +298,7 @@ actor FakeSession: HeadphoneSessionControlling {
     let continuation = pendingModeReads.removeFirst()
     switch outcome {
     case .success(let result):
+      lastKnownMode = result.mode
       continuation.resume(returning: result)
     case .failure(let failure):
       continuation.resume(throwing: failure)
@@ -297,6 +324,7 @@ actor FakeSession: HeadphoneSessionControlling {
     let continuation = pendingModeSwitches.removeFirst()
     switch outcome {
     case .success(let result):
+      lastKnownMode = result.mode
       continuation.resume(returning: result)
     case .failure(let failure):
       continuation.resume(throwing: failure)
@@ -304,7 +332,172 @@ actor FakeSession: HeadphoneSessionControlling {
     return true
   }
 
+  // MARK: Immersive Audio (QC-14)
+
+  private func defaultImmersiveReadResult() -> ImmersiveAudioReadResult {
+    let generation = currentSnapshot.connectionGeneration
+    let path = currentSnapshot.capabilities?.immersivePath ?? .spatialAudio5_15
+    switch path {
+    case .audioModesSettings31_10:
+      let settings = AudioModesSettings(cnc: 3, autoCNC: 0, spatial: .still, windBlock: 0, anc: 1)
+      return ImmersiveAudioReadResult(
+        path: path,
+        connectionGeneration: generation,
+        spatial: nil,
+        liveSettings: settings,
+        rawPayload: settings.payload
+      )
+    default:
+      return ImmersiveAudioReadResult(
+        path: path == .none ? .spatialAudio5_15 : path,
+        connectionGeneration: generation,
+        spatial: .still,
+        liveSettings: nil,
+        rawPayload: [SpatialAudioSetting.still.rawValue]
+      )
+    }
+  }
+
+  func readImmersive() async throws -> ImmersiveAudioReadResult {
+    callLog.append("readImmersive")
+    if !immersiveReadOutcomes.isEmpty {
+      let outcome = immersiveReadOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result): return result
+      case .failure(let failure): throw failure
+      }
+    }
+    if manualImmersiveReads {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingImmersiveReads.append(continuation)
+      }
+    }
+    return defaultImmersiveReadResult()
+  }
+
+  func resolveImmersiveMode() async throws -> ImmersiveModeResolution {
+    callLog.append("resolveImmersiveMode")
+    if !immersiveResolutionOutcomes.isEmpty {
+      let outcome = immersiveResolutionOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        lastKnownMode = result.mode
+        return result
+      case .failure(let failure): throw failure
+      }
+    }
+    if manualImmersiveResolutions {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingImmersiveResolutions.append(continuation)
+      }
+    }
+    let generation = currentSnapshot.connectionGeneration
+    let path = currentSnapshot.capabilities?.immersivePath ?? .spatialAudio5_15
+    let reading: ImmersiveAudioReadResult? = lastKnownMode == .immersion
+      ? defaultImmersiveReadResult() : nil
+    return ImmersiveModeResolution(
+      mode: lastKnownMode,
+      path: path,
+      connectionGeneration: generation,
+      reading: reading,
+      resolvedModifiedSpatial: nil,
+      readFailure: nil
+    )
+  }
+
+  func setImmersive(_ target: ImmersiveSpatialTarget) async throws -> ImmersiveAudioSetResult {
+    callLog.append("setImmersive")
+    immersiveTargetsStorage.append(target)
+    if !immersiveSetOutcomes.isEmpty {
+      let outcome = immersiveSetOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        lastKnownMode = result.modeAfter
+        return result
+      case .failure(let failure): throw failure
+      }
+    }
+    if manualImmersiveSets {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingImmersiveSets.append(continuation)
+      }
+    }
+    let generation = currentSnapshot.connectionGeneration
+    let path = currentSnapshot.capabilities?.immersivePath ?? .spatialAudio5_15
+    let mode = lastKnownMode == .liveModified ? ListeningMode.liveModified : .immersion
+    let readingAfter = defaultImmersiveReadResult()
+    return ImmersiveAudioSetResult(
+      target: target,
+      path: path,
+      connectionGeneration: generation,
+      initialMode: lastKnownMode,
+      modeAfter: mode,
+      startedFromLiveModified: lastKnownMode == .liveModified,
+      readingAfter: readingAfter
+    )
+  }
+
+  func setDefaultMode(_ mode: ListeningMode) {
+    defaultMode = mode
+    lastKnownMode = mode
+  }
+
+  func immersiveTargets() -> [ImmersiveSpatialTarget] {
+    immersiveTargetsStorage
+  }
+
+  func enqueueImmersiveReadOutcome(_ outcome: FakeImmersiveReadOutcome) {
+    immersiveReadOutcomes.append(outcome)
+  }
+
+  func enqueueImmersiveResolutionOutcome(_ outcome: FakeImmersiveResolutionOutcome) {
+    immersiveResolutionOutcomes.append(outcome)
+  }
+
+  func enqueueImmersiveSetOutcome(_ outcome: FakeImmersiveSetOutcome) {
+    immersiveSetOutcomes.append(outcome)
+  }
+
+  func setImmersiveSetsManual(_ manual: Bool) {
+    manualImmersiveSets = manual
+  }
+
+  func pendingImmersiveSetCount() -> Int {
+    pendingImmersiveSets.count
+  }
+
+  @discardableResult
+  func resolveNextPendingImmersiveSet(_ outcome: FakeImmersiveSetOutcome) -> Bool {
+    guard !pendingImmersiveSets.isEmpty else { return false }
+    let continuation = pendingImmersiveSets.removeFirst()
+    switch outcome {
+    case .success(let result): continuation.resume(returning: result)
+    case .failure(let failure): continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func setImmersiveResolutionsManual(_ manual: Bool) {
+    manualImmersiveResolutions = manual
+  }
+
+  func pendingImmersiveResolutionCount() -> Int {
+    pendingImmersiveResolutions.count
+  }
+
+  @discardableResult
+  func resolveNextPendingImmersiveResolution(_ outcome: FakeImmersiveResolutionOutcome) -> Bool {
+    guard !pendingImmersiveResolutions.isEmpty else { return false }
+    let continuation = pendingImmersiveResolutions.removeFirst()
+    switch outcome {
+    case .success(let result): continuation.resume(returning: result)
+    case .failure(let failure): continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
   func emitModePush(_ mode: ListeningMode, generation: UInt64) {
+    lastKnownMode = mode
     modeContinuation.yield(ModePush(mode: mode, connectionGeneration: generation))
   }
 
@@ -332,6 +525,7 @@ actor FakeSession: HeadphoneSessionControlling {
     callLog.append("shutdown")
     finishPendingBatteryReads()
     finishPendingModeWork()
+    finishPendingImmersiveWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
@@ -370,6 +564,7 @@ actor FakeSession: HeadphoneSessionControlling {
   func finish() {
     finishPendingBatteryReads()
     finishPendingModeWork()
+    finishPendingImmersiveWork()
     continuation.finish()
     batteryContinuation.finish()
     modeContinuation.finish()
@@ -393,6 +588,24 @@ actor FakeSession: HeadphoneSessionControlling {
     pendingModeSwitches.removeAll()
     for continuation in pendingSwitches {
       continuation.resume(throwing: ListeningModeFailure.cancelled)
+    }
+  }
+
+  private func finishPendingImmersiveWork() {
+    let reads = pendingImmersiveReads
+    pendingImmersiveReads.removeAll()
+    for continuation in reads {
+      continuation.resume(throwing: ImmersiveAudioFailure.cancelled)
+    }
+    let resolutions = pendingImmersiveResolutions
+    pendingImmersiveResolutions.removeAll()
+    for continuation in resolutions {
+      continuation.resume(throwing: ImmersiveAudioFailure.cancelled)
+    }
+    let sets = pendingImmersiveSets
+    pendingImmersiveSets.removeAll()
+    for continuation in sets {
+      continuation.resume(throwing: ImmersiveAudioFailure.cancelled)
     }
   }
 }

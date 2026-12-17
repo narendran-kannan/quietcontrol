@@ -407,6 +407,109 @@ enum L10n {
     format("listeningMode.errorDetailFormat", target, reason)
   }
 
+  // MARK: Immersive Audio (QC-14)
+
+  static var immersiveTitle: String { string("immersiveAudio.title") }
+  static var immersiveStill: String { string("immersiveAudio.still") }
+  static var immersiveMotion: String { string("immersiveAudio.motion") }
+  static var immersiveUnavailable: String { string("immersiveAudio.unavailable") }
+  static var immersiveRejected: String { string("immersiveAudio.rejected") }
+  static var immersiveUnconfirmed: String { string("immersiveAudio.unconfirmed") }
+  static var immersiveRetryButton: String { string("immersiveAudio.retryButton") }
+  static var immersiveRetryHelp: String { string("immersiveAudio.retryHelp") }
+  static var immersiveCancelButton: String { string("immersiveAudio.cancelButton") }
+  static var immersiveCancelHelp: String { string("immersiveAudio.cancelHelp") }
+  static var immersiveSegmentSelected: String { string("immersiveAudio.segmentSelected") }
+  static var immersiveSegmentNotSelected: String { string("immersiveAudio.segmentNotSelected") }
+  static var immersiveSegmentSwitching: String { string("immersiveAudio.segmentSwitching") }
+
+  static func immersiveModifiedBanner(_ setting: String) -> String {
+    format("immersiveAudio.modifiedBannerFormat", setting)
+  }
+
+  static func immersiveErrorDetail(target: String, reason: String) -> String {
+    format("immersiveAudio.errorDetailFormat", target, reason)
+  }
+
+  static func immersiveSegmentAccessibility(label: String, state: String) -> String {
+    format("immersiveAudio.segmentAccessibilityFormat", label, state)
+  }
+
+  static func immersivePendingAccessibility(_ label: String) -> String {
+    format("immersiveAudio.pendingAccessibilityFormat", label)
+  }
+
+  static func immersiveSectionAccessibility(_ status: String) -> String {
+    format("immersiveAudio.sectionAccessibilityFormat", status)
+  }
+
+  static var immersiveFailureNotReady: String { string("immersiveAudio.failure.notReady") }
+  static var immersiveFailureDisconnected: String { string("immersiveAudio.failure.disconnected") }
+  static var immersiveFailureCancelled: String { string("immersiveAudio.failure.cancelled") }
+  static var immersiveFailureTimeout: String { string("immersiveAudio.failure.timeout") }
+  static var immersiveFailureBusy: String { string("immersiveAudio.failure.busy") }
+  static var immersiveFailureUnsupportedPath: String {
+    string("immersiveAudio.failure.unsupportedPath")
+  }
+  static var immersiveFailureWritesDisabled: String {
+    string("immersiveAudio.failure.writesDisabled")
+  }
+  static var immersiveFailureNotInImmersion: String {
+    string("immersiveAudio.failure.notInImmersion")
+  }
+  static var immersiveFailureMalformedResponse: String {
+    string("immersiveAudio.failure.malformedResponse")
+  }
+  static var immersiveFailureEchoMismatch: String {
+    string("immersiveAudio.failure.echoMismatch")
+  }
+
+  static func immersiveFailureAutoCNC(_ value: Int) -> String {
+    format("immersiveAudio.failure.autoCNCActiveFormat", value)
+  }
+
+  static func immersiveFailureInvalidTarget(_ value: Int) -> String {
+    format("immersiveAudio.failure.invalidTargetFormat", value)
+  }
+
+  static func immersiveFailureInvalidPayloadLength(field: String, actual: Int, expected: Int)
+    -> String
+  {
+    format("immersiveAudio.failure.invalidPayloadLengthFormat", field, actual, expected)
+  }
+
+  static func immersiveFailureUnsupportedSpatial(_ value: Int) -> String {
+    format("immersiveAudio.failure.unsupportedSpatialValueFormat", value)
+  }
+
+  static func immersiveFailureReadBackMismatch(expected: String, actual: String) -> String {
+    format("immersiveAudio.failure.readBackMismatchFormat", actual, expected)
+  }
+
+  static func immersiveFailureProtectedField(field: String, expected: Int, actual: Int) -> String {
+    format("immersiveAudio.failure.protectedFieldChangedFormat", field, expected, actual)
+  }
+
+  static func immersiveFailureModeChanged(_ actual: String) -> String {
+    format("immersiveAudio.failure.modeChangedUnexpectedlyFormat", actual)
+  }
+
+  static func immersiveFailureDeviceError(_ detail: String) -> String {
+    format("immersiveAudio.failure.deviceErrorFormat", detail)
+  }
+
+  static func immersiveFailureProtocolError(_ detail: String) -> String {
+    format("immersiveAudio.failure.protocolErrorFormat", detail)
+  }
+
+  static func immersiveFailureUnexpectedResponse(_ detail: String) -> String {
+    format("immersiveAudio.failure.unexpectedResponseFormat", detail)
+  }
+
+  static func immersiveFailureFailed(_ detail: String) -> String {
+    format("immersiveAudio.failure.failedFormat", detail)
+  }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }

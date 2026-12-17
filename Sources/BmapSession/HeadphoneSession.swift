@@ -124,6 +124,24 @@ public actor HeadphoneSession {
   /// Single-flight token for `selectMode`: concurrent switches are rejected
   /// with `.modeSwitchInProgress` instead of sending overlapping STARTs.
   private var activeModeSwitchToken: UUID?
+  /// Single-flight token for guarded Immersive writes: concurrent `set` calls
+  /// are rejected with `.busy` so at most one write sequence can be active.
+  private var activeImmersiveSetToken: UUID?
+
+  // MARK: - Serialized withLink gate (QC-14)
+  //
+  // `BmapLink` serializes individual requests, but a multi-request guarded
+  // sequence must not have another broker request interleave between its mode
+  // check, Immersive read, SETGET, read-back, and post-write mode check. This
+  // FIFO gate serializes whole `withLink` closures so those sequences are
+  // atomic with respect to other session operations.
+  private struct LinkOperationWaiter {
+    let id: UUID
+    let continuation: CheckedContinuation<Void, Error>
+  }
+  private var linkOperationActive = false
+  private var linkOperationWaiters: [LinkOperationWaiter] = []
+  private var cancelledLinkWaiterIDs: Set<UUID> = []
 
   public init(
     connectionFactory: any HeadphoneConnectionFactory,
@@ -264,26 +282,86 @@ public actor HeadphoneSession {
   }
 
   /// Runs a typed operation against the ready `BmapLink` while holding the idle
-  /// timer off and marking the session active. Typed conveniences (battery,
-  /// mode, EQ, …) are intentionally layered on this hook by future
-  /// `HeadphoneClient` code rather than added to the state machine.
+  /// timer off and marking the session active. Whole `withLink` closures are
+  /// serialized FIFO so multi-request guarded sequences (Immersive resolution/
+  /// writes, mode switches) cannot interleave with other broker requests.
+  /// Typed conveniences (battery, mode, EQ, …) are intentionally layered on
+  /// this hook by future `HeadphoneClient` code rather than added to the state
+  /// machine.
   public func withLink<T: Sendable>(
     _ operation: @Sendable (BmapLink) async throws -> T
   ) async throws -> T {
-    guard !isShutDown, case .ready = _state, let link = currentLink else {
+    guard !isShutDown, case .ready = _state, currentLink != nil else {
       throw SessionError.notReady
     }
     let operationID = UUID()
     activeOperationIDs.insert(operationID)
     cancelIdleTimer()
-    log(.debug, "operation started (pending \(activeOperationIDs.count))")
     do {
-      let value = try await operation(link)
-      finishOperation(operationID)
-      return value
+      try await acquireLinkOperationSlot()
     } catch {
       finishOperation(operationID)
       throw error
+    }
+    defer {
+      releaseLinkOperationSlot()
+      finishOperation(operationID)
+    }
+    guard !isShutDown, case .ready = _state, let link = currentLink else {
+      throw SessionError.notReady
+    }
+    log(.debug, "operation started (pending \(activeOperationIDs.count))")
+    return try await operation(link)
+  }
+
+  private func acquireLinkOperationSlot() async throws {
+    guard !Task.isCancelled else { throw CancellationError() }
+    if !linkOperationActive {
+      linkOperationActive = true
+      return
+    }
+    let waiterID = UUID()
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, Error>) in
+        if cancelledLinkWaiterIDs.remove(waiterID) != nil {
+          continuation.resume(throwing: CancellationError())
+          return
+        }
+        linkOperationWaiters.append(
+          LinkOperationWaiter(id: waiterID, continuation: continuation))
+      }
+    } onCancel: {
+      Task { [weak self] in
+        await self?.cancelLinkOperationWaiter(id: waiterID)
+      }
+    }
+  }
+
+  private func cancelLinkOperationWaiter(id: UUID) {
+    if let index = linkOperationWaiters.firstIndex(where: { $0.id == id }) {
+      let waiter = linkOperationWaiters.remove(at: index)
+      waiter.continuation.resume(throwing: CancellationError())
+    } else if linkOperationActive {
+      cancelledLinkWaiterIDs.insert(id)
+    }
+  }
+
+  private func releaseLinkOperationSlot() {
+    if !linkOperationWaiters.isEmpty {
+      let next = linkOperationWaiters.removeFirst()
+      next.continuation.resume(returning: ())
+    } else {
+      linkOperationActive = false
+      cancelledLinkWaiterIDs.removeAll()
+    }
+  }
+
+  private func failAllLinkOperationWaiters(_ error: Error) {
+    let waiters = linkOperationWaiters
+    linkOperationWaiters.removeAll()
+    for waiter in waiters {
+      waiter.continuation.resume(throwing: error)
     }
   }
 
@@ -460,6 +538,134 @@ public actor HeadphoneSession {
     }
   }
 
+  // MARK: - Immersive Audio (QC-14)
+
+  /// Read-only Immersive Audio GET on the device's resolved capability path.
+  /// Strictly validates the payload; `5.15` requires one byte 0/1/2 and
+  /// `31.10` requires the exact five-byte tuple with supported spatial.
+  public func readImmersive(timeout: Duration? = nil) async throws -> ImmersiveAudioReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID,
+      let capabilities = _capabilities
+    else {
+      throw ImmersiveAudioFailure.notReady
+    }
+    let path = capabilities.immersivePath
+    guard path != .none else {
+      throw ImmersiveAudioFailure.unsupportedPath
+    }
+    let generation = currentLinkGeneration
+    let controller = ImmersiveAudioController(
+      path: path,
+      writesEnabled: capabilities.supportsImmersiveWrites,
+      connectionGeneration: generation,
+      readTimeout: timeout ?? configuration.immersiveReadTimeout,
+      writeTimeout: configuration.immersiveWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.read(using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw ImmersiveAudioFailure.notReady
+      }
+      return result
+    } catch {
+      throw ImmersiveAudioFailure.map(error)
+    }
+  }
+
+  /// Read-only `31.3` + Immersive resolution (`0xFF` merge) inside one
+  /// serialized `withLink` closure. Sends only GET requests; never SETGET or
+  /// START. A `0xFF` state that reads Off/unknown/unsupported or fails stays
+  /// unresolved rather than becoming a confirmed Immersion preset.
+  public func resolveImmersiveMode(timeout: Duration? = nil)
+    async throws -> ImmersiveModeResolution
+  {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID,
+      let capabilities = _capabilities
+    else {
+      throw ImmersiveAudioFailure.notReady
+    }
+    let path = capabilities.immersivePath
+    let generation = currentLinkGeneration
+    let controller = ImmersiveAudioController(
+      path: path,
+      writesEnabled: capabilities.supportsImmersiveWrites,
+      connectionGeneration: generation,
+      readTimeout: timeout ?? configuration.immersiveReadTimeout,
+      writeTimeout: configuration.immersiveWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.resolveCurrentMode(using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw ImmersiveAudioFailure.notReady
+      }
+      return result
+    } catch {
+      throw ImmersiveAudioFailure.map(error)
+    }
+  }
+
+  /// Guarded Still/Motion write (QC-14). The entire mode check, read-only
+  /// `0xFF` resolution, guarded read-modify-write, echo/read-back verification,
+  /// and post-write mode check run in a single serialized `withLink` closure.
+  /// Concurrent calls are rejected with `.busy`; no fallback write is ever
+  /// attempted.
+  public func setImmersive(
+    _ target: ImmersiveSpatialTarget,
+    timeout: Duration? = nil
+  ) async throws -> ImmersiveAudioSetResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID,
+      let capabilities = _capabilities
+    else {
+      throw ImmersiveAudioFailure.notReady
+    }
+    guard capabilities.immersivePath != .none else {
+      throw ImmersiveAudioFailure.unsupportedPath
+    }
+    guard capabilities.supportsImmersiveWrites else {
+      throw ImmersiveAudioFailure.writesDisabled
+    }
+    guard activeImmersiveSetToken == nil else {
+      throw ImmersiveAudioFailure.busy
+    }
+    let token = UUID()
+    activeImmersiveSetToken = token
+    defer {
+      if activeImmersiveSetToken == token {
+        activeImmersiveSetToken = nil
+      }
+    }
+
+    let generation = currentLinkGeneration
+    let controller = ImmersiveAudioController(
+      path: capabilities.immersivePath,
+      writesEnabled: true,
+      connectionGeneration: generation,
+      readTimeout: timeout ?? configuration.immersiveReadTimeout,
+      writeTimeout: timeout ?? configuration.immersiveWriteTimeout
+    )
+    do {
+      let result = try await withLink { link in
+        try await controller.set(target, using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation, activeImmersiveSetToken == token
+      else {
+        throw ImmersiveAudioFailure.notReady
+      }
+      return result
+    } catch {
+      throw ImmersiveAudioFailure.map(error)
+    }
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -519,6 +725,8 @@ public actor HeadphoneSession {
     isPanelOpen = false
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
+    activeImmersiveSetToken = nil
+    failAllLinkOperationWaiters(SessionError.notReady)
     cancelIdleTimer()
     cancelConnectionWork()
     let link = detachCurrentLink()
@@ -1062,6 +1270,8 @@ public actor HeadphoneSession {
     cancelIdleTimer()
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
+    activeImmersiveSetToken = nil
+    failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil
     _lastError = error
@@ -1074,6 +1284,8 @@ public actor HeadphoneSession {
     cancelIdleTimer()
     activeOperationIDs.removeAll()
     activeModeSwitchToken = nil
+    activeImmersiveSetToken = nil
+    failAllLinkOperationWaiters(SessionError.notReady)
     _deviceInfo = nil
     _capabilities = nil
     _lastError = error

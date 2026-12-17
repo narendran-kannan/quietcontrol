@@ -21,6 +21,7 @@ struct PanelView: View {
           OnboardingCardView(presentation: model.onboarding)
           ListeningModeSectionView(
             presentation: model.listeningMode,
+            immersive: model.immersiveAudio,
             onSelect: { preset in
               Task { await model.selectListeningMode(preset) }
             },
@@ -32,6 +33,15 @@ struct PanelView: View {
             },
             onCancelError: {
               model.dismissModeError()
+            },
+            onImmersiveSelect: { target in
+              Task { await model.setImmersive(target) }
+            },
+            onImmersiveRetry: {
+              Task { await model.retryImmersiveSet() }
+            },
+            onImmersiveCancel: {
+              model.dismissImmersiveError()
             }
           )
           ForEach(model.placeholders, id: \.id) { section in
@@ -263,10 +273,14 @@ struct OnboardingCardView: View {
 /// touches CoreBluetooth/BmapBLE.
 struct ListeningModeSectionView: View {
   let presentation: ListeningModePresentation
+  let immersive: ImmersiveAudioPresentation
   let onSelect: (ListeningModePreset) -> Void
   let onRefresh: () -> Void
   let onRetry: () -> Void
   let onCancelError: () -> Void
+  let onImmersiveSelect: (ImmersiveSpatialTarget) -> Void
+  let onImmersiveRetry: () -> Void
+  let onImmersiveCancel: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -386,6 +400,15 @@ struct ListeningModeSectionView: View {
         .accessibilityIdentifier(banner.accessibilityIdentifier)
       }
 
+      if immersive.isVisible {
+        ImmersiveAudioControlView(
+          presentation: immersive,
+          onSelect: onImmersiveSelect,
+          onRetry: onImmersiveRetry,
+          onCancel: onImmersiveCancel
+        )
+      }
+
       if let error = presentation.error {
         VStack(alignment: .leading, spacing: 6) {
           HStack(alignment: .top, spacing: 6) {
@@ -458,6 +481,167 @@ struct ListeningModeSectionView: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(presentation.accessibilityLabel))
     .accessibilityIdentifier("section.listeningMode")
+  }
+}
+
+/// Still | Motion segmented control shown under the Listening Mode rows only
+/// while Immersion is the effective mode (preset Immersion or `0xFF` resolved
+/// as modified Immersion). Disabled with “Immersive Audio unavailable” when
+/// the device profile gates writes off/unsupported; pending spinner/disabled
+/// controls and inline Retry/Cancel errors keep confirmed truthfulness.
+struct ImmersiveAudioControlView: View {
+  let presentation: ImmersiveAudioPresentation
+  let onSelect: (ImmersiveSpatialTarget) -> Void
+  let onRetry: () -> Void
+  let onCancel: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Image(systemName: "waveform")
+          .font(.caption)
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.caption.weight(.semibold))
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("immersive.title")
+        Spacer(minLength: 4)
+        if presentation.showsLoading || presentation.isSetting {
+          ProgressView()
+            .controlSize(.mini)
+            .accessibilityHidden(true)
+        }
+      }
+
+      HStack(spacing: 4) {
+        ForEach([presentation.still, presentation.motion], id: \.target) { segment in
+          Button {
+            onSelect(segment.target)
+          } label: {
+            HStack(spacing: 4) {
+              if segment.showsPendingSpinner {
+                ProgressView()
+                  .controlSize(.mini)
+                  .accessibilityHidden(true)
+                  .accessibilityIdentifier(segment.pendingIdentifier)
+              } else if segment.isConfirmed {
+                Image(systemName: "checkmark.circle.fill")
+                  .font(.caption)
+                  .accessibilityHidden(true)
+              }
+              Text(segment.title)
+                .font(.callout.weight(segment.isConfirmed ? .semibold : .regular))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 24)
+            .padding(.vertical, 3)
+            .padding(.horizontal, 6)
+            .background(
+              segment.isConfirmed
+                ? Color.accentColor.opacity(0.18)
+                : Color.primary.opacity(0.04),
+              in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+          }
+          .buttonStyle(.plain)
+          .disabled(!segment.isEnabled)
+          .opacity(segment.isEnabled || segment.isConfirmed || segment.isPending ? 1 : 0.65)
+          .accessibilityLabel(Text(segment.accessibilityLabel))
+          .accessibilityIdentifier(segment.accessibilityIdentifier)
+        }
+      }
+      .padding(3)
+      .background(
+        Color.primary.opacity(0.04),
+        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+      )
+      .opacity(presentation.isEnabled || presentation.isSetting ? 1 : 0.8)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("immersive.segments")
+
+      if let unavailable = presentation.unavailableText {
+        Text(unavailable)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(presentation.unavailableIdentifier)
+      }
+
+      if let error = presentation.error {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.message)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("immersive.errorMessage")
+              if let detail = error.detail {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            if error.showsRetry {
+              Button {
+                onRetry()
+              } label: {
+                Text(error.retryTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .disabled(!error.isRetryEnabled)
+              .help(L10n.immersiveRetryHelp)
+              .accessibilityLabel(Text(error.retryTitle))
+              .accessibilityHint(Text(L10n.immersiveRetryHelp))
+              .accessibilityIdentifier(error.retryIdentifier)
+            }
+            if error.showsCancel {
+              Button {
+                onCancel()
+              } label: {
+                Text(error.cancelTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .help(L10n.immersiveCancelHelp)
+              .accessibilityLabel(Text(error.cancelTitle))
+              .accessibilityHint(Text(L10n.immersiveCancelHelp))
+              .accessibilityIdentifier(error.cancelIdentifier)
+            }
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error.accessibilityIdentifier)
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.035),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
   }
 }
 
