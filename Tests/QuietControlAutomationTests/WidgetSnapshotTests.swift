@@ -238,3 +238,37 @@ import Testing
   #expect(CLIArgumentParser.parse(["mode", "quiet"]) == .action(.mode(.quiet, announce: false)))
   #expect(CLIArgumentParser.parse(["show"]) == .action(.show))
 }
+
+@Test func widgetDefaultURLAvoidsUnusableGroupContainerAndFallsBack() throws {
+  let fm = FileManager.default
+  let temp = fm.temporaryDirectory.appendingPathComponent("widget-store-\(UUID().uuidString)")
+  try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: temp) }
+
+  // Existing writable group container is used.
+  #expect(FileWidgetSnapshotStore.usableGroupBaseURL(temp, fileManager: fm) == temp)
+
+  // Non-nil container path that cannot be created (unentitled ad-hoc process)
+  // must be rejected so writes fall back to Application Support.
+  let unusable = URL(fileURLWithPath: "/dev/null/quietcontrol-group")
+  #expect(FileWidgetSnapshotStore.usableGroupBaseURL(unusable, fileManager: fm) == nil)
+  #expect(FileWidgetSnapshotStore.usableGroupBaseURL(nil, fileManager: fm) == nil)
+
+  // A regular file at the container path is not a usable directory.
+  let fileURL = temp.appendingPathComponent("not-a-directory")
+  try Data("x".utf8).write(to: fileURL)
+  #expect(FileWidgetSnapshotStore.usableGroupBaseURL(fileURL, fileManager: fm) == nil)
+
+  let resolved = FileWidgetSnapshotStore.defaultURL(fileManager: fm)
+  #expect(resolved.lastPathComponent == "widget-snapshot.json")
+  #expect(resolved.path.contains("QuietControl") || resolved.path.contains("group."))
+  let supportBase = FileWidgetSnapshotStore.applicationSupportBase(fileManager: fm)
+  let expectedFallback = supportBase
+    .appending(path: "QuietControl", directoryHint: .isDirectory)
+    .appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
+  let groupBase = fm.containerURL(
+    forSecurityApplicationGroupIdentifier: FileWidgetSnapshotStore.appGroupIdentifier)
+  if FileWidgetSnapshotStore.usableGroupBaseURL(groupBase, fileManager: fm) == nil {
+    #expect(resolved == expectedFallback)
+  }
+}

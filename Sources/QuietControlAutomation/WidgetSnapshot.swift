@@ -228,23 +228,51 @@ public final class FileWidgetSnapshotStore: WidgetSnapshotStoring, @unchecked Se
   public static let appGroupIdentifier = "group.io.github.narendran-kannan.quietcontrol"
 
   public static func defaultURL(fileManager: FileManager = .default) -> URL {
-    if let groupURL = fileManager.containerURL(
+    // `containerURL(forSecurityApplicationGroupIdentifier:)` can return a
+    // non-nil path even when the process lacks the App Groups entitlement;
+    // using that nonexistent, unwritable container would silently drop every
+    // snapshot write. Only use the group container when it is actually an
+    // existing writable directory (or can be created, as in entitled builds).
+    let groupURL = fileManager.containerURL(
       forSecurityApplicationGroupIdentifier: appGroupIdentifier)
-    {
-      return groupURL.appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
+    if let groupBase = usableGroupBaseURL(groupURL, fileManager: fileManager) {
+      return groupBase.appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
     }
-    let base =
-      (try? fileManager.url(
-        for: .applicationSupportDirectory,
-        in: .userDomainMask,
-        appropriateFor: nil,
-        create: true
-      )) ?? fileManager.homeDirectoryForCurrentUser.appending(
-        path: "Library/Application Support", directoryHint: .isDirectory)
+    let base = applicationSupportBase(fileManager: fileManager)
     return
       base
       .appending(path: "QuietControl", directoryHint: .isDirectory)
       .appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
+  }
+
+  /// Returns `groupURL` only when it is an existing writable directory or can
+  /// be created (entitled builds). Unentitled ad-hoc builds fall back to the
+  /// shared Application Support path instead of failing every save.
+  static func usableGroupBaseURL(_ groupURL: URL?, fileManager: FileManager) -> URL? {
+    guard let groupURL else { return nil }
+    var isDirectory: ObjCBool = false
+    if fileManager.fileExists(atPath: groupURL.path, isDirectory: &isDirectory) {
+      guard isDirectory.boolValue, fileManager.isWritableFile(atPath: groupURL.path) else {
+        return nil
+      }
+      return groupURL
+    }
+    do {
+      try fileManager.createDirectory(at: groupURL, withIntermediateDirectories: true)
+      return groupURL
+    } catch {
+      return nil
+    }
+  }
+
+  static func applicationSupportBase(fileManager: FileManager) -> URL {
+    (try? fileManager.url(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask,
+      appropriateFor: nil,
+      create: true
+    )) ?? fileManager.homeDirectoryForCurrentUser.appending(
+      path: "Library/Application Support", directoryHint: .isDirectory)
   }
 
   public static func defaultStore(fileManager: FileManager = .default) -> FileWidgetSnapshotStore {
