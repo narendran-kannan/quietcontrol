@@ -125,8 +125,8 @@ final class FakeAutomationBackend: AutomationBackend {
 }
 
 @MainActor
-private func controllerError<T>(
-  _ body: () async throws -> T
+private func controllerError<T: Sendable>(
+  _ body: @MainActor () async throws -> T
 ) async -> AutomationActionError? {
   do {
     _ = try await body()
