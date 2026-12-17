@@ -298,3 +298,39 @@ never recorded here.
   end-to-end on hardware. All of these transitions and wire-safety assertions (only
   read GETs plus validated START `4.12`/`4.1`/`4.2`, no silent disconnect, decline
   sends nothing) are covered by VirtualHeadphone/session/AppModel tests.
+
+## 2026-12-17 — Pairing mode Gen 1 start/cancel smoke (#18)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant `0x01`,
+  firmware `1.6.7+g6ebabd2` (sanitized; no host addresses/names).
+- **4.8 GET idle:** Before pairing, `4.8` GET returned STATUS `[00]` (idle).
+- **Start pairing:** Clicking “Pair New Device” sent `4.8` START `[01]`; a wire
+  probe confirmed `4.8` GET returned STATUS `[01]` (pairing). The panel showed the
+  Waiting for New Device card with instructions, spinner, disabled Pair button and
+  enabled Cancel Pairing.
+- **Transient disconnect during entry:** Entering pairing mode briefly dropped the
+  app's BLE link; the panel reported “Headphones disconnected” (honest unavailable
+  state, Retry disabled) rather than pretending pairing was active, then recovered
+  once the link re-established and showed the pairing card again.
+- **Cancel RESULT shape (fix):** Tracing a controlled start/cancel cycle showed Gen 1
+  returns:
+  - START `[01]` → PROCESSING then RESULT `[01 01]`; GET read-back `[01]` pairing.
+  - START `[00]` while pairing → PROCESSING then RESULT `[00 07]` (vendor
+    confirmation byte `7`, not `1`); GET read-back `[00]` idle.
+  - START `[00]` while already idle returned RESULT `[00 01]`.
+  The initial implementation rejected any confirmation byte other than `1`, so the UI
+  showed “The headphones still report pairing mode active” after a real cancel even
+  though the headphones were idle. `PairingController` now confirms non-zero vendor
+  confirmation bytes other than `1` via bounded read-only `4.8` GET read-back before
+  reporting success (byte `0`/mismatched phase/read-back failure still fail typed).
+- **Retest after fix:** Started pairing from the panel again (Waiting for New Device
+  shown after confirmation), then clicked Cancel Pairing: the panel showed “Stopping…”
+  and returned to idle with Pair New Device enabled; independent probe confirmed
+  `4.8` GET phase idle (`[00]`). No repeated STARTs were sent and no other registers
+  were written by pairing.
+- **Not live-exercised:** completing a pairing with a new device from the other
+  device's Bluetooth settings, pairing while two hosts are linked (only the Mac
+  connection was active during this smoke), unconfirmed/rejected/unsupported error
+  paths on hardware, and post-pairing new-source discovery (Gen 1 `4.4`/`4.5` still
+  timed out and `4.12` returned FuncNotSupported). These are covered by
+  VirtualHeadphone/session/AppModel tests.
