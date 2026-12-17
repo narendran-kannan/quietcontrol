@@ -148,6 +148,19 @@ import Testing
     "section.sound.title",
     "section.audioSources.title",
     "footer.launchAtLogin",
+    "footer.launchAtLoginHelp",
+    "launchAtLogin.state.on",
+    "launchAtLogin.state.off",
+    "launchAtLogin.state.requiresApproval",
+    "launchAtLogin.state.unavailable",
+    "launchAtLogin.state.unknown",
+    "launchAtLogin.busy",
+    "launchAtLogin.openSettingsButton",
+    "launchAtLogin.openSettingsHelp",
+    "launchAtLogin.openSettingsAccessibilityLabel",
+    "launchAtLogin.errorEnableFormat",
+    "launchAtLogin.errorDisableFormat",
+    "launchAtLogin.accessibilityFormat",
     "footer.about",
     "footer.quit",
     "footer.repository",
@@ -156,6 +169,7 @@ import Testing
     "about.license",
     "about.repository",
     "about.documentation",
+    "about.acknowledgements",
     "about.close",
   ]
   for key in requiredKeys {
@@ -201,4 +215,19 @@ import Testing
   #expect(L10n.listeningModeOtherPresetBanner("Cinema").contains("Cinema"))
   #expect(L10n.listeningModeFailureMismatched(requested: 1, actual: 0).contains("0"))
   #expect(L10n.listeningModeFailureDeviceError("Busy").contains("Busy"))
+
+  // QC-13 Launch at Login / acknowledgements copy.
+  #expect(L10n.footerLaunchAtLogin == "Launch at Login")
+  #expect(!L10n.footerLaunchAtLoginHelp.isEmpty)
+  #expect(!L10n.footerLaunchAtLoginHelp.contains("Coming soon"))
+  #expect(L10n.launchAtLoginStateOn == "On")
+  #expect(L10n.launchAtLoginStateOff == "Off")
+  #expect(L10n.launchAtLoginStateRequiresApproval == "Approval needed in System Settings")
+  #expect(L10n.launchAtLoginStateUnavailable == "Unavailable")
+  #expect(L10n.launchAtLoginOpenSettingsButton == "Open Login Items Settings")
+  #expect(L10n.launchAtLoginErrorEnable("denied").contains("denied"))
+  #expect(L10n.launchAtLoginErrorDisable("busy").contains("busy"))
+  #expect(L10n.launchAtLoginAccessibility("On").contains("On"))
+  #expect(L10n.aboutAcknowledgements == "Acknowledgements")
+  #expect(L10n.aboutAcknowledgements.contains("Acknowledgements"))
 }

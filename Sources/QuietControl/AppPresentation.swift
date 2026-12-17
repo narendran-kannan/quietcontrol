@@ -10,6 +10,8 @@ enum QuietControlLinks {
   static let documentationURLString =
     "https://github.com/narendran-kannan/quietcontrol/tree/main/docs"
   static let issuesURLString = "https://github.com/narendran-kannan/quietcontrol/issues"
+  static let acknowledgementsURLString =
+    "https://github.com/narendran-kannan/quietcontrol/blob/main/THIRD_PARTY_NOTICES.md"
 
   /// Opens the Bluetooth pane in System Settings (macOS 13+ URL scheme).
   static let bluetoothSettingsURLString =
@@ -18,6 +20,7 @@ enum QuietControlLinks {
   static var repositoryURL: URL { URL(string: repositoryURLString)! }
   static var documentationURL: URL { URL(string: documentationURLString)! }
   static var issuesURL: URL { URL(string: issuesURLString)! }
+  static var acknowledgementsURL: URL { URL(string: acknowledgementsURLString)! }
   static var bluetoothSettingsURL: URL { URL(string: bluetoothSettingsURLString)! }
 }
 
@@ -79,6 +82,7 @@ struct AboutInfo: Equatable, Sendable {
   let repositoryURL: URL
   let documentationURL: URL
   let issuesURL: URL
+  let acknowledgementsURL: URL
 
   static func current() -> AboutInfo {
     AboutInfo(
@@ -88,7 +92,8 @@ struct AboutInfo: Equatable, Sendable {
       license: L10n.aboutLicense,
       repositoryURL: QuietControlLinks.repositoryURL,
       documentationURL: QuietControlLinks.documentationURL,
-      issuesURL: QuietControlLinks.issuesURL
+      issuesURL: QuietControlLinks.issuesURL,
+      acknowledgementsURL: QuietControlLinks.acknowledgementsURL
     )
   }
 }

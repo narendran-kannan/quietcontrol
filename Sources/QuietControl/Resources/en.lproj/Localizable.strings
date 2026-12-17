@@ -171,9 +171,21 @@
 "section.audioSources.detail" = "Placeholder — active, connected, and remembered audio sources are coming in a later update.";
 "section.placeholderBadge" = "Coming soon";
 
-/* Footer */
+/* Footer / Launch at Login (QC-13) */
 "footer.launchAtLogin" = "Launch at Login";
-"footer.launchAtLoginComingSoon" = "Coming soon";
+"footer.launchAtLoginHelp" = "Start QuietControl automatically when you log in";
+"launchAtLogin.state.on" = "On";
+"launchAtLogin.state.off" = "Off";
+"launchAtLogin.state.requiresApproval" = "Approval needed in System Settings";
+"launchAtLogin.state.unavailable" = "Unavailable";
+"launchAtLogin.state.unknown" = "Status unavailable";
+"launchAtLogin.busy" = "Updating Launch at Login…";
+"launchAtLogin.openSettingsButton" = "Open Login Items Settings";
+"launchAtLogin.openSettingsHelp" = "Open Login Items settings in System Settings";
+"launchAtLogin.openSettingsAccessibilityLabel" = "Open Login Items Settings";
+"launchAtLogin.errorEnableFormat" = "Couldn't enable Launch at Login: %@";
+"launchAtLogin.errorDisableFormat" = "Couldn't turn off Launch at Login: %@";
+"launchAtLogin.accessibilityFormat" = "Launch at Login: %@";
 "footer.about" = "About";
 "footer.aboutAccessibilityLabel" = "About QuietControl";
 "footer.quit" = "Quit";
@@ -190,5 +202,6 @@
 "about.license" = "Open source under the MIT License.";
 "about.repository" = "Project repository";
 "about.documentation" = "Documentation";
+"about.acknowledgements" = "Acknowledgements";
 "about.close" = "Close";
 "about.appIconAccessibilityLabel" = "QuietControl";

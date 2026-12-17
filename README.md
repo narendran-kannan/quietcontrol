@@ -41,31 +41,124 @@ Requirements: macOS 14 or later and a Swift 6 toolchain. Xcode Command Line Tool
 enough — full Xcode is not required. There are no third-party dependencies.
 
 ```sh
-swift build              # debug build of all modules and both executables
-swift test               # BmapCore / BmapLink / BmapSession / VirtualHeadphone / BmapBLE / MacAudio / QuietControl tests
+swift build              # debug build of all modules and executables (app, CLI, probe)
+swift test               # all test targets (includes QuietControlAutomationTests)
 swift build -c release   # release binaries under .build/release
+./.build/debug/quietcontrol --help
 
 ./scripts/bundle.sh --no-sign          # assemble build/QuietControl.app (ad-hoc signed)
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
 ```
 
-The menu-bar app currently provides the QC-10 shell, QC-11 header status, and QC-12
-listening modes: a `MenuBarExtra` panel with onboarding/permission states, a header
-bound to `HeadphoneSession` showing device identity, explicit connection/reconnect/error
-copy, and a `2.2` battery pill with refresh/stale handling, plus a dynamic menu-bar label
-(headphones glyph and, only when connected with a fresh known reading, the battery
-percentage). The **Listening Mode** section reads `31.3` GET, shows Quiet (“Full noise
-cancellation”), Aware (“Hear your surroundings”), and Immersion (“Wider, more spacious
-sound”) with honest pending spinner/confirmed checkmark/error-with-Retry-and-Cancel
-states, and switches with `31.3` START `[0/1/2, 0]` confirmed only by a matching RESULT
-or one bounded read-back GET. Live-modified `0xFF`/unknown indices show “Current mode
-was changed on the headphones” without highlighting a preset; Cinema/custom show a
-neutral current-mode note. Clearly-marked placeholder sections remain for Sound and
-Audio Sources, alongside an About sheet and localized strings copied into
-`Contents/Resources` by the bundle script. It makes no Bluetooth or audio calls at
-launch; `CBCentralManager` is created lazily only when the panel opens and the session
-connects. Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`,
-never `0%`.
+The app's SwiftPM executable product is named `QuietControlApp` (target/module remains
+`QuietControl`) because macOS APFS is case-insensitive and SwiftPM cannot keep both
+`QuietControl` and the lowercase `quietcontrol` CLI product in one build directory. The
+bundle script installs the app binary as `QuietControl.app/Contents/MacOS/QuietControl`
+and copies the CLI to `Contents/MacOS/quietcontrol`.
+
+The menu-bar app currently provides the QC-10 shell, QC-11 header status, QC-12
+listening modes, and QC-13 Launch at Login / About / URL / CLI integration. An AppKit
+status item (same template headphones glyph, optional low-battery warning glyph, and
+fresh-known battery percentage as before) toggles a popover hosting `PanelView`; this
+replaces SwiftUI's `MenuBarExtra` so `quietcontrol://status` and the CLI `show` command
+can programmatically open and focus the panel. The header is bound to `HeadphoneSession`
+showing device identity, explicit connection/reconnect/error copy, and a `2.2` battery
+pill with refresh/stale handling. The **Listening Mode** section reads `31.3` GET, shows
+Quiet (“Full noise cancellation”), Aware (“Hear your surroundings”), and Immersion
+(“Wider, more spacious sound”) with honest pending spinner/confirmed checkmark/error-
+with-Retry-and-Cancel states, and switches with `31.3` START `[0/1/2, 0]` confirmed only
+by a matching RESULT or one bounded read-back GET. Live-modified `0xFF`/unknown indices
+show “Current mode was changed on the headphones” without highlighting a preset;
+Cinema/custom show a neutral current-mode note. Clearly-marked placeholder sections
+remain for Sound and Audio Sources. The footer has a real Launch at Login toggle with
+state detail/approval/error handling and an “Open Login Items Settings” button when
+needed, plus repository, version, About (with non-affiliation/MIT copy and an
+Acknowledgements link to `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or
+audio calls at launch; `CBCentralManager` is created lazily only when the panel opens
+and the session connects. Battery reads are read-only `2.2` GETs; unknown (`0xFF`)
+readings show `—`, never `0%`.
+
+### Launch at Login
+
+The footer toggle wraps `SMAppService.mainApp` via `LaunchAtLoginManager` behind an
+injectable service protocol. Creating the app reads status only; it never registers or
+prompts automatically. Status is mapped as `.enabled` (“On”), `.notRegistered` (“Off”),
+`.requiresApproval` (“Approval needed in System Settings”, never shown as on),
+`.notFound`/unknown (“Unavailable”/“Status unavailable”, toggle disabled), and register/
+unregister failures show mapped error copy while preserving/refreshing the real service
+status. `.requiresApproval` and errors surface **Open Login Items Settings**
+(`SMAppService.openSystemSettingsLoginItems()`). State refreshes when the panel opens
+and when the app becomes active (returning from System Settings). Tests inject a fake
+service; unit tests never touch the real login-item registry.
+
+### URL scheme
+
+`Info.plist` registers `quietcontrol://`. `AppDelegate` registers a `kAEGetURL` Apple
+Event handler in `applicationWillFinishLaunching` (single dispatch path — no
+`.onOpenURL`), so URLs work when QuietControl is already running or is launched by
+`open quietcontrol://...`, including with the panel closed. The shared Foundation-only
+`QuietControlAutomation` parser builds a typed result; unknown, unsupported, and
+malformed URLs are logged and ignored without crashing or sending headphone commands.
+
+Grammar (scheme, host, and mode are case-insensitive):
+
+- `quietcontrol://mode/quiet` · `quietcontrol://mode/aware` ·
+  `quietcontrol://mode/immersion` — optional query `announce=1` or `announce=0`
+  (default `0`). Unknown query parameters are ignored; repeated `announce` values are
+  accepted only when they agree. Conflicting or invalid values (anything but exact
+  `0`/`1`, empty, or bare `announce`) reject the whole URL instead of switching.
+  One optional trailing slash is accepted. The intent routes through the normal
+  `AppModel` confirmed mode-switch path (`31.3` START, never optimistic): if the app was
+  launched idle/connecting/reconnecting by the URL, the session is activated, the latest
+  URL intent is queued (latest wins), and it runs once ready and not blocked by an
+  in-flight auto-refresh. Failures restore the previous row and show the inline error;
+  disconnect/reconnect/failure/shutdown clears a queued intent.
+- `quietcontrol://status` — opens/focuses the panel and refreshes battery/mode if ready.
+  Empty path or `/` is accepted; query parameters are ignored; any extra path is
+  unknown.
+- `quietcontrol://eq/...`, `quietcontrol://immersive/...`, `quietcontrol://rule/...` —
+  recognized as future/unsupported intents for later milestones and logged/ignored in
+  v0.1. Unknown hosts/modes/paths, other schemes, userinfo/port, and invalid percent
+  encoding are rejected.
+
+Examples:
+
+```sh
+open "quietcontrol://mode/aware"
+open "quietcontrol://mode/immersion?announce=1"
+open "quietcontrol://status"
+```
+
+### CLI
+
+The Foundation-only `quietcontrol` CLI (SwiftPM target `QuietControlCLI`) is copied into
+the app bundle at `QuietControl.app/Contents/MacOS/quietcontrol` and signs with the
+bundle. It validates arguments with the shared parser and forwards accepted URLs via
+`/usr/bin/open -g <url>` (`-g` keeps Terminal/foreground focus). Invalid input prints a
+helpful error to stderr and exits non-zero (2) without opening anything; an `open`
+failure exits non-zero (1 or `open`'s status). Help/version exit 0.
+
+```sh
+quietcontrol mode quiet|aware|immersion [--announce]
+quietcontrol show
+quietcontrol url <quietcontrol://...>
+quietcontrol --help | -h
+quietcontrol --version | -v        # prints quietcontrol 0.1.0 (1)
+```
+
+Install from the built bundle:
+
+```sh
+ln -s "$PWD/build/QuietControl.app/Contents/MacOS/quietcontrol" /usr/local/bin/quietcontrol
+quietcontrol mode aware
+```
+
+Limitations: this is URL-only automation with no IPC/return channel, so `show`/`status`
+opens the panel and refreshes it but cannot print battery or mode values to the shell —
+open the panel to read live state. `quietcontrol url` accepts only recognized
+`quietcontrol://mode/...` and `quietcontrol://status` URLs (other schemes, unknown
+paths, and later-milestone intents are rejected). The app must be available to
+LaunchServices (`open` launches it if not running).
 
 ### Read-only BLE probe
 
@@ -89,10 +182,11 @@ characteristic is printed. Sanitized hardware notes live in
 
 ### Bundle script
 
-`scripts/bundle.sh` builds the release binary, copies the SwiftPM resource bundle and
-`en.lproj/Localizable.strings` into `Contents/Resources`, and writes
-`build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id
-`io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
+`scripts/bundle.sh` builds the release app and `quietcontrol` CLI binaries, copies the
+CLI into `Contents/MacOS/quietcontrol`, copies the SwiftPM resource bundle and
+`en.lproj/Localizable.strings` into `Contents/Resources`, signs both executables, and
+writes `build/QuietControl.app` with `LSUIElement=true`, `LSMinimumSystemVersion=14.0`,
+bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings and the
 `quietcontrol://` URL scheme.
 
 - default: ad-hoc signature; uses `DEVELOPMENT_TEAM` / `SIGNING_IDENTITY` when set
@@ -106,6 +200,8 @@ characteristic is printed. Sanitized hardware notes live in
 ```sh
 plutil -lint build/QuietControl.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 build/QuietControl.app
+test -x build/QuietControl.app/Contents/MacOS/quietcontrol
+build/QuietControl.app/Contents/MacOS/quietcontrol --version
 ./scripts/lint-no-proprietary.sh   # no ANCBuddy/Lemon Squeezy/Supabase material in code
 ```
 

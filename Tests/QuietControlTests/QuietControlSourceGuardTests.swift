@@ -54,6 +54,25 @@ import Testing
   #expect(scanned > 0, "Expected QuietControl Swift sources to be scanned")
 }
 
+/// ServiceManagement stays isolated to the Launch at Login production adapter.
+@Test func serviceManagementImportIsIsolatedToLaunchAtLoginAdapter() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let appSources = repositoryRoot.appending(path: "Sources/QuietControl")
+  let allowed = "LaunchAtLogin.swift"
+  let files = try FileManager.default.contentsOfDirectory(
+    at: appSources, includingPropertiesForKeys: nil)
+  for file in files where file.pathExtension == "swift" {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    if file.lastPathComponent == allowed { continue }
+    #expect(
+      !contents.contains("import ServiceManagement"),
+      "\(file.lastPathComponent) must not import ServiceManagement")
+  }
+}
+
 /// The production `AppModel()` and menu-bar label must not touch Bluetooth at
 /// launch: the BLE central is lazily created only on the first connect call.
 @MainActor

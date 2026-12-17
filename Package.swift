@@ -11,7 +11,10 @@
 //                deterministic in-memory BMAP headphone simulator for tests.
 //   BmapBLE      CoreBluetooth + BmapCore.
 //   MacAudio     CoreAudio + BmapCore.
-//   QuietControl menu-bar app + CLI driver.
+//   QuietControlAutomation Foundation only; shared URL grammar, CLI parser/driver,
+//                and build identity used by both the app and the CLI.
+//   QuietControl menu-bar app.
+//   QuietControlCLI (`quietcontrol`) Foundation-only CLI driver.
 // No third-party dependencies are permitted at this stage.
 
 import Foundation
@@ -41,10 +44,16 @@ let package = Package(
   .library(name: "VirtualHeadphone", targets: ["VirtualHeadphone"]),
   .library(name: "BmapBLE", targets: ["BmapBLE"]),
   .library(name: "MacAudio", targets: ["MacAudio"]),
+  .library(name: "QuietControlAutomation", targets: ["QuietControlAutomation"]),
 
   // ── executables ────────────────────────────────────────────────────
 
-  .executable(name: "QuietControl", targets: ["QuietControl"]),
+  // Case-insensitive APFS collides product build outputs that differ only by
+  // case, so the app's SwiftPM product is QuietControlApp; the bundle script
+  // installs it as QuietControl.app/Contents/MacOS/QuietControl. The target and
+  // module remain QuietControl. The CLI product is `quietcontrol`.
+  .executable(name: "QuietControlApp", targets: ["QuietControl"]),
+  .executable(name: "quietcontrol", targets: ["QuietControlCLI"]),
   .executable(name: "quietcontrol-probe", targets: ["QuietControlProbe"]),
   ],
   targets: [
@@ -57,15 +66,20 @@ let package = Package(
   .target(name: "VirtualHeadphone", dependencies: ["BmapCore", "BmapLink"]),
   .target(name: "BmapBLE", dependencies: ["BmapCore"]),
   .target(name: "MacAudio", dependencies: ["BmapCore"]),
+  .target(name: "QuietControlAutomation"),
   .target(name: "QuietControlProbeCore", dependencies: ["BmapCore"]),
 
   // ── executable targets ─────────────────────────────────────────────
 
   .executableTarget(
     name: "QuietControl",
-    dependencies: ["BmapCore", "BmapLink", "BmapSession", "BmapBLE", "MacAudio"],
+    dependencies: [
+      "BmapCore", "BmapLink", "BmapSession", "BmapBLE", "MacAudio", "QuietControlAutomation",
+    ],
     resources: [.process("Resources")]
   ),
+  .executableTarget(
+    name: "QuietControlCLI", dependencies: ["QuietControlAutomation"]),
   .executableTarget(
     name: "QuietControlProbe", dependencies: ["BmapCore", "BmapBLE", "QuietControlProbeCore"]),
 
@@ -91,9 +105,13 @@ let package = Package(
     swiftSettings: testSwiftSettings),
   .testTarget(name: "MacAudioTests", dependencies: ["MacAudio"], swiftSettings: testSwiftSettings),
   .testTarget(
+    name: "QuietControlAutomationTests", dependencies: ["QuietControlAutomation"],
+    swiftSettings: testSwiftSettings),
+  .testTarget(
     name: "QuietControlTests",
     dependencies: [
-      "QuietControl", "BmapCore", "BmapLink", "BmapSession", "BmapBLE", "VirtualHeadphone",
+      "QuietControl", "QuietControlAutomation", "BmapCore", "BmapLink", "BmapSession", "BmapBLE",
+      "VirtualHeadphone",
     ],
     swiftSettings: testSwiftSettings),
   ],

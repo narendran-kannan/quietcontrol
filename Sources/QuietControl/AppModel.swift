@@ -4,6 +4,7 @@ import BmapLink
 import BmapSession
 import Foundation
 import Observation
+import QuietControlAutomation
 
 /// Narrow session interface consumed by `AppModel`.
 ///
@@ -16,7 +17,7 @@ protocol HeadphoneSessionControlling: Sendable {
   func snapshot() async -> SessionSnapshot
   func readBattery() async throws -> BatteryReadResult
   func readMode() async throws -> ModeReadResult
-  func selectMode(index: UInt8) async throws -> ModeSwitchResult
+  func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -61,8 +62,8 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
     try await session.readMode()
   }
 
-  func selectMode(index: UInt8) async throws -> ModeSwitchResult {
-    try await session.selectMode(index: index)
+  func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult {
+    try await session.selectMode(index: index, announce: announce)
   }
 
   func activate() async {
@@ -125,10 +126,17 @@ final class AppModel {
 
   let version: AppVersion
   let about: AboutInfo
+  let launchAtLogin: LaunchAtLoginManager
 
   @ObservationIgnored private let session: any HeadphoneSessionControlling
   @ObservationIgnored private let urlOpener: any URLOpening
   @ObservationIgnored private let terminator: @MainActor @Sendable () -> Void
+  @ObservationIgnored private let logURL: @Sendable (String) -> Void
+  @ObservationIgnored private var panelPresenter: (@MainActor @Sendable () -> Void)?
+  @ObservationIgnored private var pendingPanelShow = false
+  @ObservationIgnored private var pendingURLModeIntent: PendingURLModeIntent?
+  @ObservationIgnored private var urlModeTask: Task<Void, Never>?
+  @ObservationIgnored private var urlIntentSerial: UInt64 = 0
   @ObservationIgnored private let clock: any BmapClock
   @ObservationIgnored private let batteryDebounce: Duration
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -148,6 +156,12 @@ final class AppModel {
   @ObservationIgnored private var batteryProductID: UInt16?
   @ObservationIgnored private var modeProductID: UInt16?
   @ObservationIgnored private var knownProductID: UInt16?
+
+  private struct PendingURLModeIntent {
+    let preset: ListeningModePreset
+    let announce: Bool
+    let token: UInt64
+  }
 
   // MARK: Derived presentation
 
@@ -192,6 +206,10 @@ final class AppModel {
     header.showsDisconnect
   }
 
+  var launchAtLoginPresentation: LaunchAtLoginPresentation {
+    launchAtLogin.presentation
+  }
+
   // MARK: Init
 
   init(
@@ -199,16 +217,25 @@ final class AppModel {
     urlOpener: any URLOpening = SystemURLOpener(),
     version: AppVersion = .current(),
     about: AboutInfo = .current(),
+    launchAtLogin: LaunchAtLoginManager? = nil,
+    panelPresenter: (@MainActor @Sendable () -> Void)? = nil,
     terminator: @escaping @MainActor @Sendable () -> Void = { NSApp.terminate(nil) },
     clock: any BmapClock = BmapSystemClock(),
     batteryDebounce: Duration = .milliseconds(200),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    log: @escaping @Sendable (String) -> Void = { _ in }
   ) {
     self.session = session
     self.urlOpener = urlOpener
     self.version = version
     self.about = about
+    // Explicit test initializers default to a non-system stub so existing
+    // AppModel tests never touch SMAppService or register a login item.
+    self.launchAtLogin =
+      launchAtLogin ?? LaunchAtLoginManager(service: NoopLaunchAtLoginService())
+    self.panelPresenter = panelPresenter
     self.terminator = terminator
+    self.logURL = log
     self.clock = clock
     self.batteryDebounce = batteryDebounce
     self.now = now
@@ -217,10 +244,19 @@ final class AppModel {
 
   /// Production model backed by `HeadphoneSession` + `BmapBLE`. Creating the
   /// model does not create a `CBCentralManager`; the BLE central is created
-  /// lazily only when the panel opens and the session connects.
+  /// lazily only when the panel opens and the session connects. Launch at
+  /// Login only reads `SMAppService.mainApp.status` here; it never registers
+  /// or prompts automatically.
   convenience init() {
     let session = HeadphoneSession(connectionFactory: BLEHeadphoneConnectionFactory())
-    self.init(session: LiveHeadphoneSession(session: session))
+    let launchAtLogin = LaunchAtLoginManager(service: SMAppServiceLaunchAtLoginService())
+    self.init(
+      session: LiveHeadphoneSession(session: session),
+      launchAtLogin: launchAtLogin,
+      log: { message in
+        QuietControlLog.url.notice("\(message, privacy: .public)")
+      }
+    )
   }
 
   // MARK: Session state mirroring
@@ -305,6 +341,10 @@ final class AppModel {
           await self.refreshMode()
         }
       }
+      // Apply any URL mode intent queued while connecting/reconnecting once
+      // the ready auto-refresh tasks have had a chance to start; pending
+      // processing also retries when the refresh finishes.
+      urlIntentEligibilityChanged()
     default:
       lastReadyGeneration = nil
       if battery.isStale == false || !battery.isEmpty {
@@ -312,6 +352,20 @@ final class AppModel {
       }
       if listeningModeStatus.isStale == false || !listeningModeStatus.isEmpty {
         listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
+      }
+      // Clear a queued URL intent if a ready connection dropped or the
+      // session ended in an unavailable/failed state. A pending intent queued
+      // while idle/connecting/reconnecting (launch-by-URL) survives until the
+      // first ready state or terminal failure.
+      let terminalFailure: Bool
+      switch snapshot.state {
+      case .failed, .unavailable:
+        terminalFailure = true
+      default:
+        terminalFailure = false
+      }
+      if wasReady || terminalFailure {
+        clearPendingURLModeIntent()
       }
     }
   }
@@ -478,6 +532,9 @@ final class AppModel {
     defer {
       modeRefreshInFlight = false
       isRefreshingMode = false
+      // A URL mode intent may have arrived while the auto-refresh was in
+      // flight; apply it now through the normal confirmed path.
+      urlIntentEligibilityChanged()
     }
 
     while true {
@@ -528,19 +585,32 @@ final class AppModel {
   /// are ignored (no overlapping START). The target is shown as pending until
   /// the session confirms it with a matching RESULT / fresh GET / matching
   /// push; failures restore the previous confirmed mode and set an inline
-  /// error row.
-  func selectListeningMode(_ preset: ListeningModePreset) async {
-    guard !isQuitting, case .ready(let info) = state else { return }
+  /// error row. `announce` is false for UI taps and true only when a validated
+  /// `quietcontrol://mode/...?announce=1` URL asks for it.
+  func selectListeningMode(_ preset: ListeningModePreset, announce: Bool = false) async {
+    await attemptListeningModeSelection(preset, announce: announce)
+  }
+
+  /// Core selection path with an execution result so the URL-intent queue can
+  /// distinguish "not attempted yet" (busy/refreshing/not ready: keep pending)
+  /// from "attempted" (including a healthy no-op or a reported switch error).
+  @discardableResult
+  private func attemptListeningModeSelection(
+    _ preset: ListeningModePreset,
+    announce: Bool
+  ) async -> Bool {
+    guard !isQuitting, case .ready(let info) = state else { return false }
     guard !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight else {
-      return
+      return false
     }
+    defer { urlIntentEligibilityChanged() }
     // Re-selecting the already confirmed, healthy preset is a no-op (no START).
     if listeningModeStatus.freshPreset == preset,
       listeningModeStatus.switchFailure == nil,
       listeningModeStatus.failure == nil,
       !listeningModeStatus.isStale
     {
-      return
+      return true
     }
 
     let rollback = listeningModeStatus
@@ -569,13 +639,13 @@ final class AppModel {
     }
 
     do {
-      let result = try await session.selectMode(index: preset.index)
-      guard !isQuitting, case .ready(let current) = state else { return }
+      let result = try await session.selectMode(index: preset.index, announce: announce)
+      guard !isQuitting, case .ready(let current) = state else { return true }
       guard current.productID == expectedProductID,
         currentConnectionGeneration == expectedGeneration
       else {
         // State/device transition already reset pending UI; ignore stale result.
-        return
+        return true
       }
       guard result.connectionGeneration == expectedGeneration else {
         // Late result from an old link: restore baseline without confirming.
@@ -588,7 +658,7 @@ final class AppModel {
           isSwitching: false,
           switchFailure: rollback.switchFailure
         )
-        return
+        return true
       }
       guard result.requestedIndex == preset.index,
         result.mode.rawValue == preset.index
@@ -597,7 +667,7 @@ final class AppModel {
           .mismatchedMode(requested: preset.index, actual: result.mode.rawValue)
         )
         modeUpdateSerial &+= 1
-        return
+        return true
       }
       if let modeProductID, modeProductID != current.productID {
         listeningModeStatus = .empty
@@ -605,24 +675,26 @@ final class AppModel {
       }
       applyFreshMode(result.mode)
       modeProductID = current.productID
+      return true
     } catch {
       guard !isQuitting, case .ready(let current) = state,
         current.productID == expectedProductID,
         currentConnectionGeneration == expectedGeneration
       else {
         // Disconnect/reconnect/shutdown already marked the mode stale/unavailable.
-        return
+        return true
       }
       listeningModeStatus = failureStatus(ListeningModeFailure.map(error))
       modeUpdateSerial &+= 1
+      return true
     }
   }
 
   /// Convenience index-based entry point: only `0/1/2` are accepted; other
   /// indices are ignored before any session command is sent.
-  func selectListeningMode(index: UInt8) async {
+  func selectListeningMode(index: UInt8, announce: Bool = false) async {
     guard let preset = ListeningModePreset(index: index) else { return }
-    await selectListeningMode(preset)
+    await selectListeningMode(preset, announce: announce)
   }
 
   /// Retries the last failed switch target if the session is still ready and
@@ -709,14 +781,16 @@ final class AppModel {
 
   // MARK: Lifecycle hooks
 
-  /// Called when the MenuBarExtra panel appears. Keeps the session active and
-  /// lets `HeadphoneSession.panelDidOpen()` start connecting or pause the idle
+  /// Called when the panel appears. Keeps the session active and lets
+  /// `HeadphoneSession.panelDidOpen()` start connecting or pause the idle
   /// timer; if already ready, schedules a short debounced battery + mode
   /// refresh so rapid open/close toggling does not spam requests. Closing the
-  /// panel cancels the pending debounced refresh.
+  /// panel cancels the pending debounced refresh. Also refreshes Launch at
+  /// Login state (read-only status lookup) so the footer is current.
   func panelDidAppear() async {
     guard !isQuitting else { return }
     panelOpen = true
+    launchAtLogin.refresh()
     await session.panelDidOpen()
     guard !isQuitting else { return }
     if case .ready = state {
@@ -749,6 +823,7 @@ final class AppModel {
   func cancelConnection() async {
     guard !isQuitting else { return }
     cancelDebouncedPanelRefresh()
+    clearPendingURLModeIntent()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
@@ -759,6 +834,7 @@ final class AppModel {
   func disconnect() async {
     guard !isQuitting else { return }
     cancelDebouncedPanelRefresh()
+    clearPendingURLModeIntent()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
@@ -771,6 +847,7 @@ final class AppModel {
   /// reopening is required in that case.
   func appDidBecomeActive() async {
     guard !isQuitting else { return }
+    launchAtLogin.appDidBecomeActive()
     switch state {
     case .unavailable(.bluetoothOff),
       .unavailable(.bluetoothUnauthorized),
@@ -793,6 +870,7 @@ final class AppModel {
   func shutdown() async {
     isQuitting = true
     cancelDebouncedPanelRefresh()
+    clearPendingURLModeIntent()
     await session.shutdown()
   }
 
@@ -802,6 +880,7 @@ final class AppModel {
     guard !isQuitting else { return }
     isQuitting = true
     cancelDebouncedPanelRefresh()
+    clearPendingURLModeIntent()
     await session.shutdown()
     terminator()
   }
@@ -836,5 +915,182 @@ final class AppModel {
 
   func openIssues() {
     urlOpener.open(about.issuesURL)
+  }
+
+  func openAcknowledgements() {
+    urlOpener.open(about.acknowledgementsURL)
+  }
+
+  // MARK: Panel presentation
+
+  /// Installs the production panel presenter (status item controller). If a
+  /// `quietcontrol://status` URL arrived before the controller existed, the
+  /// pending show request is flushed immediately.
+  func setPanelPresenter(_ presenter: @escaping @MainActor @Sendable () -> Void) {
+    panelPresenter = presenter
+    if pendingPanelShow {
+      pendingPanelShow = false
+      presenter()
+    }
+  }
+
+  private func requestPanelShow() {
+    if let panelPresenter {
+      panelPresenter()
+    } else {
+      pendingPanelShow = true
+    }
+  }
+
+  // MARK: URL scheme routing (QC-13)
+
+  /// Routes a validated/parsed `quietcontrol://` URL. Never crashes or guesses:
+  /// unknown, unsupported, and malformed URLs are logged and ignored.
+  @discardableResult
+  func handle(url: URL) -> ControlURLHandlingOutcome {
+    route(ControlURLParser.parse(url))
+  }
+
+  @discardableResult
+  func handle(controlURL: URL) -> ControlURLHandlingOutcome {
+    handle(url: controlURL)
+  }
+
+  @discardableResult
+  func handle(controlURLString: String) -> ControlURLHandlingOutcome {
+    route(ControlURLParser.parse(string: controlURLString))
+  }
+
+  private func route(_ parsed: ControlURLParseResult) -> ControlURLHandlingOutcome {
+    switch parsed {
+    case .mode(let mode, let announce):
+      guard !isQuitting else {
+        logURL("Ignoring URL mode intent while quitting")
+        return .ignoredUnknown(reason: "app is quitting")
+      }
+      let preset: ListeningModePreset
+      switch mode {
+      case .quiet: preset = .quiet
+      case .aware: preset = .aware
+      case .immersion: preset = .immersion
+      }
+      enqueueURLModeIntent(preset: preset, announce: announce, mode: mode)
+      return .handledMode(mode, announce: announce)
+
+    case .status:
+      guard !isQuitting else {
+        logURL("Ignoring URL status intent while quitting")
+        return .ignoredUnknown(reason: "app is quitting")
+      }
+      requestPanelShow()
+      Task { [weak self] in
+        await self?.refreshAfterStatusURL()
+      }
+      return .handledStatus
+
+    case .unsupported(let namespace):
+      logURL("Ignoring unsupported URL intent '\(namespace)'")
+      return .ignoredUnsupported(namespace: namespace)
+
+    case .unknown(let reason):
+      logURL("Ignoring unknown URL: \(reason)")
+      return .ignoredUnknown(reason: reason)
+
+    case .malformed(let reason):
+      logURL("Ignoring malformed URL: \(reason)")
+      return .ignoredMalformed(reason: reason)
+    }
+  }
+
+  private func enqueueURLModeIntent(
+    preset: ListeningModePreset,
+    announce: Bool,
+    mode: AutomationMode
+  ) {
+    // Latest URL intent wins: replacing the token invalidates any in-flight
+    // pending task from an older intent.
+    urlIntentSerial &+= 1
+    pendingURLModeIntent = PendingURLModeIntent(
+      preset: preset,
+      announce: announce,
+      token: urlIntentSerial
+    )
+    logURL("Queued URL mode intent: \(mode.rawValue), announce=\(announce)")
+    if case .ready = state {
+      urlIntentEligibilityChanged()
+    } else {
+      // Launch-by-URL / panel closed: activate the session (idle/unavailable/
+      // failed starts connecting; connecting/reconnecting records activity)
+      // and apply the pending intent once ready.
+      Task { [weak self] in
+        guard let self, !self.isQuitting else { return }
+        await self.session.activate()
+      }
+    }
+  }
+
+  private func clearPendingURLModeIntent() {
+    pendingURLModeIntent = nil
+    urlIntentSerial &+= 1
+  }
+
+  /// Schedules the pending URL mode intent as soon as the normal selection
+  /// path is idle and the session is ready. Called after ready transitions,
+  /// refresh completion, switch completion, and new URL intents.
+  private func urlIntentEligibilityChanged() {
+    guard !isQuitting, pendingURLModeIntent != nil, urlModeTask == nil,
+      case .ready = state,
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+    else { return }
+    schedulePendingURLModeIntent()
+  }
+
+  private func schedulePendingURLModeIntent() {
+    guard !isQuitting, pendingURLModeIntent != nil, urlModeTask == nil,
+      case .ready = state,
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+    else { return }
+    urlModeTask = Task { [weak self] in
+      await self?.runPendingURLModeIntent()
+    }
+  }
+
+  private func runPendingURLModeIntent() async {
+    defer {
+      urlModeTask = nil
+      urlIntentEligibilityChanged()
+    }
+    guard !isQuitting, let intent = pendingURLModeIntent, case .ready = state,
+      !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight
+    else { return }
+    let executed = await attemptListeningModeSelection(intent.preset, announce: intent.announce)
+    if executed, pendingURLModeIntent?.token == intent.token {
+      pendingURLModeIntent = nil
+    }
+  }
+
+  private func refreshAfterStatusURL() async {
+    guard !isQuitting, case .ready = state else { return }
+    await refreshBattery()
+    guard !isQuitting, case .ready = state else { return }
+    await refreshMode()
+  }
+}
+
+/// Outcome of routing a `quietcontrol://` URL through `AppModel`.
+enum ControlURLHandlingOutcome: Equatable, Sendable {
+  case handledMode(AutomationMode, announce: Bool)
+  case handledStatus
+  case ignoredUnsupported(namespace: String)
+  case ignoredUnknown(reason: String)
+  case ignoredMalformed(reason: String)
+
+  var isHandled: Bool {
+    switch self {
+    case .handledMode, .handledStatus:
+      return true
+    case .ignoredUnsupported, .ignoredUnknown, .ignoredMalformed:
+      return false
+    }
   }
 }

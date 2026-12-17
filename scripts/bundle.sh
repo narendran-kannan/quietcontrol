@@ -22,6 +22,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build"
 APP_NAME="QuietControl"
+# SwiftPM product name for the app target (kept distinct from the lowercase
+# `quietcontrol` CLI product because macOS APFS is case-insensitive).
+APP_PRODUCT="QuietControlApp"
+CLI_PRODUCT="quietcontrol"
 APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
 BUNDLE_ID="io.github.narendran-kannan.quietcontrol"
 VERSION="${QUIETCONTROL_VERSION:-0.1.0}"
@@ -35,7 +39,7 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") [options]
 
-Builds the release binary and assembles ${APP_DIR#"${ROOT_DIR}/"}.
+Builds the release app + CLI binaries and assembles ${APP_DIR#"${ROOT_DIR}/"}.
 
 Options:
   --no-sign            ad-hoc sign without looking for Developer ID credentials
@@ -104,13 +108,19 @@ if [[ "$SIGN_MODE" == "auto" ]]; then
   fi
 fi
 
-echo "==> Building ${APP_NAME} (release)"
-swift build --configuration release --package-path "$ROOT_DIR" --product "$APP_NAME"
+echo "==> Building ${APP_NAME} and ${CLI_PRODUCT} (release)"
+swift build --configuration release --package-path "$ROOT_DIR" --product "$APP_PRODUCT"
+swift build --configuration release --package-path "$ROOT_DIR" --product "$CLI_PRODUCT"
 
 BIN_DIR="$(swift build --configuration release --package-path "$ROOT_DIR" --show-bin-path)"
-BINARY="${BIN_DIR}/${APP_NAME}"
+BINARY="${BIN_DIR}/${APP_PRODUCT}"
 if [[ ! -x "$BINARY" ]]; then
   echo "error: release binary not found at ${BINARY}" >&2
+  exit 1
+fi
+CLI_BINARY="${BIN_DIR}/${CLI_PRODUCT}"
+if [[ ! -x "$CLI_BINARY" ]]; then
+  echo "error: release CLI binary not found at ${CLI_BINARY}" >&2
   exit 1
 fi
 
@@ -119,6 +129,8 @@ rm -rf "$APP_DIR"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 cp "$BINARY" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_DIR}/Contents/MacOS/${APP_NAME}"
+cp "$CLI_BINARY" "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
+chmod +x "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
 printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
 
 # SwiftPM emits localized resources into a resource bundle next to the binary
@@ -197,10 +209,13 @@ plutil -lint "${APP_DIR}/Contents/Info.plist" >/dev/null
 case "$SIGN_MODE" in
   identity)
     echo "==> Signing with identity: ${SIGNING_IDENTITY_VALUE}"
+    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" \
+      "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY_VALUE" "$APP_DIR"
     ;;
   adhoc)
     echo "==> Signing ad-hoc (no Developer ID)"
+    codesign --force --sign - --timestamp=none "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}"
     codesign --force --sign - --timestamp=none "$APP_DIR"
     ;;
   unsigned)
@@ -214,6 +229,9 @@ esac
 
 echo "==> Verifying bundle layout"
 [[ -x "${APP_DIR}/Contents/MacOS/${APP_NAME}" ]] || { echo "error: missing executable" >&2; exit 1; }
+[[ -x "${APP_DIR}/Contents/MacOS/${CLI_PRODUCT}" ]] || {
+  echo "error: missing CLI executable" >&2; exit 1
+}
 [[ -f "${APP_DIR}/Contents/Info.plist" ]] || { echo "error: missing Info.plist" >&2; exit 1; }
 [[ -f "${APP_DIR}/Contents/Resources/en.lproj/Localizable.strings" ]] || {
   echo "error: missing localized strings catalog" >&2; exit 1

@@ -419,7 +419,35 @@ enum L10n {
   // MARK: Footer
 
   static var footerLaunchAtLogin: String { string("footer.launchAtLogin") }
-  static var footerLaunchAtLoginComingSoon: String { string("footer.launchAtLoginComingSoon") }
+  static var footerLaunchAtLoginHelp: String { string("footer.launchAtLoginHelp") }
+  static var launchAtLoginStateOn: String { string("launchAtLogin.state.on") }
+  static var launchAtLoginStateOff: String { string("launchAtLogin.state.off") }
+  static var launchAtLoginStateRequiresApproval: String {
+    string("launchAtLogin.state.requiresApproval")
+  }
+  static var launchAtLoginStateUnavailable: String { string("launchAtLogin.state.unavailable") }
+  static var launchAtLoginStateUnknown: String { string("launchAtLogin.state.unknown") }
+  static var launchAtLoginOpenSettingsButton: String {
+    string("launchAtLogin.openSettingsButton")
+  }
+  static var launchAtLoginOpenSettingsHelp: String { string("launchAtLogin.openSettingsHelp") }
+  static var launchAtLoginOpenSettingsAccessibilityLabel: String {
+    string("launchAtLogin.openSettingsAccessibilityLabel")
+  }
+  static var launchAtLoginBusy: String { string("launchAtLogin.busy") }
+
+  static func launchAtLoginErrorEnable(_ detail: String) -> String {
+    format("launchAtLogin.errorEnableFormat", detail)
+  }
+
+  static func launchAtLoginErrorDisable(_ detail: String) -> String {
+    format("launchAtLogin.errorDisableFormat", detail)
+  }
+
+  static func launchAtLoginAccessibility(_ state: String) -> String {
+    format("launchAtLogin.accessibilityFormat", state)
+  }
+
   static var footerAbout: String { string("footer.about") }
   static var footerAboutAccessibilityLabel: String { string("footer.aboutAccessibilityLabel") }
   static var footerQuit: String { string("footer.quit") }
@@ -438,6 +466,7 @@ enum L10n {
   static var aboutLicense: String { string("about.license") }
   static var aboutRepository: String { string("about.repository") }
   static var aboutDocumentation: String { string("about.documentation") }
+  static var aboutAcknowledgements: String { string("about.acknowledgements") }
   static var aboutClose: String { string("about.close") }
   static var aboutAppIconAccessibilityLabel: String {
     string("about.appIconAccessibilityLabel")

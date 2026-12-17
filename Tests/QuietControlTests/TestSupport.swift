@@ -101,6 +101,7 @@ actor FakeSession: HeadphoneSessionControlling {
   private var manualModeSwitches = false
   private var pendingModeSwitches: [CheckedContinuation<ModeSwitchResult, Error>] = []
   private var selectedModeIndicesStorage: [UInt8] = []
+  private var selectedModeAnnouncementsStorage: [Bool] = []
   private var defaultMode: ListeningMode = .quiet
 
   init(
@@ -212,9 +213,10 @@ actor FakeSession: HeadphoneSessionControlling {
     )
   }
 
-  func selectMode(index: UInt8) async throws -> ModeSwitchResult {
+  func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult {
     callLog.append("selectMode")
     selectedModeIndicesStorage.append(index)
+    selectedModeAnnouncementsStorage.append(announce)
     if !modeSwitchOutcomes.isEmpty {
       let outcome = modeSwitchOutcomes.removeFirst()
       switch outcome {
@@ -246,6 +248,10 @@ actor FakeSession: HeadphoneSessionControlling {
 
   func selectedModeIndices() -> [UInt8] {
     selectedModeIndicesStorage
+  }
+
+  func selectedModeAnnouncements() -> [Bool] {
+    selectedModeAnnouncementsStorage
   }
 
   func enqueueModeReadOutcome(_ outcome: FakeModeReadOutcome) {

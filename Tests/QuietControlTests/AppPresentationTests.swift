@@ -220,8 +220,13 @@ import Testing
   #expect(about.repositoryURL.absoluteString == "https://github.com/narendran-kannan/quietcontrol")
   #expect(about.documentationURL.absoluteString.contains("github.com/narendran-kannan/quietcontrol"))
   #expect(about.issuesURL.absoluteString.contains("/issues"))
+  #expect(
+    about.acknowledgementsURL.absoluteString
+      == "https://github.com/narendran-kannan/quietcontrol/blob/main/THIRD_PARTY_NOTICES.md")
   #expect(!about.tagline.lowercased().contains("trial"))
   #expect(!about.tagline.lowercased().contains("purchase"))
+  #expect(!about.license.lowercased().contains("trial"))
+  #expect(!about.disclaimer.lowercased().contains("trial"))
 }
 
 @Test func placeholderSectionsAreClearlyMarkedAndWired() {

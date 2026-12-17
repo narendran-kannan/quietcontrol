@@ -1,9 +1,9 @@
 import Foundation
 
-/// Stable bundle identity shared by the app, the bundle script and the tests.
+/// Stable bundle identity shared by the app, the CLI, the bundle script and the tests.
 ///
-/// The bundle script writes the same values into `Contents/Info.plist`; QC-13 adds
-/// the URL/CLI handling that actually consumes `urlScheme`.
+/// Lives in the Foundation-only `QuietControlAutomation` module so the app and
+/// the `quietcontrol` CLI report exactly the same version/build and URL scheme.
 public enum QuietControlBuild {
   /// Static bundle identifier (docs/IMPLEMENTATION_PLAN.md §10).
   public static let bundleIdentifier = "io.github.narendran-kannan.quietcontrol"

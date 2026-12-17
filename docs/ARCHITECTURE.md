@@ -3,7 +3,9 @@
 ## Module boundaries
 
 ```
-QuietControl (app/UI, later)
+QuietControl (SwiftUI views + AppModel + AppKit status item/popover)
+  ├── QuietControlAutomation (Foundation-only URL grammar, CLI parser/driver, build identity)
+  │     └── QuietControlCLI executable (`quietcontrol` product) → /usr/bin/open -g
   └── BmapSession (HeadphoneSession lifecycle, reconnect, idle, capabilities)
         └── BmapLink (single-flight request broker, events, timeouts)
               └── BmapTransport (raw BMAP packet bytes in both directions)
@@ -12,11 +14,20 @@ QuietControl (app/UI, later)
 BmapCore (packet codec, LE segments, typed decoders/builders, safety guards)
 ```
 
-`BmapCore`, `BmapLink`, `BmapSession`, and `VirtualHeadphone` must not import
-CoreBluetooth or IOBluetooth. Source guard tests in each test target and the CI
-grep enforce this. `VirtualHeadphone` is a **library target/product** (not test
-code) so `BmapLinkTests`, `BmapSessionTests`, `BmapBLETests`, and future app/UI
+`BmapCore`, `BmapLink`, `BmapSession`, `VirtualHeadphone`,
+`QuietControlAutomation`, and `QuietControlCLI` must not import CoreBluetooth or
+IOBluetooth; `QuietControlAutomation`/`QuietControlCLI` are Foundation-only (no
+SwiftUI/AppKit/ServiceManagement). `ServiceManagement` is imported only by
+`Sources/QuietControl/LaunchAtLogin.swift`. Source guard tests and the CI grep
+enforce these boundaries. `VirtualHeadphone` is a **library target/product** (not
+test code) so `BmapLinkTests`, `BmapSessionTests`, `BmapBLETests`, and app/UI
 model tests can import it.
+
+Because default macOS APFS is case-insensitive, SwiftPM cannot keep `QuietControl`
+and `quietcontrol` product outputs in one build directory. The app's SwiftPM
+product is `QuietControlApp` (target/module stays `QuietControl`); the bundle
+script renames/copies it to `QuietControl.app/Contents/MacOS/QuietControl` next to
+the `quietcontrol` CLI.
 
 ## Header status and battery (QC-11)
 
@@ -129,6 +140,88 @@ model tests can import it.
   Cinema/custom banners, read failure + recover, disconnect/reconnect, product change,
   stale generation and push rules, panel debounce with battery, presentation states, and
   localized strings.
+
+## Automation, Launch at Login, and panel controller (QC-13)
+
+- **Shared automation module:** `Sources/QuietControlAutomation` is Foundation-only
+  and compiled into both the app and the `quietcontrol` CLI. `ControlURLParser`
+  parses `quietcontrol://` via `URLComponents` into typed results (`.mode`,
+  `.status`, `.unsupported`, `.unknown`, `.malformed`). Scheme/host/mode matching
+  is case-insensitive; the raw string is validated for malformed percent escapes
+  before `URL(string:)` can normalize them. `mode` accepts one optional trailing
+  slash and query `announce=1|0`; unknown query params are ignored, repeated
+  `announce` must agree, and invalid/conflicting values reject the URL as
+  malformed. `status` accepts empty path or `/` and ignores query; extra paths are
+  unknown. `eq`, `immersive`, and `rule` hosts are `.unsupported`; wrong schemes,
+  userinfo/port, unknown hosts/modes, and missing hosts never become commands.
+  `ControlURLBuilder` round-trips `modeURL(_:announce:)` / `statusURL()`.
+- **CLI parser/driver:** `CLIArgumentParser` is pure and returns `.help`,
+  `.version`, `.action(CLICommand)`, or `.usageError` (exit 2). Commands: mode
+  (case-insensitive, optional `--announce`), `show`, and `url <quietcontrol://...>`
+  (accepts only mode/status intents; forwards the validated URL). `CLIDriver`
+  prints help/version (build identity shared via `QuietControlBuild`) and invokes
+  an injectable `OpenURLRunning`; `SystemOpenURLRunner` uses `Process` with
+  `/usr/bin/open -g <url>`, waits for exit, and reports non-zero/open failures
+  (exit 1 or `open`'s status). Tests use a fake runner; they never spawn `open`.
+  URL-only `show`/`status` has no IPC return channel, so it cannot print battery
+  or mode values.
+- **App URL routing:** `AppDelegate` registers an `NSAppleEventManager`
+  `kInternetEventClass`/`kAEGetURL` handler in `applicationWillFinishLaunching`
+  (no `.onOpenURL`/`application(_:open:)` duplicate path), so URLs work on launch
+  and while running, with the panel closed. `AppModel.handle(controlURL:)` (and
+  string overload) routes validated intents and logs/ignores unsupported, unknown,
+  and malformed URLs without session calls. Mode intents route through the same
+  `ListeningModeStatus` pending/confirmed flow as taps and pass `announce` through
+  `HeadphoneSessionControlling.selectMode(index:announce:)` to `31.3` START.
+  `AppModel` keeps a single `PendingURLModeIntent` (latest wins) with a token:
+  when idle/connecting/reconnecting it activates the session and waits until
+  ready; when ready but an auto-refresh/switch is in flight it waits for the
+  existing completion hook instead of dropping the intent. Invocation is
+  single-flight through the existing `selectListeningMode` guard (no overlapping
+  START); already-confirmed healthy preset is a no-op. Disconnect/cancel,
+  ready→not-ready transitions, failed/unavailable states, and shutdown/quit clear
+  the pending intent. Status intents call the injected panel presenter (pending
+  until the controller installs it) and refresh battery/mode if ready.
+- **Panel controller:** SwiftUI `MenuBarExtra` has no public programmatic-open API,
+  so QC-13 replaces the scene with `MenuBarController` (AppKit `NSStatusItem` +
+  `NSPopover` hosting SwiftUI `PanelView`). The status item renders the same pure
+  `MenuBarPresentation` (template headphones glyph, low-battery warning glyph,
+  fresh-known percentage only, accessibility label/title) and re-arms
+  `withObservationTracking` on model changes. Popover delegate callbacks drive
+  `panelDidAppear`/`panelDidDisappear` (same session hooks/debounce/idle policy),
+  transient popover dismissal closes on outside click, and no Dock icon is created
+  (`LSUIElement` + accessory activation policy). The AppDelegate termination
+  contract (`.terminateCancel` then re-terminate after shutdown unless
+  `isQuitting`) is preserved.
+- **Launch at Login:** `LaunchAtLoginManager` is `@MainActor @Observable` over
+  injectable `LaunchAtLoginServicing`; the production adapter maps
+  `SMAppService.mainApp.status` (`.enabled`, `.notRegistered`,
+  `.requiresApproval`, `.notFound`, `@unknown` → `.unknown`) and uses
+  `SMAppService.openSystemSettingsLoginItems()`. Initializer only reads status (no
+  auto-registration/prompt); explicit test `AppModel` initializers default to a
+  no-op `.notRegistered` stub so tests never touch the real service. Register/
+  unregister failures set localized error copy then re-read the service's actual
+  status; `isBusy` disables the toggle during operations/unavailable states;
+  `.requiresApproval` and errors show the Open Login Items Settings button;
+  `refresh()` on activation and panel open picks up external changes and clears
+  stale errors when status changed. Footer presentation is truthful (`isOn` only
+  for `.enabled`) with localized state/error/help/accessibility copy and stable
+  identifiers (`footer.launchAtLogin`, `footer.launchAtLoginState`,
+  `footer.launchAtLoginError`, `footer.launchAtLoginOpenSettingsButton`).
+- **About:** `AboutInfo` includes `acknowledgementsURL`
+  (`THIRD_PARTY_NOTICES.md` on GitHub main); `AboutView` adds an Acknowledgements
+  link button (`about.acknowledgementsButton`) alongside repo/docs while keeping
+  the non-affiliation disclaimer, MIT notice, version/build, and Close. No
+  licence/trial/purchase/update UI.
+- **Tests:** `QuietControlAutomationTests` cover URL grammar (valid/case/query/
+  repeated/invalid announce/unknown/unsupported/percent encoding/malformed),
+  builder round-trips, CLI parsing/errors/help/version, fake-runner invocation,
+  open failures/exit codes, and Foundation-only imports. `QuietControlTests`
+  add Launch at Login state mapping/transitions/busy/errors/settings/activation/
+  AppModel wiring and URL routing (ready pending/confirmed, announce, idle launch
+  with in-flight refresh, reconnect, failure/disconnect clears, rapid latest-wins
+  single-flight, status panel/refresh, invalid ignored) plus acknowledgements copy
+  and URL. Existing 280 tests remain green.
 
 ## VirtualHeadphone
 

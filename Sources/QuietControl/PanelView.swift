@@ -4,9 +4,11 @@ import SwiftUI
 /// Root panel shown by the menu-bar item (~340 pt wide, system material).
 ///
 /// Layout: header (device/status) → scrollable onboarding + placeholder
-/// sections → footer (Launch at Login placeholder, repo link, version,
+/// sections → footer (Launch at Login toggle + state, repo link, version,
 /// About, Quit). Every state produces visible onboarding copy, so the panel is
-/// never blank.
+/// never blank. Panel open/close hooks are driven by `MenuBarController`'s
+/// popover delegate so programmatic opens (URL `status` / CLI `show`) and
+/// menu-bar clicks share the same lifecycle path.
 struct PanelView: View {
   let model: AppModel
 
@@ -50,12 +52,6 @@ struct PanelView: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(L10n.panelAccessibilityLabel))
     .accessibilityIdentifier("panel.root")
-    .onAppear {
-      Task { await model.panelDidAppear() }
-    }
-    .onDisappear {
-      Task { await model.panelDidDisappear() }
-    }
     .sheet(
       isPresented: Binding(
         get: { model.showingAbout },
@@ -506,29 +502,78 @@ struct PlaceholderSectionView: View {
   }
 }
 
-/// Footer with Launch at Login placeholder, repo link, version, About, Quit.
+/// Footer with Launch at Login toggle + state detail, repo link, version,
+/// About, and Quit. Toggling dispatches through `LaunchAtLoginManager`; the
+/// toggle is disabled while busy or unavailable, `.requiresApproval`/errors
+/// surface an "Open Login Items Settings" button, and the control never
+/// pretends to be on unless `SMAppService` actually reports `.enabled`.
 struct FooterView: View {
   let model: AppModel
 
   var body: some View {
+    let launch = model.launchAtLoginPresentation
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Toggle(isOn: .constant(false)) {
-          Text(L10n.footerLaunchAtLogin)
-            .font(.callout)
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          Toggle(
+            isOn: Binding(
+              get: { launch.isOn },
+              set: { newValue in
+                Task { await model.launchAtLogin.setEnabled(newValue) }
+              }
+            )
+          ) {
+            Text(L10n.footerLaunchAtLogin)
+              .font(.callout)
+          }
+          .toggleStyle(.switch)
+          .controlSize(.mini)
+          .disabled(!launch.isToggleEnabled)
+          .help(launch.helpText)
+          .accessibilityLabel(Text(launch.accessibilityLabel))
+          .accessibilityHint(Text(launch.helpText))
+          .accessibilityIdentifier("footer.launchAtLogin")
+          Spacer(minLength: 4)
+          if launch.isBusy {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityHidden(true)
+          }
+          Text(launch.detailText)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("footer.launchAtLoginState")
         }
-        .toggleStyle(.switch)
-        .controlSize(.mini)
-        .disabled(true)
-        .help(L10n.footerLaunchAtLoginComingSoon)
-        .accessibilityLabel(Text(L10n.footerLaunchAtLogin))
-        .accessibilityHint(Text(L10n.footerLaunchAtLoginComingSoon))
-        .accessibilityIdentifier("footer.launchAtLogin")
-        Spacer(minLength: 4)
-        Text(L10n.footerLaunchAtLoginComingSoon)
-          .font(.caption2)
-          .foregroundStyle(.secondary)
+
+        if let errorText = launch.errorText {
+          Text(errorText)
+            .font(.caption2)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("footer.launchAtLoginError")
+        }
+
+        if launch.showsOpenLoginItemsButton {
+          Button {
+            model.launchAtLogin.openLoginItemsSettings()
+          } label: {
+            Label(launch.openSettingsButtonTitle, systemImage: "gearshape")
+              .lineLimit(1)
+          }
+          .buttonStyle(.borderless)
+          .controlSize(.small)
+          .font(.caption)
+          .help(launch.openSettingsHelp)
+          .accessibilityLabel(Text(launch.openSettingsAccessibilityLabel))
+          .accessibilityHint(Text(launch.openSettingsHelp))
+          .accessibilityIdentifier("footer.launchAtLoginOpenSettingsButton")
+        }
       }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("footer.launchAtLoginGroup")
 
       HStack(spacing: 10) {
         Button {
@@ -576,7 +621,8 @@ struct FooterView: View {
 }
 
 /// About/settings stub: version/build from Info.plist, non-affiliation
-/// disclaimer, MIT note, and repository/docs links. No licence or purchase UI.
+/// disclaimer, MIT note, and repository/docs/acknowledgements links. No
+/// licence, trial, purchase, or update UI.
 struct AboutView: View {
   let model: AppModel
   let onClose: () -> Void
@@ -637,6 +683,15 @@ struct AboutView: View {
         .buttonStyle(.link)
         .accessibilityLabel(Text(L10n.aboutDocumentation))
         .accessibilityIdentifier("about.documentationButton")
+
+        Button {
+          model.openAcknowledgements()
+        } label: {
+          Label(L10n.aboutAcknowledgements, systemImage: "doc.text")
+        }
+        .buttonStyle(.link)
+        .accessibilityLabel(Text(L10n.aboutAcknowledgements))
+        .accessibilityIdentifier("about.acknowledgementsButton")
       }
 
       HStack {
