@@ -2,14 +2,26 @@ import Foundation
 
 /// Injectable lifecycle timings for `HeadphoneSession`.
 ///
-/// Defaults match QC-08/QC-11: 10 s connect timeout, 4 s read-only probe
-/// timeout, 4 s battery read timeout, 50 ms link drain window, 45 s idle
-/// disconnect, one immediate fresh retry after a drop, then 1 s, 2 s, 4 s,
-/// 8 s, 16 s, 30 s (capped) backoff.
+/// Defaults match QC-08/QC-11/QC-12: 10 s connect timeout, 4 s read-only probe
+/// timeout, 4 s battery read timeout, 4 s listening-mode read timeout, 4 s
+/// mode-switch RESULT timeout (matching the ~4 s confirmation window used by
+/// community clients), 1 s bounded
+/// read-back GET confirmation after a switch timeout, 50 ms link drain window,
+/// 45 s idle disconnect, one immediate fresh retry after a drop, then 1 s,
+/// 2 s, 4 s, 8 s, 16 s, 30 s (capped) backoff.
+///
+/// Mode-switch timeout policy: a `31.3` START waits up to `modeSwitchTimeout`
+/// for a matching RESULT (PROCESSING may arrive first). If that expires, the
+/// session performs exactly one read-only `31.3` GET bounded by
+/// `modeConfirmReadTimeout` before declaring the switch unconfirmed; the whole
+/// operation is bounded (~5 s worst case by default) and never retries writes.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
   public var batteryTimeout: Duration
+  public var modeReadTimeout: Duration
+  public var modeSwitchTimeout: Duration
+  public var modeConfirmReadTimeout: Duration
   public var drainWindow: Duration
   public var idleTimeout: Duration
   public var reconnectBaseDelay: Duration
@@ -19,6 +31,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     connectTimeout: Duration = .seconds(10),
     probeTimeout: Duration = .seconds(4),
     batteryTimeout: Duration = .seconds(4),
+    modeReadTimeout: Duration = .seconds(4),
+    modeSwitchTimeout: Duration = .seconds(4),
+    modeConfirmReadTimeout: Duration = .seconds(1),
     drainWindow: Duration = .milliseconds(50),
     idleTimeout: Duration = .seconds(45),
     reconnectBaseDelay: Duration = .seconds(1),
@@ -27,6 +42,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
     self.batteryTimeout = batteryTimeout
+    self.modeReadTimeout = modeReadTimeout
+    self.modeSwitchTimeout = modeSwitchTimeout
+    self.modeConfirmReadTimeout = modeConfirmReadTimeout
     self.drainWindow = drainWindow
     self.idleTimeout = idleTimeout
     self.reconnectBaseDelay = reconnectBaseDelay

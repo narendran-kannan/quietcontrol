@@ -105,6 +105,46 @@ import Testing
     "onboarding.retryButton",
     "onboarding.openBluetoothSettingsButton",
     "section.listeningMode.title",
+    "listeningMode.refreshButton",
+    "listeningMode.refreshHelp",
+    "listeningMode.quiet.title",
+    "listeningMode.quiet.description",
+    "listeningMode.aware.title",
+    "listeningMode.aware.description",
+    "listeningMode.immersion.title",
+    "listeningMode.immersion.description",
+    "listeningMode.modifiedBanner",
+    "listeningMode.otherPresetBannerFormat",
+    "listeningMode.loading",
+    "listeningMode.unavailable",
+    "listeningMode.notConnected",
+    "listeningMode.switchError",
+    "listeningMode.readError",
+    "listeningMode.retryButton",
+    "listeningMode.retryHelp",
+    "listeningMode.cancelButton",
+    "listeningMode.cancelHelp",
+    "listeningMode.failure.notReady",
+    "listeningMode.failure.inProgress",
+    "listeningMode.failure.invalidMode",
+    "listeningMode.failure.timeout",
+    "listeningMode.failure.cancelled",
+    "listeningMode.failure.disconnected",
+    "listeningMode.failure.malformedResponse",
+    "listeningMode.failure.deviceErrorFormat",
+    "listeningMode.failure.unexpectedResponseFormat",
+    "listeningMode.failure.mismatchedFormat",
+    "listeningMode.failure.failedFormat",
+    "listeningMode.rowAccessibilityFormat",
+    "listeningMode.rowHintFormat",
+    "listeningMode.rowStateSelected",
+    "listeningMode.rowStateSwitching",
+    "listeningMode.rowStateUnavailable",
+    "listeningMode.rowStateNotSelected",
+    "listeningMode.switchingSpinnerFormat",
+    "listeningMode.confirmedCheckmarkFormat",
+    "listeningMode.sectionAccessibilityFormat",
+    "listeningMode.errorDetailFormat",
     "section.sound.title",
     "section.audioSources.title",
     "footer.launchAtLogin",
@@ -144,4 +184,21 @@ import Testing
   #expect(L10n.batteryUnavailable == "Battery unavailable")
   #expect(L10n.menuBarAccessibilityReadyLow("15%").contains("15%"))
   #expect(L10n.menuBarAccessibilityReadyLow("15%").lowercased().contains("low battery"))
+
+  // QC-12 Listening Mode copy: exact spec strings.
+  #expect(L10n.listeningModeTitle == "Listening Mode")
+  #expect(L10n.listeningModeQuietTitle == "Quiet")
+  #expect(L10n.listeningModeQuietDescription == "Full noise cancellation")
+  #expect(L10n.listeningModeAwareTitle == "Aware")
+  #expect(L10n.listeningModeAwareDescription == "Hear your surroundings")
+  #expect(L10n.listeningModeImmersionTitle == "Immersion")
+  #expect(L10n.listeningModeImmersionDescription == "Wider, more spacious sound")
+  #expect(L10n.listeningModeModifiedBanner == "Current mode was changed on the headphones")
+  #expect(L10n.listeningModeSwitchError == "Couldn't confirm the mode switch. Try again.")
+  #expect(L10n.listeningModeReadError == "Couldn't read the listening mode. Try again.")
+  #expect(L10n.listeningModeRetryButton == "Retry")
+  #expect(L10n.listeningModeCancelButton == "Cancel")
+  #expect(L10n.listeningModeOtherPresetBanner("Cinema").contains("Cinema"))
+  #expect(L10n.listeningModeFailureMismatched(requested: 1, actual: 0).contains("0"))
+  #expect(L10n.listeningModeFailureDeviceError("Busy").contains("Busy"))
 }

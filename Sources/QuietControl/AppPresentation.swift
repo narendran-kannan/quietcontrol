@@ -870,6 +870,313 @@ struct OnboardingPresentation: Equatable, Sendable {
   }
 }
 
+// MARK: - Listening Mode (QC-12)
+
+/// Pure presentation for one selectable Quiet/Aware/Immersion row.
+struct ListeningModeRowPresentation: Equatable, Sendable {
+  let preset: ListeningModePreset
+  let index: UInt8
+  let id: String
+  let title: String
+  let description: String
+  let systemImage: String
+  /// Checkmark is shown only for the confirmed preset row (never the pending
+  /// target, and never for cinema/custom/live-modified/unknown modes).
+  let isConfirmed: Bool
+  /// Spinner is shown on the in-flight target row.
+  let isPending: Bool
+  let isEnabled: Bool
+  let accessibilityLabel: String
+  let accessibilityHint: String
+  let accessibilityIdentifier: String
+  let checkmarkIdentifier: String
+  let spinnerIdentifier: String
+
+  var showsCheckmark: Bool { isConfirmed }
+  var showsSpinner: Bool { isPending }
+}
+
+struct ListeningModeRefreshPresentation: Equatable, Sendable {
+  let title: String
+  let help: String
+  let systemImage: String
+  let accessibilityIdentifier: String
+  let isEnabled: Bool
+  let showsProgress: Bool
+}
+
+struct ListeningModeBannerPresentation: Equatable, Sendable {
+  enum Kind: Equatable, Sendable {
+    /// `0xFF` live-modified or unknown/non-preset index.
+    case modified
+    /// Cinema (`3`) or a custom slot (`4...10`): neutral note, no highlight.
+    case otherPreset
+  }
+
+  let kind: Kind
+  let text: String
+  let systemImage: String
+  let accessibilityIdentifier: String
+}
+
+enum ListeningModeErrorKind: Equatable, Sendable {
+  case switchFailure
+  case readFailure
+}
+
+struct ListeningModeErrorPresentation: Equatable, Sendable {
+  let kind: ListeningModeErrorKind
+  let message: String
+  let detail: String?
+  let targetTitle: String?
+  let retryTitle: String
+  let cancelTitle: String
+  let showsRetry: Bool
+  let isRetryEnabled: Bool
+  let showsCancel: Bool
+  let accessibilityIdentifier: String
+  let retryIdentifier: String
+  let cancelIdentifier: String
+}
+
+/// Complete Listening Mode section presentation derived from
+/// `ListeningModeStatus`, session readiness, and refresh state.
+///
+/// Truthfulness rules:
+/// - Only a fresh confirmed `0/1/2` preset highlights/checks a row.
+/// - A pending target shows a spinner and is never shown as confirmed; rows are
+///   disabled while switching/refreshing/not ready/unavailable.
+/// - `0xFF` and unknown/non-preset indices show the exact "modified" banner
+///   with no preset highlighted; Cinema/custom show a neutral current-mode note.
+/// - Switch failures keep/restore the previous confirmed row and add an inline
+///   error row with Retry (disabled when not retryable/ready) and Cancel.
+struct ListeningModePresentation: Equatable, Sendable {
+  let title: String
+  let rows: [ListeningModeRowPresentation]
+  let refresh: ListeningModeRefreshPresentation
+  let banner: ListeningModeBannerPresentation?
+  let error: ListeningModeErrorPresentation?
+  let statusMessage: String?
+  let showsLoading: Bool
+  let isUnavailable: Bool
+  let isSwitching: Bool
+  let accessibilityLabel: String
+
+  static func make(
+    status: ListeningModeStatus,
+    isReady: Bool,
+    isRefreshing: Bool
+  ) -> ListeningModePresentation {
+    let freshAvailable = isReady && !status.isStale && status.failure == nil
+    let isUnavailable = !isReady || status.isStale || status.failure != nil
+    let freshPreset = freshAvailable ? status.freshPreset : nil
+    let pendingTarget = status.isSwitching ? status.pendingTarget : nil
+    let rowsSelectable = isReady && !isRefreshing && !status.isSwitching && !isUnavailable
+
+    let rows = ListeningModePreset.allCases.map { preset -> ListeningModeRowPresentation in
+      let isPending = pendingTarget == preset
+      let isConfirmed = freshPreset == preset && !isPending
+      let title = title(for: preset)
+      let description = description(for: preset)
+      let stateText: String
+      if isConfirmed {
+        stateText = L10n.listeningModeRowStateSelected
+      } else if isPending {
+        stateText = L10n.listeningModeRowStateSwitching
+      } else if isUnavailable {
+        stateText = L10n.listeningModeRowStateUnavailable
+      } else {
+        stateText = L10n.listeningModeRowStateNotSelected
+      }
+      let id = preset.identifier
+      return ListeningModeRowPresentation(
+        preset: preset,
+        index: preset.index,
+        id: id,
+        title: title,
+        description: description,
+        systemImage: systemImage(for: preset),
+        isConfirmed: isConfirmed,
+        isPending: isPending,
+        isEnabled: rowsSelectable,
+        accessibilityLabel: L10n.listeningModeRowAccessibility(
+          title: title, description: description, state: stateText),
+        accessibilityHint: L10n.listeningModeRowHint(title),
+        accessibilityIdentifier: "mode.row.\(id)",
+        checkmarkIdentifier: "mode.checkmark.\(id)",
+        spinnerIdentifier: "mode.spinner.\(id)"
+      )
+    }
+
+    let refresh = ListeningModeRefreshPresentation(
+      title: L10n.listeningModeRefreshButton,
+      help: L10n.listeningModeRefreshHelp,
+      systemImage: "arrow.clockwise",
+      accessibilityIdentifier: "mode.refreshButton",
+      isEnabled: isReady && !isRefreshing && !status.isSwitching,
+      showsProgress: isRefreshing
+    )
+
+    let banner: ListeningModeBannerPresentation? = {
+      guard isReady, !isUnavailable, let mode = status.mode else { return nil }
+      switch mode {
+      case .quiet, .aware, .immersion:
+        return nil
+      case .liveModified, .unknown(_):
+        return ListeningModeBannerPresentation(
+          kind: .modified,
+          text: L10n.listeningModeModifiedBanner,
+          systemImage: "exclamationmark.triangle",
+          accessibilityIdentifier: "mode.banner"
+        )
+      case .cinema, .custom(_):
+        return ListeningModeBannerPresentation(
+          kind: .otherPreset,
+          text: L10n.listeningModeOtherPresetBanner(mode.label),
+          systemImage: "info.circle",
+          accessibilityIdentifier: "mode.banner"
+        )
+      }
+    }()
+
+    let error: ListeningModeErrorPresentation? = {
+      if let switchFailure = status.switchFailure {
+        let targetTitle = title(for: switchFailure.target)
+        return ListeningModeErrorPresentation(
+          kind: .switchFailure,
+          message: L10n.listeningModeSwitchError,
+          detail: L10n.listeningModeErrorDetail(
+            target: targetTitle,
+            reason: failureDescription(switchFailure.failure)
+          ),
+          targetTitle: targetTitle,
+          retryTitle: L10n.listeningModeRetryButton,
+          cancelTitle: L10n.listeningModeCancelButton,
+          showsRetry: true,
+          isRetryEnabled: isReady && !isRefreshing && !status.isSwitching
+            && switchFailure.isRetryable,
+          showsCancel: true,
+          accessibilityIdentifier: "mode.error",
+          retryIdentifier: "mode.retryButton",
+          cancelIdentifier: "mode.cancelButton"
+        )
+      }
+      if isReady, let failure = status.failure {
+        return ListeningModeErrorPresentation(
+          kind: .readFailure,
+          message: L10n.listeningModeReadError,
+          detail: failureDescription(failure),
+          targetTitle: nil,
+          retryTitle: L10n.listeningModeRetryButton,
+          cancelTitle: L10n.listeningModeCancelButton,
+          showsRetry: true,
+          isRetryEnabled: isReady && !isRefreshing && !status.isSwitching,
+          showsCancel: true,
+          accessibilityIdentifier: "mode.error",
+          retryIdentifier: "mode.retryButton",
+          cancelIdentifier: "mode.cancelButton"
+        )
+      }
+      // An initial "refresh never succeeded" state is presented via the
+      // loading/unavailable placeholder; no synthetic error row.
+      return nil
+    }()
+
+    let statusMessage: String? = {
+      if !isReady { return L10n.listeningModeNotConnected }
+      if status.failure != nil { return L10n.listeningModeUnavailable }
+      if status.isStale || status.mode == nil {
+        return isRefreshing ? L10n.listeningModeLoading : L10n.listeningModeUnavailable
+      }
+      return nil
+    }()
+
+    let showsLoading =
+      isReady && isRefreshing && (status.isStale || status.mode == nil || status.failure != nil)
+
+    let summary: String
+    if let freshPreset {
+      summary = L10n.listeningModeRowAccessibility(
+        title: title(for: freshPreset),
+        description: description(for: freshPreset),
+        state: L10n.listeningModeRowStateSelected
+      )
+    } else if let banner {
+      summary = banner.text
+    } else if let error {
+      summary = error.message
+    } else if let statusMessage {
+      summary = statusMessage
+    } else {
+      summary = L10n.listeningModeUnavailable
+    }
+
+    return ListeningModePresentation(
+      title: L10n.listeningModeTitle,
+      rows: rows,
+      refresh: refresh,
+      banner: banner,
+      error: error,
+      statusMessage: statusMessage,
+      showsLoading: showsLoading,
+      isUnavailable: isUnavailable,
+      isSwitching: status.isSwitching,
+      accessibilityLabel: L10n.listeningModeSectionAccessibility(summary)
+    )
+  }
+
+  static func title(for preset: ListeningModePreset) -> String {
+    switch preset {
+    case .quiet: L10n.listeningModeQuietTitle
+    case .aware: L10n.listeningModeAwareTitle
+    case .immersion: L10n.listeningModeImmersionTitle
+    }
+  }
+
+  static func description(for preset: ListeningModePreset) -> String {
+    switch preset {
+    case .quiet: L10n.listeningModeQuietDescription
+    case .aware: L10n.listeningModeAwareDescription
+    case .immersion: L10n.listeningModeImmersionDescription
+    }
+  }
+
+  static func systemImage(for preset: ListeningModePreset) -> String {
+    switch preset {
+    case .quiet: "speaker.slash.fill"
+    case .aware: "ear"
+    case .immersion: "waveform"
+    }
+  }
+
+  static func failureDescription(_ failure: ListeningModeFailure) -> String {
+    switch failure {
+    case .notReady:
+      L10n.listeningModeFailureNotReady()
+    case .modeSwitchInProgress:
+      L10n.listeningModeFailureInProgress()
+    case .invalidMode:
+      L10n.listeningModeFailureInvalidMode()
+    case .timeout:
+      L10n.listeningModeFailureTimeout()
+    case .cancelled:
+      L10n.listeningModeFailureCancelled()
+    case .disconnected:
+      L10n.listeningModeFailureDisconnected()
+    case .malformedResponse:
+      L10n.listeningModeFailureMalformedResponse()
+    case .deviceError(let detail):
+      L10n.listeningModeFailureDeviceError(detail)
+    case .unexpectedResponse(let detail):
+      L10n.listeningModeFailureUnexpectedResponse(detail)
+    case .mismatchedMode(let requested, let actual):
+      L10n.listeningModeFailureMismatched(requested: Int(requested), actual: Int(actual))
+    case .failed(let detail):
+      L10n.listeningModeFailureFailed(detail)
+    }
+  }
+}
+
 /// Clearly-marked placeholder section for features delivered by later M3+
 /// issues. Wired to `AppModel.placeholders`.
 struct PlaceholderSection: Equatable, Sendable {
@@ -880,12 +1187,6 @@ struct PlaceholderSection: Equatable, Sendable {
 
   static func defaults() -> [PlaceholderSection] {
     [
-      PlaceholderSection(
-        id: "listeningMode",
-        title: L10n.sectionListeningModeTitle,
-        detail: L10n.sectionListeningModeDetail,
-        systemImage: "waveform"
-      ),
       PlaceholderSection(
         id: "sound",
         title: L10n.sectionSoundTitle,

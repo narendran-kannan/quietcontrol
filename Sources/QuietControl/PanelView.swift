@@ -1,3 +1,4 @@
+import BmapSession
 import SwiftUI
 
 /// Root panel shown by the menu-bar item (~340 pt wide, system material).
@@ -16,6 +17,21 @@ struct PanelView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
           OnboardingCardView(presentation: model.onboarding)
+          ListeningModeSectionView(
+            presentation: model.listeningMode,
+            onSelect: { preset in
+              Task { await model.selectListeningMode(preset) }
+            },
+            onRefresh: {
+              Task { await model.refreshMode() }
+            },
+            onRetry: {
+              Task { await model.retryListeningMode() }
+            },
+            onCancelError: {
+              model.dismissModeError()
+            }
+          )
           ForEach(model.placeholders, id: \.id) { section in
             PlaceholderSectionView(section: section)
           }
@@ -239,6 +255,211 @@ struct OnboardingCardView: View {
     )
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("onboarding.card")
+  }
+}
+
+/// Listening Mode section (QC-12): Refresh action, three selectable preset
+/// rows with icon/title/description/checkmark/spinner, neutral modified/other
+/// preset banner, loading/unavailable placeholders, and an inline error row
+/// with Retry/Cancel. All actions dispatch through `AppModel`; the view never
+/// touches CoreBluetooth/BmapBLE.
+struct ListeningModeSectionView: View {
+  let presentation: ListeningModePresentation
+  let onSelect: (ListeningModePreset) -> Void
+  let onRefresh: () -> Void
+  let onRetry: () -> Void
+  let onCancelError: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Image(systemName: "waveform")
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Button {
+          onRefresh()
+        } label: {
+          HStack(spacing: 4) {
+            if presentation.refresh.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+            } else {
+              Image(systemName: presentation.refresh.systemImage)
+                .accessibilityHidden(true)
+            }
+            Text(presentation.refresh.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.refresh.isEnabled)
+        .help(presentation.refresh.help)
+        .accessibilityLabel(Text(presentation.refresh.title))
+        .accessibilityHint(Text(presentation.refresh.help))
+        .accessibilityIdentifier(presentation.refresh.accessibilityIdentifier)
+      }
+
+      if let statusMessage = presentation.statusMessage {
+        HStack(spacing: 6) {
+          if presentation.showsLoading {
+            ProgressView()
+              .controlSize(.mini)
+              .accessibilityHidden(true)
+          }
+          Text(statusMessage)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("mode.status")
+      }
+
+      ForEach(presentation.rows, id: \.index) { row in
+        Button {
+          onSelect(row.preset)
+        } label: {
+          HStack(alignment: .top, spacing: 10) {
+            Image(systemName: row.systemImage)
+              .font(.callout)
+              .frame(width: 22)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(row.title)
+                .font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+              Text(row.description)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            if row.showsCheckmark {
+              Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(Color.accentColor)
+                .accessibilityLabel(Text(L10n.listeningModeConfirmedCheckmark(row.title)))
+                .accessibilityIdentifier(row.checkmarkIdentifier)
+            } else if row.showsSpinner {
+              ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel(Text(L10n.listeningModeSwitchingSpinner(row.title)))
+                .accessibilityIdentifier(row.spinnerIdentifier)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(10)
+          .background(
+            Color.primary.opacity(row.isConfirmed ? 0.08 : 0.035),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+          )
+          .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!row.isEnabled)
+        .opacity(row.isEnabled || row.isConfirmed || row.isPending ? 1 : 0.7)
+        .accessibilityLabel(Text(row.accessibilityLabel))
+        .accessibilityHint(Text(row.accessibilityHint))
+        .accessibilityIdentifier(row.accessibilityIdentifier)
+      }
+
+      if let banner = presentation.banner {
+        HStack(alignment: .top, spacing: 6) {
+          Image(systemName: banner.systemImage)
+            .font(.caption)
+            .accessibilityHidden(true)
+          Text(banner.text)
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(banner.accessibilityIdentifier)
+      }
+
+      if let error = presentation.error {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.message)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+              if let detail = error.detail {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            if error.showsRetry {
+              Button {
+                onRetry()
+              } label: {
+                Text(error.retryTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .disabled(!error.isRetryEnabled)
+              .help(L10n.listeningModeRetryHelp)
+              .accessibilityLabel(Text(error.retryTitle))
+              .accessibilityHint(Text(L10n.listeningModeRetryHelp))
+              .accessibilityIdentifier(error.retryIdentifier)
+            }
+            if error.showsCancel {
+              Button {
+                onCancelError()
+              } label: {
+                Text(error.cancelTitle)
+                  .lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .help(L10n.listeningModeCancelHelp)
+              .accessibilityLabel(Text(error.cancelTitle))
+              .accessibilityHint(Text(L10n.listeningModeCancelHelp))
+              .accessibilityIdentifier(error.cancelIdentifier)
+            }
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error.accessibilityIdentifier)
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.03),
+      in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityIdentifier("section.listeningMode")
   }
 }
 

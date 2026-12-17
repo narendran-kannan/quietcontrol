@@ -319,10 +319,97 @@ enum L10n {
     format("onboarding.ready.messageFormat", deviceName)
   }
 
+  // MARK: Listening Mode (QC-12)
+
+  static var listeningModeTitle: String { string("section.listeningMode.title") }
+  static var listeningModeRefreshButton: String { string("listeningMode.refreshButton") }
+  static var listeningModeRefreshHelp: String { string("listeningMode.refreshHelp") }
+  static var listeningModeQuietTitle: String { string("listeningMode.quiet.title") }
+  static var listeningModeQuietDescription: String {
+    string("listeningMode.quiet.description")
+  }
+  static var listeningModeAwareTitle: String { string("listeningMode.aware.title") }
+  static var listeningModeAwareDescription: String {
+    string("listeningMode.aware.description")
+  }
+  static var listeningModeImmersionTitle: String { string("listeningMode.immersion.title") }
+  static var listeningModeImmersionDescription: String {
+    string("listeningMode.immersion.description")
+  }
+  static var listeningModeModifiedBanner: String { string("listeningMode.modifiedBanner") }
+  static var listeningModeLoading: String { string("listeningMode.loading") }
+  static var listeningModeUnavailable: String { string("listeningMode.unavailable") }
+  static var listeningModeNotConnected: String { string("listeningMode.notConnected") }
+  static var listeningModeSwitchError: String { string("listeningMode.switchError") }
+  static var listeningModeReadError: String { string("listeningMode.readError") }
+  static var listeningModeRetryButton: String { string("listeningMode.retryButton") }
+  static var listeningModeRetryHelp: String { string("listeningMode.retryHelp") }
+  static var listeningModeCancelButton: String { string("listeningMode.cancelButton") }
+  static var listeningModeCancelHelp: String { string("listeningMode.cancelHelp") }
+  static var listeningModeRowStateSelected: String { string("listeningMode.rowStateSelected") }
+  static var listeningModeRowStateSwitching: String { string("listeningMode.rowStateSwitching") }
+  static var listeningModeRowStateUnavailable: String {
+    string("listeningMode.rowStateUnavailable")
+  }
+  static var listeningModeRowStateNotSelected: String {
+    string("listeningMode.rowStateNotSelected")
+  }
+
+  static func listeningModeOtherPresetBanner(_ label: String) -> String {
+    format("listeningMode.otherPresetBannerFormat", label)
+  }
+
+  static func listeningModeFailureNotReady() -> String { string("listeningMode.failure.notReady") }
+  static func listeningModeFailureInProgress() -> String {
+    string("listeningMode.failure.inProgress")
+  }
+  static func listeningModeFailureInvalidMode() -> String {
+    string("listeningMode.failure.invalidMode")
+  }
+  static func listeningModeFailureTimeout() -> String { string("listeningMode.failure.timeout") }
+  static func listeningModeFailureCancelled() -> String { string("listeningMode.failure.cancelled") }
+  static func listeningModeFailureDisconnected() -> String {
+    string("listeningMode.failure.disconnected")
+  }
+  static func listeningModeFailureMalformedResponse() -> String {
+    string("listeningMode.failure.malformedResponse")
+  }
+  static func listeningModeFailureDeviceError(_ detail: String) -> String {
+    format("listeningMode.failure.deviceErrorFormat", detail)
+  }
+  static func listeningModeFailureUnexpectedResponse(_ detail: String) -> String {
+    format("listeningMode.failure.unexpectedResponseFormat", detail)
+  }
+  static func listeningModeFailureMismatched(requested: Int, actual: Int) -> String {
+    format("listeningMode.failure.mismatchedFormat", actual, requested)
+  }
+  static func listeningModeFailureFailed(_ detail: String) -> String {
+    format("listeningMode.failure.failedFormat", detail)
+  }
+  static func listeningModeRowAccessibility(
+    title: String, description: String, state: String
+  ) -> String {
+    format("listeningMode.rowAccessibilityFormat", title, description, state)
+  }
+  static func listeningModeRowHint(_ title: String) -> String {
+    format("listeningMode.rowHintFormat", title)
+  }
+  static func listeningModeSwitchingSpinner(_ title: String) -> String {
+    format("listeningMode.switchingSpinnerFormat", title)
+  }
+  static func listeningModeConfirmedCheckmark(_ title: String) -> String {
+    format("listeningMode.confirmedCheckmarkFormat", title)
+  }
+  static func listeningModeSectionAccessibility(_ status: String) -> String {
+    format("listeningMode.sectionAccessibilityFormat", status)
+  }
+  static func listeningModeErrorDetail(target: String, reason: String) -> String {
+    format("listeningMode.errorDetailFormat", target, reason)
+  }
+
   // MARK: Placeholder sections
 
   static var sectionListeningModeTitle: String { string("section.listeningMode.title") }
-  static var sectionListeningModeDetail: String { string("section.listeningMode.detail") }
   static var sectionSoundTitle: String { string("section.sound.title") }
   static var sectionSoundDetail: String { string("section.sound.detail") }
   static var sectionAudioSourcesTitle: String { string("section.audioSources.title") }

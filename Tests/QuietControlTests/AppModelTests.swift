@@ -285,7 +285,7 @@ import VirtualHeadphone
   #expect(model.showingAbout)
   model.setAboutPresented(false)
   #expect(model.showingAbout == false)
-  #expect(model.placeholders.count == 3)
+  #expect(model.placeholders.count == 2)
   await fake.finish()
 }
 

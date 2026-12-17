@@ -5,10 +5,10 @@ import Foundation
 /// Transport-agnostic headphone session/lifecycle owner above `BmapLink`.
 ///
 /// `HeadphoneSession` owns connection/reconnection, idle release, clean
-/// shutdown, the read-only capability snapshot, and the typed `2.2` battery
-/// read/push hook (QC-11). Other typed operations (modes/EQ, QC-12+) belong in
-/// a future `HeadphoneClient` built on `withLink(_:)` so the lifecycle state
-/// machine stays small.
+/// shutdown, the read-only capability snapshot, the typed `2.2` battery
+/// read/push hook (QC-11), and the typed `31.3` listening-mode read/switch/push
+/// hook (QC-12). Other typed operations (EQ, audio sources) stay layered on
+/// `withLink(_:)` so the lifecycle state machine stays small.
 ///
 /// Module boundary: Foundation + `os` logging + `BmapCore`/`BmapLink` only. It
 /// never imports CoreBluetooth or IOBluetooth; a transport adapter supplies a
@@ -58,8 +58,13 @@ public actor HeadphoneSession {
   /// Validated unsolicited `2.2` STATUS battery pushes from the current ready
   /// link, tagged with the connection generation. Finishes on `shutdown()`.
   public nonisolated let batteryUpdates: AsyncStream<BatteryPush>
+  /// Validated unsolicited `31.3` STATUS listening-mode pushes from the
+  /// current ready link, tagged with the connection generation. Finishes on
+  /// `shutdown()`.
+  public nonisolated let modeUpdates: AsyncStream<ModePush>
   private let stateContinuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
+  private let modeContinuation: AsyncStream<ModePush>.Continuation
   private var stateStreamFinished = false
 
   private var _state: SessionState = .idle
@@ -116,6 +121,9 @@ public actor HeadphoneSession {
   private var currentLinkID: UUID?
   private var currentLinkAttemptNumber: Int = 0
   private var linkEventsTask: Task<Void, Never>?
+  /// Single-flight token for `selectMode`: concurrent switches are rejected
+  /// with `.modeSwitchInProgress` instead of sending overlapping STARTs.
+  private var activeModeSwitchToken: UUID?
 
   public init(
     connectionFactory: any HeadphoneConnectionFactory,
@@ -141,11 +149,17 @@ public actor HeadphoneSession {
     )
     self.batteryUpdates = batteryStream
     self.batteryContinuation = batteryCont
+    let (modeStream, modeCont) = AsyncStream<ModePush>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.modeUpdates = modeStream
+    self.modeContinuation = modeCont
   }
 
   deinit {
     stateContinuation.finish()
     batteryContinuation.finish()
+    modeContinuation.finish()
   }
 
   // MARK: - Public lifecycle API
@@ -299,6 +313,153 @@ public actor HeadphoneSession {
     return BatteryReadResult(records: records, connectionGeneration: generation)
   }
 
+  // MARK: - Listening mode (QC-12)
+
+  /// Reads `31.3` current listening mode on the ready link with a bounded
+  /// timeout (`modeReadTimeout`, default 4 s). Read-only GET expecting STATUS;
+  /// unknown/non-preset indices are preserved honestly. The session stays
+  /// ready on timeout/error and all failures are mapped to
+  /// `ListeningModeFailure` so transport errors do not leak into the app.
+  public func readMode(timeout: Duration? = nil) async throws -> ModeReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw ListeningModeFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let effectiveTimeout = timeout ?? configuration.modeReadTimeout
+    do {
+      let mode = try await withLink { link -> ListeningMode in
+        let response = try await link.request(
+          BmapRequests.getCurrentMode(),
+          expecting: .status,
+          timeout: effectiveTimeout,
+          tag: "session.mode.read"
+        )
+        return try ListeningMode.decode(response.payload)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw ListeningModeFailure.notReady
+      }
+      return ModeReadResult(mode: mode, connectionGeneration: generation)
+    } catch {
+      throw ListeningModeFailure.map(error)
+    }
+  }
+
+  /// Switches to a Quiet/Aware/Immersion preset (`0/1/2`) with honest
+  /// confirmation.
+  ///
+  /// Flow:
+  /// 1. Validate that `index` is one of the three UI presets before anything is
+  ///    sent; reject `3+`, custom slots, and `0xFF`.
+  /// 2. Reject concurrent calls with `.modeSwitchInProgress` (single-flight;
+  ///    only one START may be outstanding per session).
+  /// 3. Send `31.3` START `[index, announce]` (announce defaults to silent `0`)
+  ///    and wait up to `modeSwitchTimeout` (default 4 s) for a `RESULT` whose
+  ///    one-byte payload equals the requested index. Optional `PROCESSING`
+  ///    packets are tolerated; unrelated/same-address `STATUS` pushes are
+  ///    routed to `events` by `BmapLink` and never confirm the request; a
+  ///    mismatched `RESULT` is rejected by the payload filter and treated as
+  ///    unconfirmed.
+  /// 4. On timeout (including after a mismatched RESULT) perform exactly one
+  ///    read-only `31.3` GET bounded by `modeConfirmReadTimeout` (default 1 s).
+  ///    If that fresh GET returns the requested index, the switch is confirmed
+  ///    (`confirmedByFreshRead == true`); otherwise it fails with
+  ///    `.mismatchedMode` or the GET failure. Device ERROR replies fail
+  ///    immediately with `.deviceError` and never trigger a read-back or retry.
+  ///
+  /// Results are guarded against shutdown, state change, link replacement, and
+  /// connection-generation changes.
+  public func selectMode(
+    index: UInt8,
+    announce: Bool = false,
+    timeout: Duration? = nil
+  ) async throws -> ModeSwitchResult {
+    guard let preset = ListeningModePreset(index: index) else {
+      throw ListeningModeFailure.invalidMode(index)
+    }
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw ListeningModeFailure.notReady
+    }
+    guard activeModeSwitchToken == nil else {
+      throw ListeningModeFailure.modeSwitchInProgress
+    }
+    let token = UUID()
+    activeModeSwitchToken = token
+    defer {
+      if activeModeSwitchToken == token {
+        activeModeSwitchToken = nil
+      }
+    }
+
+    let generation = currentLinkGeneration
+    let effectiveTimeout = timeout ?? configuration.modeSwitchTimeout
+    let confirmTimeout = configuration.modeConfirmReadTimeout
+    let startPacket: BmapPacket
+    do {
+      startPacket = try BmapRequests.startMode(index: preset.index, announce: announce)
+    } catch {
+      throw ListeningModeFailure.map(error)
+    }
+
+    do {
+      let result = try await withLink { link -> ModeSwitchResult in
+        do {
+          let response = try await link.request(
+            startPacket,
+            expecting: .result,
+            timeout: effectiveTimeout,
+            tag: "session.mode.switch",
+            payloadMatches: { response in
+              response.payload.count == 1 && response.payload[0] == preset.index
+            }
+          )
+          guard response.payload.count == 1, response.payload[0] == preset.index else {
+            throw ListeningModeFailure.unexpectedResponse(
+              "RESULT payload [\(hexString(response.payload))]")
+          }
+          return ModeSwitchResult(
+            requestedIndex: preset.index,
+            mode: preset.listeningMode,
+            connectionGeneration: generation,
+            confirmedByFreshRead: false
+          )
+        } catch let error as BmapLinkError {
+          guard case .timeout = error else { throw error }
+          // Exactly one read-only GET confirmation inside a bounded window.
+          let confirmResponse = try await link.request(
+            BmapRequests.getCurrentMode(),
+            expecting: .status,
+            timeout: confirmTimeout,
+            tag: "session.mode.confirm"
+          )
+          let confirmedMode = try ListeningMode.decode(confirmResponse.payload)
+          guard confirmedMode.rawValue == preset.index else {
+            throw ListeningModeFailure.mismatchedMode(
+              requested: preset.index,
+              actual: confirmedMode.rawValue
+            )
+          }
+          return ModeSwitchResult(
+            requestedIndex: preset.index,
+            mode: confirmedMode,
+            connectionGeneration: generation,
+            confirmedByFreshRead: true
+          )
+        }
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation, activeModeSwitchToken == token
+      else {
+        throw ListeningModeFailure.notReady
+      }
+      return result
+    } catch {
+      throw ListeningModeFailure.map(error)
+    }
+  }
+
   // MARK: - State helpers
 
   private func setState(_ newState: SessionState) {
@@ -334,6 +495,7 @@ public actor HeadphoneSession {
     stateStreamFinished = true
     stateContinuation.finish()
     batteryContinuation.finish()
+    modeContinuation.finish()
   }
 
   // MARK: - Activation / stop
@@ -356,6 +518,7 @@ public actor HeadphoneSession {
     isActivated = false
     isPanelOpen = false
     activeOperationIDs.removeAll()
+    activeModeSwitchToken = nil
     cancelIdleTimer()
     cancelConnectionWork()
     let link = detachCurrentLink()
@@ -657,6 +820,7 @@ public actor HeadphoneSession {
     case .unsolicited(let packet):
       log(.debug, "unsolicited packet \(packet.address) \(packet.operator)")
       handleUnsolicitedBatteryPush(packet, linkID: linkID)
+      handleUnsolicitedModePush(packet, linkID: linkID)
     case .malformedStream(let error):
       log(.warning, "malformed stream event: \(error)")
     case .transportClosed, .closed:
@@ -685,6 +849,29 @@ public actor HeadphoneSession {
       log(.debug, "battery push (\(records.count) record(s))")
     } catch {
       log(.warning, "ignored malformed battery push: \(error)")
+    }
+  }
+
+  /// Surfaces only valid `31.3` STATUS listening-mode pushes from the current
+  /// ready link. Unrelated addresses/operators, malformed payloads, and events
+  /// from an old link/generation are ignored.
+  private func handleUnsolicitedModePush(_ packet: BmapPacket, linkID: UUID) {
+    guard packet.address == BmapRequests.currentModeAddress,
+      packet.operator == .status,
+      !isShutDown,
+      currentLinkID == linkID,
+      case .ready = _state
+    else {
+      return
+    }
+    do {
+      let mode = try ListeningMode.decode(packet.payload)
+      modeContinuation.yield(
+        ModePush(mode: mode, connectionGeneration: currentLinkGeneration)
+      )
+      log(.debug, "mode push \(mode.label)")
+    } catch {
+      log(.warning, "ignored malformed mode push: \(error)")
     }
   }
 
@@ -874,6 +1061,7 @@ public actor HeadphoneSession {
     cancelConnectionWork()
     cancelIdleTimer()
     activeOperationIDs.removeAll()
+    activeModeSwitchToken = nil
     _deviceInfo = nil
     _capabilities = nil
     _lastError = error
@@ -885,6 +1073,7 @@ public actor HeadphoneSession {
     cancelConnectionWork()
     cancelIdleTimer()
     activeOperationIDs.removeAll()
+    activeModeSwitchToken = nil
     _deviceInfo = nil
     _capabilities = nil
     _lastError = error

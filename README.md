@@ -49,16 +49,23 @@ swift build -c release   # release binaries under .build/release
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
 ```
 
-The menu-bar app currently provides the QC-10 shell plus the QC-11 header status:
-a `MenuBarExtra` panel with onboarding/permission states, a header bound to
-`HeadphoneSession` showing device identity, explicit connection/reconnect/error copy,
-and a `2.2` battery pill with refresh/stale handling, plus a dynamic menu-bar label
+The menu-bar app currently provides the QC-10 shell, QC-11 header status, and QC-12
+listening modes: a `MenuBarExtra` panel with onboarding/permission states, a header
+bound to `HeadphoneSession` showing device identity, explicit connection/reconnect/error
+copy, and a `2.2` battery pill with refresh/stale handling, plus a dynamic menu-bar label
 (headphones glyph and, only when connected with a fresh known reading, the battery
-percentage). Clearly-marked placeholder sections for Listening Mode, Sound, and Audio
-Sources, an About sheet, and localized strings copied into `Contents/Resources` by the
-bundle script are unchanged. It makes no Bluetooth or audio calls at launch;
-`CBCentralManager` is created lazily only when the panel opens and the session connects.
-Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`, never `0%`.
+percentage). The **Listening Mode** section reads `31.3` GET, shows Quiet (“Full noise
+cancellation”), Aware (“Hear your surroundings”), and Immersion (“Wider, more spacious
+sound”) with honest pending spinner/confirmed checkmark/error-with-Retry-and-Cancel
+states, and switches with `31.3` START `[0/1/2, 0]` confirmed only by a matching RESULT
+or one bounded read-back GET. Live-modified `0xFF`/unknown indices show “Current mode
+was changed on the headphones” without highlighting a preset; Cinema/custom show a
+neutral current-mode note. Clearly-marked placeholder sections remain for Sound and
+Audio Sources, alongside an About sheet and localized strings copied into
+`Contents/Resources` by the bundle script. It makes no Bluetooth or audio calls at
+launch; `CBCentralManager` is created lazily only when the panel opens and the session
+connects. Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`,
+never `0%`.
 
 ### Read-only BLE probe
 
@@ -126,8 +133,13 @@ for unknown products) is exposed to QC-14 via `DeviceCapabilities.immersivePath`
 QC-11 adds `readBattery()` (bounded `2.2` GET expecting STATUS) and a validated
 `batteryUpdates` stream for unsolicited `2.2` STATUS pushes from the current ready link
 (only `2.2` STATUS; malformed/unrelated/stale-link-generation packets are ignored).
-Transports are injected through `HeadphoneConnectionFactory`; M3 provides the
-`BmapBLE` adapter and an `OSLog`/UI bridge.
+QC-12 adds `readMode()` (`31.3` GET → STATUS, exact 1-byte decode including `0xFF`,
+Cinema, custom, and unknown indices), `selectMode(index:announce:timeout:)` (single-flight
+`31.3` START `[0/1/2, 0]`; matching RESULT required; optional PROCESSING tolerated;
+timeout allows exactly one bounded read-back GET; ERROR/mismatched results fail without
+confirmation), and a validated `modeUpdates` stream for unsolicited `31.3` STATUS pushes.
+All mode results/pushes carry the connection generation. Transports are injected through
+`HeadphoneConnectionFactory`; M3 provides the `BmapBLE` adapter and an `OSLog`/UI bridge.
 
 Tests use [Swift Testing](https://github.com/swiftlang/swift-testing) (`import Testing`)
 rather than XCTest: the Xcode Command Line Tools toolchain ships `Testing` but not

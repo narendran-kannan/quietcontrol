@@ -226,8 +226,10 @@ import Testing
 
 @Test func placeholderSectionsAreClearlyMarkedAndWired() {
   let sections = PlaceholderSection.defaults()
-  #expect(sections.map(\.id) == ["listeningMode", "sound", "audioSources"])
-  #expect(sections.map(\.title) == ["Listening Mode", "Sound", "Audio Sources"])
+  // QC-12 replaced the Listening Mode placeholder with a real section; Sound
+  // and Audio Sources remain clearly-marked placeholders for QC-15/QC-16/17.
+  #expect(sections.map(\.id) == ["sound", "audioSources"])
+  #expect(sections.map(\.title) == ["Sound", "Audio Sources"])
   for section in sections {
     #expect(!section.title.isEmpty)
     #expect(section.detail.contains("Placeholder"))

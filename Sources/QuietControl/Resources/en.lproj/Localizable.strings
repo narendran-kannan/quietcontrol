@@ -121,9 +121,50 @@
 "onboarding.openBluetoothSettingsButton" = "Open Bluetooth Settings";
 "onboarding.progressAccessibilityLabel" = "Connection in progress";
 
-/* Placeholder feature sections */
+/* Listening Mode (QC-12) */
 "section.listeningMode.title" = "Listening Mode";
-"section.listeningMode.detail" = "Placeholder — Quiet, Aware, and Immersion controls are coming in a later update.";
+"listeningMode.refreshButton" = "Refresh";
+"listeningMode.refreshHelp" = "Refresh listening mode status";
+"listeningMode.quiet.title" = "Quiet";
+"listeningMode.quiet.description" = "Full noise cancellation";
+"listeningMode.aware.title" = "Aware";
+"listeningMode.aware.description" = "Hear your surroundings";
+"listeningMode.immersion.title" = "Immersion";
+"listeningMode.immersion.description" = "Wider, more spacious sound";
+"listeningMode.modifiedBanner" = "Current mode was changed on the headphones";
+"listeningMode.otherPresetBannerFormat" = "Current mode: %@. Use Quiet, Aware, or Immersion to switch.";
+"listeningMode.loading" = "Reading current mode…";
+"listeningMode.unavailable" = "Listening mode unavailable";
+"listeningMode.notConnected" = "Connect to your headphones to change the listening mode.";
+"listeningMode.switchError" = "Couldn't confirm the mode switch. Try again.";
+"listeningMode.readError" = "Couldn't read the listening mode. Try again.";
+"listeningMode.retryButton" = "Retry";
+"listeningMode.retryHelp" = "Retry the listening mode action";
+"listeningMode.cancelButton" = "Cancel";
+"listeningMode.cancelHelp" = "Dismiss this listening mode error";
+"listeningMode.failure.notReady" = "headphones not ready";
+"listeningMode.failure.inProgress" = "another mode switch is already in progress";
+"listeningMode.failure.invalidMode" = "unsupported mode";
+"listeningMode.failure.timeout" = "request timed out";
+"listeningMode.failure.cancelled" = "request cancelled";
+"listeningMode.failure.disconnected" = "connection closed";
+"listeningMode.failure.malformedResponse" = "invalid response";
+"listeningMode.failure.deviceErrorFormat" = "device error: %@";
+"listeningMode.failure.unexpectedResponseFormat" = "unexpected response: %@";
+"listeningMode.failure.mismatchedFormat" = "headphones reported a different mode (index %ld instead of %ld)";
+"listeningMode.failure.failedFormat" = "request failed: %@";
+"listeningMode.rowAccessibilityFormat" = "%@, %@, %@";
+"listeningMode.rowHintFormat" = "Switch to %@";
+"listeningMode.rowStateSelected" = "selected";
+"listeningMode.rowStateSwitching" = "switching";
+"listeningMode.rowStateUnavailable" = "unavailable";
+"listeningMode.rowStateNotSelected" = "not selected";
+"listeningMode.switchingSpinnerFormat" = "Switching to %@";
+"listeningMode.confirmedCheckmarkFormat" = "%@ selected";
+"listeningMode.sectionAccessibilityFormat" = "Listening Mode. %@";
+"listeningMode.errorDetailFormat" = "%@ · %@";
+
+/* Placeholder feature sections */
 "section.sound.title" = "Sound";
 "section.sound.detail" = "Placeholder — Immersive Audio and 3-band EQ controls are coming in a later update.";
 "section.audioSources.title" = "Audio Sources";

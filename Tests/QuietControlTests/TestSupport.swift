@@ -68,20 +68,40 @@ enum FakeBatteryOutcome: Sendable {
   case failure(BatteryFailure)
 }
 
+enum FakeModeReadOutcome: Sendable {
+  case success(ModeReadResult)
+  case failure(ListeningModeFailure)
+}
+
+enum FakeModeSwitchOutcome: Sendable {
+  case success(ModeSwitchResult)
+  case failure(ListeningModeFailure)
+}
+
 /// Controllable session double: records lifecycle calls and yields scripted
-/// states/snapshots/battery pushes to `AppModel` without CoreBluetooth or
+/// states/snapshots/battery/mode pushes to `AppModel` without CoreBluetooth or
 /// SwiftUI.
 actor FakeSession: HeadphoneSessionControlling {
   nonisolated let stateUpdates: AsyncStream<SessionState>
   nonisolated let batteryUpdates: AsyncStream<BatteryPush>
+  nonisolated let modeUpdates: AsyncStream<ModePush>
   private let continuation: AsyncStream<SessionState>.Continuation
   private let batteryContinuation: AsyncStream<BatteryPush>.Continuation
+  private let modeContinuation: AsyncStream<ModePush>.Continuation
 
   private var currentSnapshot: SessionSnapshot
   private(set) var callLog: [String] = []
   private var batteryOutcomes: [FakeBatteryOutcome] = []
   private var manualBatteryReads = false
   private var pendingBatteryReads: [CheckedContinuation<BatteryReadResult, Error>] = []
+  private var modeReadOutcomes: [FakeModeReadOutcome] = []
+  private var manualModeReads = false
+  private var pendingModeReads: [CheckedContinuation<ModeReadResult, Error>] = []
+  private var modeSwitchOutcomes: [FakeModeSwitchOutcome] = []
+  private var manualModeSwitches = false
+  private var pendingModeSwitches: [CheckedContinuation<ModeSwitchResult, Error>] = []
+  private var selectedModeIndicesStorage: [UInt8] = []
+  private var defaultMode: ListeningMode = .quiet
 
   init(
     initialSnapshot: SessionSnapshot = SessionSnapshot(
@@ -102,6 +122,11 @@ actor FakeSession: HeadphoneSessionControlling {
     )
     self.batteryUpdates = batteryStream
     self.batteryContinuation = batteryCont
+    let (modeStream, modeCont) = AsyncStream<ModePush>.makeStream(
+      bufferingPolicy: .unbounded
+    )
+    self.modeUpdates = modeStream
+    self.modeContinuation = modeCont
   }
 
   func recordedCalls() -> [String] {
@@ -163,6 +188,120 @@ actor FakeSession: HeadphoneSessionControlling {
     return true
   }
 
+  // MARK: Mode read/switch (QC-12)
+
+  func readMode() async throws -> ModeReadResult {
+    callLog.append("readMode")
+    if !modeReadOutcomes.isEmpty {
+      let outcome = modeReadOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualModeReads {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingModeReads.append(continuation)
+      }
+    }
+    return ModeReadResult(
+      mode: defaultMode,
+      connectionGeneration: currentSnapshot.connectionGeneration
+    )
+  }
+
+  func selectMode(index: UInt8) async throws -> ModeSwitchResult {
+    callLog.append("selectMode")
+    selectedModeIndicesStorage.append(index)
+    if !modeSwitchOutcomes.isEmpty {
+      let outcome = modeSwitchOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualModeSwitches {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingModeSwitches.append(continuation)
+      }
+    }
+    guard let preset = ListeningModePreset(index: index) else {
+      throw ListeningModeFailure.invalidMode(index)
+    }
+    return ModeSwitchResult(
+      requestedIndex: index,
+      mode: preset.listeningMode,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      confirmedByFreshRead: false
+    )
+  }
+
+  func setDefaultMode(_ mode: ListeningMode) {
+    defaultMode = mode
+  }
+
+  func selectedModeIndices() -> [UInt8] {
+    selectedModeIndicesStorage
+  }
+
+  func enqueueModeReadOutcome(_ outcome: FakeModeReadOutcome) {
+    modeReadOutcomes.append(outcome)
+  }
+
+  func setModeReadsManual(_ manual: Bool) {
+    manualModeReads = manual
+  }
+
+  func pendingModeReadCount() -> Int {
+    pendingModeReads.count
+  }
+
+  @discardableResult
+  func resolveNextPendingModeRead(_ outcome: FakeModeReadOutcome) -> Bool {
+    guard !pendingModeReads.isEmpty else { return false }
+    let continuation = pendingModeReads.removeFirst()
+    switch outcome {
+    case .success(let result):
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func enqueueModeSwitchOutcome(_ outcome: FakeModeSwitchOutcome) {
+    modeSwitchOutcomes.append(outcome)
+  }
+
+  func setModeSwitchesManual(_ manual: Bool) {
+    manualModeSwitches = manual
+  }
+
+  func pendingModeSwitchCount() -> Int {
+    pendingModeSwitches.count
+  }
+
+  @discardableResult
+  func resolveNextPendingModeSwitch(_ outcome: FakeModeSwitchOutcome) -> Bool {
+    guard !pendingModeSwitches.isEmpty else { return false }
+    let continuation = pendingModeSwitches.removeFirst()
+    switch outcome {
+    case .success(let result):
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  func emitModePush(_ mode: ListeningMode, generation: UInt64) {
+    modeContinuation.yield(ModePush(mode: mode, connectionGeneration: generation))
+  }
+
   func panelDidOpen() async {
     callLog.append("panelDidOpen")
   }
@@ -186,8 +325,10 @@ actor FakeSession: HeadphoneSessionControlling {
   func shutdown() async {
     callLog.append("shutdown")
     finishPendingBatteryReads()
+    finishPendingModeWork()
     continuation.finish()
     batteryContinuation.finish()
+    modeContinuation.finish()
   }
 
   /// Publishes a full snapshot and state transition to any stream consumer.
@@ -222,8 +363,10 @@ actor FakeSession: HeadphoneSessionControlling {
 
   func finish() {
     finishPendingBatteryReads()
+    finishPendingModeWork()
     continuation.finish()
     batteryContinuation.finish()
+    modeContinuation.finish()
   }
 
   private func finishPendingBatteryReads() {
@@ -231,6 +374,19 @@ actor FakeSession: HeadphoneSessionControlling {
     pendingBatteryReads.removeAll()
     for continuation in pending {
       continuation.resume(throwing: BatteryFailure.cancelled)
+    }
+  }
+
+  private func finishPendingModeWork() {
+    let pendingReads = pendingModeReads
+    pendingModeReads.removeAll()
+    for continuation in pendingReads {
+      continuation.resume(throwing: ListeningModeFailure.cancelled)
+    }
+    let pendingSwitches = pendingModeSwitches
+    pendingModeSwitches.removeAll()
+    for continuation in pendingSwitches {
+      continuation.resume(throwing: ListeningModeFailure.cancelled)
     }
   }
 }

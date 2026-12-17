@@ -12,8 +12,11 @@ import Observation
 protocol HeadphoneSessionControlling: Sendable {
   var stateUpdates: AsyncStream<SessionState> { get }
   var batteryUpdates: AsyncStream<BatteryPush> { get }
+  var modeUpdates: AsyncStream<ModePush> { get }
   func snapshot() async -> SessionSnapshot
   func readBattery() async throws -> BatteryReadResult
+  func readMode() async throws -> ModeReadResult
+  func selectMode(index: UInt8) async throws -> ModeSwitchResult
   func activate() async
   func retryNow() async
   func panelDidOpen() async
@@ -42,12 +45,24 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
     session.batteryUpdates
   }
 
+  var modeUpdates: AsyncStream<ModePush> {
+    session.modeUpdates
+  }
+
   func snapshot() async -> SessionSnapshot {
     await session.snapshot()
   }
 
   func readBattery() async throws -> BatteryReadResult {
     try await session.readBattery()
+  }
+
+  func readMode() async throws -> ModeReadResult {
+    try await session.readMode()
+  }
+
+  func selectMode(index: UInt8) async throws -> ModeSwitchResult {
+    try await session.selectMode(index: index)
   }
 
   func activate() async {
@@ -76,11 +91,18 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 }
 
 /// UI bridge between SwiftUI and `HeadphoneSession` (QC-10 shell, QC-11
-/// header/battery).
+/// header/battery, QC-12 listening modes).
 ///
 /// `AppModel` mirrors the session snapshot/stream on the main actor, refreshes
-/// battery on panel open/ready/user refresh, consumes validated battery pushes,
-/// and maps state + battery into onboarding/header/menu-bar presentations.
+/// battery and listening mode on panel open/ready/user refresh, consumes
+/// validated battery/mode pushes, and maps state + read models into
+/// onboarding/header/menu-bar/listening-mode presentations.
+///
+/// Mode truthfulness: the confirmed mode is updated only by a matching read,
+/// a session-confirmed switch result (matching RESULT or fresh GET), or a
+/// validated current-generation `31.3` push. Taps never optimistically mark a
+/// target confirmed; switch failures restore the previous confirmed mode and
+/// show an inline error row.
 @MainActor
 @Observable
 final class AppModel {
@@ -92,6 +114,8 @@ final class AppModel {
   private(set) var lastError: SessionError?
   private(set) var battery: BatteryStatus = .empty
   private(set) var isRefreshingBattery = false
+  private(set) var listeningModeStatus: ListeningModeStatus = .empty
+  private(set) var isRefreshingMode = false
 
   // MARK: App/panel state
 
@@ -110,14 +134,20 @@ final class AppModel {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var stateTask: Task<Void, Never>?
   @ObservationIgnored private var batteryTask: Task<Void, Never>?
-  @ObservationIgnored private var batteryDebounceTask: Task<Void, Never>?
-  @ObservationIgnored private var batteryDebounceGeneration: UInt64 = 0
+  @ObservationIgnored private var modeUpdatesTask: Task<Void, Never>?
+  @ObservationIgnored private var panelRefreshDebounceTask: Task<Void, Never>?
+  @ObservationIgnored private var panelRefreshDebounceGeneration: UInt64 = 0
   @ObservationIgnored private var batteryRefreshInFlight = false
   @ObservationIgnored private var batteryRefreshQueued = false
   @ObservationIgnored private var batteryUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var modeRefreshInFlight = false
+  @ObservationIgnored private var modeRefreshQueued = false
+  @ObservationIgnored private var modeUpdateSerial: UInt64 = 0
   @ObservationIgnored private var currentConnectionGeneration: UInt64 = 0
   @ObservationIgnored private var lastReadyGeneration: UInt64?
   @ObservationIgnored private var batteryProductID: UInt16?
+  @ObservationIgnored private var modeProductID: UInt16?
+  @ObservationIgnored private var knownProductID: UInt16?
 
   // MARK: Derived presentation
 
@@ -135,6 +165,19 @@ final class AppModel {
 
   var menuBar: MenuBarPresentation {
     MenuBarPresentation.make(for: state, battery: battery)
+  }
+
+  var listeningMode: ListeningModePresentation {
+    ListeningModePresentation.make(
+      status: listeningModeStatus,
+      isReady: isReady,
+      isRefreshing: isRefreshingMode
+    )
+  }
+
+  private var isReady: Bool {
+    if case .ready = state { return true }
+    return false
   }
 
   var placeholders: [PlaceholderSection] {
@@ -199,6 +242,12 @@ final class AppModel {
         self.applyBatteryPush(push)
       }
     }
+    modeUpdatesTask = Task { [weak self] in
+      for await push in session.modeUpdates {
+        guard let self else { return }
+        self.applyModePush(push)
+      }
+    }
   }
 
   private func apply(_ snapshot: SessionSnapshot) {
@@ -216,18 +265,29 @@ final class AppModel {
     case .ready(let info):
       let sameReadyConnection =
         wasReady && lastReadyGeneration == snapshot.connectionGeneration
-      let productChanged = batteryProductID != nil && batteryProductID != info.productID
+      let previousKnownProductID = knownProductID
+      let productChanged =
+        (previousKnownProductID != nil && previousKnownProductID != info.productID)
+        || (batteryProductID != nil && batteryProductID != info.productID)
+        || (modeProductID != nil && modeProductID != info.productID)
+      knownProductID = info.productID
       if !sameReadyConnection || productChanged {
         lastReadyGeneration = snapshot.connectionGeneration
         if productChanged {
           battery = .empty
           self.batteryProductID = nil
           batteryUpdateSerial &+= 1
+          listeningModeStatus = listeningModeStatus.cleared()
+          modeProductID = nil
+          modeUpdateSerial &+= 1
         }
         if !battery.isEmpty {
           battery = battery.markedStale(failure: .notReady)
         }
-        cancelDebouncedBatteryRefresh()
+        if !listeningModeStatus.isEmpty {
+          listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
+        }
+        cancelDebouncedPanelRefresh()
         let expectedGeneration = snapshot.connectionGeneration
         let expectedProductID = info.productID
         Task { [weak self] in
@@ -237,11 +297,21 @@ final class AppModel {
           else { return }
           await self.refreshBattery()
         }
+        Task { [weak self] in
+          guard let self, !self.isQuitting, case .ready(let current) = self.state,
+            current.productID == expectedProductID,
+            self.currentConnectionGeneration == expectedGeneration
+          else { return }
+          await self.refreshMode()
+        }
       }
     default:
       lastReadyGeneration = nil
       if battery.isStale == false || !battery.isEmpty {
         battery = battery.markedStale(failure: .notReady)
+      }
+      if listeningModeStatus.isStale == false || !listeningModeStatus.isEmpty {
+        listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
       }
     }
   }
@@ -270,13 +340,74 @@ final class AppModel {
     batteryUpdateSerial &+= 1
   }
 
+  private func applyModePush(_ push: ModePush) {
+    guard !isQuitting, case .ready(let info) = state,
+      push.connectionGeneration == currentConnectionGeneration
+    else { return }
+    if let modeProductID, modeProductID != info.productID {
+      listeningModeStatus = .empty
+      self.modeProductID = nil
+      modeUpdateSerial &+= 1
+    }
+    let timestamp = now()
+    if listeningModeStatus.isSwitching {
+      if let target = listeningModeStatus.pendingTarget,
+        push.mode.rawValue == target.index
+      {
+        // A matching device push confirms the target while the session call
+        // finishes; rows stay disabled (`isSwitching`) until it returns.
+        listeningModeStatus = ListeningModeStatus(
+          mode: push.mode,
+          lastUpdated: timestamp,
+          isStale: false,
+          failure: nil,
+          pendingTarget: nil,
+          isSwitching: true,
+          switchFailure: nil
+        )
+        modeProductID = info.productID
+        modeUpdateSerial &+= 1
+      }
+      // Mismatched pushes during a pending switch are ignored: they never
+      // confirm the target or replace the rollback baseline.
+      return
+    }
+    listeningModeStatus = ListeningModeStatus(
+      mode: push.mode,
+      lastUpdated: timestamp,
+      isStale: false,
+      failure: nil,
+      pendingTarget: nil,
+      isSwitching: false,
+      switchFailure: nil
+    )
+    modeProductID = info.productID
+    modeUpdateSerial &+= 1
+  }
+
+  private func applyFreshMode(_ mode: ListeningMode) {
+    listeningModeStatus = ListeningModeStatus(
+      mode: mode,
+      lastUpdated: now(),
+      isStale: false,
+      failure: nil,
+      pendingTarget: nil,
+      isSwitching: false,
+      switchFailure: nil
+    )
+    if case .ready(let info) = state {
+      modeProductID = info.productID
+    }
+    modeUpdateSerial &+= 1
+  }
+
   // MARK: Battery refresh
 
   /// User-visible refresh action (header button). Coalesces overlapping calls:
   /// at most one read is in flight and at most one follow-up is queued.
   func refreshBattery() async {
     guard !isQuitting else { return }
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     guard case .ready = state else { return }
     if batteryRefreshInFlight {
       batteryRefreshQueued = true
@@ -326,14 +457,230 @@ final class AppModel {
     }
   }
 
-  private func scheduleDebouncedBatteryRefresh() {
-    cancelDebouncedBatteryRefresh()
+  // MARK: Listening mode refresh / actions (QC-12)
+
+  /// Explicit refresh of the current listening mode (section Refresh or read
+  /// Retry). Coalesces overlapping calls like battery refresh: at most one read
+  /// is in flight plus one queued follow-up. Does not run concurrently with a
+  /// pending mode switch: if a switch is in progress the refresh is skipped
+  /// (the UI disables both controls while switching; the switch result itself
+  /// confirms the mode).
+  func refreshMode() async {
+    guard !isQuitting, case .ready = state else { return }
+    guard !listeningModeStatus.isSwitching else { return }
+    if modeRefreshInFlight {
+      modeRefreshQueued = true
+      return
+    }
+
+    modeRefreshInFlight = true
+    isRefreshingMode = true
+    defer {
+      modeRefreshInFlight = false
+      isRefreshingMode = false
+    }
+
+    while true {
+      modeRefreshQueued = false
+      guard !isQuitting, case .ready(let info) = state,
+        !listeningModeStatus.isSwitching
+      else { break }
+      let expectedGeneration = currentConnectionGeneration
+      let startSerial = modeUpdateSerial
+      do {
+        let result = try await session.readMode()
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          modeUpdateSerial == startSerial,
+          !listeningModeStatus.isSwitching
+        else {
+          if modeRefreshQueued { continue }
+          break
+        }
+        if let modeProductID, modeProductID != current.productID {
+          listeningModeStatus = .empty
+          self.modeProductID = nil
+        }
+        applyFreshMode(result.mode)
+      } catch {
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration,
+          !listeningModeStatus.isSwitching
+        else {
+          if modeRefreshQueued { continue }
+          break
+        }
+        if modeUpdateSerial == startSerial {
+          listeningModeStatus = listeningModeStatus.markedStale(
+            failure: ListeningModeFailure.map(error)
+          )
+        }
+      }
+      if !modeRefreshQueued { break }
+    }
+  }
+
+  /// Selects one of the three listening-mode presets. Taps while a switch is
+  /// in flight, while the session is not ready, or while a refresh is running
+  /// are ignored (no overlapping START). The target is shown as pending until
+  /// the session confirms it with a matching RESULT / fresh GET / matching
+  /// push; failures restore the previous confirmed mode and set an inline
+  /// error row.
+  func selectListeningMode(_ preset: ListeningModePreset) async {
+    guard !isQuitting, case .ready(let info) = state else { return }
+    guard !listeningModeStatus.isSwitching, !isRefreshingMode, !modeRefreshInFlight else {
+      return
+    }
+    // Re-selecting the already confirmed, healthy preset is a no-op (no START).
+    if listeningModeStatus.freshPreset == preset,
+      listeningModeStatus.switchFailure == nil,
+      listeningModeStatus.failure == nil,
+      !listeningModeStatus.isStale
+    {
+      return
+    }
+
+    let rollback = listeningModeStatus
+    let expectedGeneration = currentConnectionGeneration
+    let expectedProductID = info.productID
+    listeningModeStatus = ListeningModeStatus(
+      mode: rollback.mode,
+      lastUpdated: rollback.lastUpdated,
+      isStale: rollback.isStale,
+      failure: rollback.failure,
+      pendingTarget: preset,
+      isSwitching: true,
+      switchFailure: nil
+    )
+
+    let failureStatus: (ListeningModeFailure) -> ListeningModeStatus = { failure in
+      ListeningModeStatus(
+        mode: rollback.mode,
+        lastUpdated: rollback.lastUpdated,
+        isStale: rollback.isStale,
+        failure: rollback.failure,
+        pendingTarget: nil,
+        isSwitching: false,
+        switchFailure: ListeningModeSwitchFailure(target: preset, failure: failure)
+      )
+    }
+
+    do {
+      let result = try await session.selectMode(index: preset.index)
+      guard !isQuitting, case .ready(let current) = state else { return }
+      guard current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration
+      else {
+        // State/device transition already reset pending UI; ignore stale result.
+        return
+      }
+      guard result.connectionGeneration == expectedGeneration else {
+        // Late result from an old link: restore baseline without confirming.
+        listeningModeStatus = ListeningModeStatus(
+          mode: rollback.mode,
+          lastUpdated: rollback.lastUpdated,
+          isStale: rollback.isStale,
+          failure: rollback.failure,
+          pendingTarget: nil,
+          isSwitching: false,
+          switchFailure: rollback.switchFailure
+        )
+        return
+      }
+      guard result.requestedIndex == preset.index,
+        result.mode.rawValue == preset.index
+      else {
+        listeningModeStatus = failureStatus(
+          .mismatchedMode(requested: preset.index, actual: result.mode.rawValue)
+        )
+        modeUpdateSerial &+= 1
+        return
+      }
+      if let modeProductID, modeProductID != current.productID {
+        listeningModeStatus = .empty
+        self.modeProductID = nil
+      }
+      applyFreshMode(result.mode)
+      modeProductID = current.productID
+    } catch {
+      guard !isQuitting, case .ready(let current) = state,
+        current.productID == expectedProductID,
+        currentConnectionGeneration == expectedGeneration
+      else {
+        // Disconnect/reconnect/shutdown already marked the mode stale/unavailable.
+        return
+      }
+      listeningModeStatus = failureStatus(ListeningModeFailure.map(error))
+      modeUpdateSerial &+= 1
+    }
+  }
+
+  /// Convenience index-based entry point: only `0/1/2` are accepted; other
+  /// indices are ignored before any session command is sent.
+  func selectListeningMode(index: UInt8) async {
+    guard let preset = ListeningModePreset(index: index) else { return }
+    await selectListeningMode(preset)
+  }
+
+  /// Retries the last failed switch target if the session is still ready and
+  /// the failure is retryable. When there is no switch failure (for example a
+  /// read failure) this refreshes the mode instead.
+  func retryListeningMode() async {
+    if listeningModeStatus.switchFailure != nil {
+      await retryModeSwitch()
+    } else {
+      await refreshMode()
+    }
+  }
+
+  /// Re-attempts the last failed mode-switch target with a fresh START.
+  func retryModeSwitch() async {
+    guard !isQuitting, case .ready = state,
+      let failure = listeningModeStatus.switchFailure,
+      failure.isRetryable,
+      !listeningModeStatus.isSwitching,
+      !isRefreshingMode,
+      !modeRefreshInFlight
+    else { return }
+    await selectListeningMode(failure.target)
+  }
+
+  /// Dismisses the inline mode error row while keeping the confirmed row (and
+  /// any stale/unavailable state) intact.
+  func dismissModeError() {
+    guard listeningModeStatus.switchFailure != nil || listeningModeStatus.failure != nil else {
+      return
+    }
+    listeningModeStatus = ListeningModeStatus(
+      mode: listeningModeStatus.mode,
+      lastUpdated: listeningModeStatus.lastUpdated,
+      isStale: listeningModeStatus.isStale,
+      failure: nil,
+      pendingTarget: listeningModeStatus.pendingTarget,
+      isSwitching: listeningModeStatus.isSwitching,
+      switchFailure: nil
+    )
+  }
+
+  /// Alias for `dismissModeError()` matching the Cancel action name.
+  func cancelModeError() {
+    dismissModeError()
+  }
+
+  /// Shared panel-open debounce for battery + listening-mode refreshes. One
+  /// timer covers both so rapid open/close toggling does not multiply sleepers
+  /// or requests; closing the panel cancels both pending refreshes.
+  private func scheduleDebouncedPanelRefresh() {
+    cancelDebouncedPanelRefresh()
     guard !isQuitting, panelOpen, case .ready = state else { return }
-    batteryDebounceGeneration &+= 1
-    let generation = batteryDebounceGeneration
+    panelRefreshDebounceGeneration &+= 1
+    let generation = panelRefreshDebounceGeneration
     let clock = self.clock
     let delay = batteryDebounce
-    batteryDebounceTask = Task { [weak self] in
+    panelRefreshDebounceTask = Task { [weak self] in
       do {
         try await clock.sleep(for: delay)
       } catch {
@@ -344,46 +691,49 @@ final class AppModel {
     }
   }
 
-  private func cancelDebouncedBatteryRefresh() {
-    batteryDebounceGeneration &+= 1
-    batteryDebounceTask?.cancel()
-    batteryDebounceTask = nil
+  private func cancelDebouncedPanelRefresh() {
+    panelRefreshDebounceGeneration &+= 1
+    panelRefreshDebounceTask?.cancel()
+    panelRefreshDebounceTask = nil
   }
 
   private func debouncedPanelRefreshFired(generation: UInt64) async {
-    guard generation == batteryDebounceGeneration else { return }
-    batteryDebounceTask = nil
+    guard generation == panelRefreshDebounceGeneration else { return }
+    panelRefreshDebounceTask = nil
     guard !isQuitting, panelOpen, case .ready = state else { return }
+    // Battery first keeps the existing header behavior/tests intact; mode
+    // refresh runs immediately after and skips itself if a switch is pending.
     await refreshBattery()
+    await refreshMode()
   }
 
   // MARK: Lifecycle hooks
 
   /// Called when the MenuBarExtra panel appears. Keeps the session active and
   /// lets `HeadphoneSession.panelDidOpen()` start connecting or pause the idle
-  /// timer; if already ready, schedules a short debounced battery refresh so
-  /// rapid open/close toggling does not spam requests. Closing the panel
-  /// cancels the pending debounced refresh.
+  /// timer; if already ready, schedules a short debounced battery + mode
+  /// refresh so rapid open/close toggling does not spam requests. Closing the
+  /// panel cancels the pending debounced refresh.
   func panelDidAppear() async {
     guard !isQuitting else { return }
     panelOpen = true
     await session.panelDidOpen()
     guard !isQuitting else { return }
     if case .ready = state {
-      scheduleDebouncedBatteryRefresh()
+      scheduleDebouncedPanelRefresh()
     }
   }
 
   func panelDidDisappear() async {
     panelOpen = false
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.panelDidClose()
   }
 
   /// Connect action for the idle/no-device state.
   func connect() async {
     guard !isQuitting else { return }
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.activate()
   }
 
@@ -398,18 +748,20 @@ final class AppModel {
   /// closes any in-flight link without shutting the state stream down.
   func cancelConnection() async {
     guard !isQuitting else { return }
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
+    listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
   }
 
   /// Explicit user disconnect: cancels discovery/connect/backoff and closes the
   /// link without shutting the state stream down.
   func disconnect() async {
     guard !isQuitting else { return }
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.deactivate()
     battery = battery.markedStale(failure: .notReady)
+    listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
   }
 
   /// App activation hook. Returning from System Settings after toggling
@@ -440,7 +792,7 @@ final class AppModel {
   /// Clean terminal shutdown used by the app delegate's terminate-later path.
   func shutdown() async {
     isQuitting = true
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.shutdown()
   }
 
@@ -449,7 +801,7 @@ final class AppModel {
   func quit() async {
     guard !isQuitting else { return }
     isQuitting = true
-    cancelDebouncedBatteryRefresh()
+    cancelDebouncedPanelRefresh()
     await session.shutdown()
     terminator()
   }

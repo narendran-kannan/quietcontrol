@@ -67,6 +67,69 @@ model tests can import it.
   `MenuBarLabelView` reads the observable `AppModel`, so it updates with state/battery
   changes; evaluating it performs no CoreBluetooth work.
 
+## Listening modes (QC-12)
+
+- **Read/push transport:** `HeadphoneSession.readMode()` runs a read-only `31.3` GET
+  expecting `.status` via `withLink(_:)` with `SessionConfiguration.modeReadTimeout`
+  (default 4 s), decodes one byte with `ListeningMode.decode` (preserving Quiet/Aware/
+  Immersion, Cinema 3, custom 4–10, `0xFF` live-modified, and unknown indices), and tags
+  the typed `ModeReadResult` with `connectionGeneration`. `modeUpdates` surfaces only
+  valid 1-byte `31.3` `STATUS` packets from the current ready link; malformed payloads,
+  unrelated addresses/operators, and stale link events are ignored; the stream finishes
+  on `shutdown()`. All failures map to `ListeningModeFailure` so `BmapLinkError` never
+  leaks into the app layer.
+- **Switch flow:** `HeadphoneSession.selectMode(index:announce:timeout:)` accepts only
+  presets `0/1/2` (rejects `3+`, custom, `0xFF` before sending), enforces a single-flight
+  token (concurrent calls fail with `.modeSwitchInProgress` with no second START), and
+  sends `31.3` START `[index, 0]` expecting `.result` with a one-byte `payloadMatches`
+  filter equal to the requested index. Optional `PROCESSING` is tolerated; same-address
+  `STATUS` pushes are forwarded to events by `BmapLink` and never confirm the command; a
+  mismatched `RESULT` is rejected and waits until timeout; `ERROR` replies fail
+  immediately with `.deviceError` and no read-back. The START waits up to
+  `modeSwitchTimeout` (default 4 s, matching ANCBuddy's ~4 s window); on timeout
+  (including after a rejected/mismatched RESULT) the session performs exactly one
+  read-only `31.3` GET bounded by `modeConfirmReadTimeout` (default 1 s): a matching
+  index confirms with `confirmedByFreshRead == true`, otherwise the switch fails with
+  `.mismatchedMode` or the GET failure. The whole operation is bounded (~5 s worst case)
+  and never retries writes. Results are guarded against shutdown, state change, link
+  replacement, and generation changes.
+- **App read model/state machine:** `ListeningModeStatus` tracks the last confirmed
+  `mode`, `lastUpdated`, `isStale`, read `failure`, `pendingTarget`, `isSwitching`, and
+  `switchFailure` (target + typed failure + retryable). `AppModel` auto-refreshes mode on
+  ready/reconnect and product change, on panel open via the shared 200 ms debounce with
+  battery refresh (one timer, cancelled on close), on explicit section Refresh, and from
+  validated mode pushes. It uses the same generation/product-ID/serial staleness guards as
+  battery: stale/out-of-order reads and old-generation pushes are ignored, and a product
+  ID change clears the old mode. Taps set a pending target (never optimistic confirmation),
+  disable rows while switching/refreshing/unavailable, and on failure restore the previous
+  confirmed row and set an inline retryable error; disconnect/reconnecting/unavailable/
+  failed/idle marks the mode stale/unavailable with no row highlighted. A matching push
+  while a switch is pending may confirm the target (rows remain disabled until the
+  session call returns); mismatched pushes while pending are ignored. `refreshMode()`
+  coalesces single-flight with one queued follow-up and skips while a switch is pending.
+- **UI section:** `ListeningModePresentation` + `ListeningModeSectionView` replace the
+  old Listening Mode placeholder (Sound and Audio Sources remain placeholders). The
+  section title is “Listening Mode” with an accessible Refresh button, three rows with
+  distinct SF Symbols (`speaker.slash.fill` Quiet / `ear` Aware / `waveform` Immersion),
+  exact spec titles/descriptions, confirmed checkmark (`mode.checkmark.*`) or pending
+  spinner (`mode.spinner.*`), row ids (`mode.row.quiet` etc.), and stable section id
+  `section.listeningMode`. `0xFF`/unknown indices show the exact “Current mode was changed
+  on the headphones” banner; Cinema/custom show a neutral “Current mode: …” note; neither
+  highlights a preset. Read failures show an unavailable/error placeholder with Retry;
+  switch failures show an inline error row (“Couldn't confirm the mode switch. Try
+  again.” plus target/reason) with Retry (disabled when not ready/retryable) and Cancel.
+  Views never import CoreBluetooth/BmapBLE; only GET `31.3` and START `31.3 [0/1/2, 0]`
+  are issued (no `31.1`, no plain SET, no `31.10` writes).
+- **Tests:** `ListeningModeSessionTests` cover read decoding/failures, each confirmed
+  preset with wire-byte checks, PROCESSING/delayed RESULT, timeout + read-back match/
+  mismatch/GET-timeout, mismatched RESULT, ERROR reply, interleaved pushes, invalid
+  indices, concurrent rejection, disconnect staleness, and push filtering/shutdown.
+  `ListeningModeAppModelTests` + `ListeningModePresentationTests` cover auto-refresh,
+  pending/confirmed/rollback/error/retry/cancel, double-tap single START, modified/unknown/
+  Cinema/custom banners, read failure + recover, disconnect/reconnect, product change,
+  stale generation and push rules, panel debounce with battery, presentation states, and
+  localized strings.
+
 ## VirtualHeadphone
 
 `VirtualHeadphone` is an actor implementing `BmapTransport`:
