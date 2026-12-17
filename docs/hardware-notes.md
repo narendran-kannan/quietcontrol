@@ -527,7 +527,7 @@ never recorded here.
   paths still call `setDelegate(nil)`. A source-level regression test was added.
 - **Explicit Classic connect after fix:** **Connect via Classic** attached over
   RFCOMM (`transport=rfcomm channel=2 discovery=pairedSPP source=sdp`), read
-  product ID `0x4066` variant `0x01`, battery `2.1` GET `[28 FF FF 00]` → 40%
+  product ID `0x4066` variant `0x01`, battery `2.2` GET `[28 FF FF 00]` → 40%
   (shown in header/menu bar), mode `31.3` GET `[00]` → Quiet, and the panel
   showed **Active transport: Classic Bluetooth (RFCOMM)** with header Connected.
   Selected **Aware** (UI updated/read-back confirmed) and restored **Quiet**;

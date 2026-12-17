@@ -395,9 +395,8 @@ BLE notify segment:    00 02 02 03 04 3C FF FF 00
 payload:               3C FF FF 00 -> 60%, remaining minutes unknown (0xFFFF), component 0
 ```
 
-Later Gen 1 smoke runs recorded 50% and 40% (RFCOMM `[28 FF FF 00]`); the
-RFCOMM hardware note writes `2.1` for that read, while the implemented battery
-address is `2.2` — treat the `2.1` label as a note typo unless re-probed.
+Later Gen 1 smoke runs recorded 50% and 40% (RFCOMM `2.2` GET payload
+`28 FF FF 00` → 40%, read through `BmapRequests.getBattery()`).
 
 ### Gen 1 `31.3` mode GET (hardware capture)
 
