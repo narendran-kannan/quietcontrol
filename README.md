@@ -124,9 +124,13 @@ enabled (or via the explicit **Connect via Classic** action); preference is
 stored at `Application Support/QuietControl/connection.json` (default off,
 corrupt recovery), diagnostics show active transport (BLE/RFCOMM/unknown) and
 the last fallback failure, and busy/refused/not-paired errors surface clear
-copy with no retry loop. Real RFCOMM open/busy/mode-switch hardware smoke is
-still pending (see `docs/ARCHITECTURE.md` and issue #24); no hardware
-verification is claimed here. CLT-only builds compile/test the
+copy with no retry loop. Live Gen 1 smoke verified the off-by-default path,
+explicit **Connect via Classic** over channel 2 (SDP `0x1101`), battery/mode
+reads, mode switch and restore over RFCOMM, corrupt-settings recovery, and a
+clear timed-out fallback error with no retry loop when another local client
+held channel 2 (see `docs/hardware-notes.md`); automatic BLE-failure fallback
+and phone-held busy/refused paths remain unit-test/policy covered pending
+cross-host smoke (issue #24). CLT-only builds compile/test the
 intent types and widget extension but cannot run Xcode's
 `appintentsmetadataprocessor`, so Shortcuts metadata/discovery requires a full
 Xcode build (documented in `docs/APP_INTENTS.md`); live hotkey/Shortcuts/widget

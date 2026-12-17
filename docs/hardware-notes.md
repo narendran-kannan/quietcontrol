@@ -500,3 +500,62 @@ never recorded here.
   manual-pause until next track, disable fallback restore, and rules-EQ
   precedence on hardware (no metadata was emitted by this firmware/source);
   covered by VirtualHeadphone/FakeSession/AppModel tests.
+
+## 2026-12-17 — Classic RFCOMM fallback Gen 1 smoke (#24)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, variant
+  `0x01`, firmware `1.6.7+g6ebabd2`; macOS 27. Paired Classic device exposed SDP
+  serial-port service `0x1101` on channel 2 (device name/address redacted; BLE
+  and Classic share the same Bose identity).
+- **Fallback off (default):** Connection sheet opened at 430×480 from the footer
+  **Connection** button showing **Allow Classic fallback (RFCOMM)** Off, trade-off
+  and persistence copy, Active transport **Bluetooth LE (default)**, Last fallback
+  failure None, and **Connect via Classic** disabled. Launch/panel-open connected
+  over BLE with no Classic/RFCOMM attempt (`connection.json` absent, session logs
+  showed only BLE connect attempts). Enabling the toggle persisted
+  `connection.json` (`classicFallbackEnabled: true`, `schemaVersion: 1`) without
+  making an RFCOMM attempt; active transport stayed BLE until reconnect.
+- **Live bug found + fixed (RFCOMM open callback recursion):** The first explicit
+  Classic connect opened the channel (~100–240 ms) but then failed with
+  `BMAP request 0.3 timed out after 4.0 seconds`. A standalone `IOBluetooth`
+  probe showed `rfcommChannelOpenComplete` fired hundreds of thousands of times
+  when the callback called `rfcommChannel.setDelegate(self)`; IOBluetooth treats
+  delegate reassignment on an open RFCOMM channel as a new open completion.
+  Re-entrant calls hit the `!won` teardown branch and closed the channel.
+  `IOBluetoothChannel` now leaves the delegate installed by
+  `openRFCOMMChannelAsync` alone and only adopts the channel object; teardown
+  paths still call `setDelegate(nil)`. A source-level regression test was added.
+- **Explicit Classic connect after fix:** **Connect via Classic** attached over
+  RFCOMM (`transport=rfcomm channel=2 discovery=pairedSPP source=sdp`), read
+  product ID `0x4066` variant `0x01`, battery `2.1` GET `[28 FF FF 00]` → 40%
+  (shown in header/menu bar), mode `31.3` GET `[00]` → Quiet, and the panel
+  showed **Active transport: Classic Bluetooth (RFCOMM)** with header Connected.
+  Selected **Aware** (UI updated/read-back confirmed) and restored **Quiet**;
+  both writes/reads completed over RFCOMM. A raw `BmapRFCOMMCentral` + `BmapLink`
+  probe also read product ID, battery, and mode directly over RFCOMM.
+- **Held-channel / failure copy:** With a helper process holding RFCOMM channel 2
+  on the same Mac, **Connect via Classic** from the app waited 6 s (open timeout)
+  then failed terminally with header detail “Couldn't connect over Classic
+  Bluetooth”, header “Classic fallback failed: Classic connection timed out:
+  open RFCOMM (6s)”, diagnostics Last fallback failure “Classic connection timed
+  out: open RFCOMM (6s)”, and **Connect via Classic** re-enabled for manual
+  retry. Session logs showed exactly one explicit RFCOMM attempt and no
+  automatic retry loop. Note: this local-holder case produced our open timeout
+  rather than `kIOReturnError`/busy; the `kIOReturnError` → busy/refused mapping
+  remains covered by unit tests and needs a cross-host (phone/Bose app) holder
+  for live confirmation.
+- **Persistence/BLE-first after reconnect:** Relaunching with fallback still
+  enabled connected over BLE (`connect attempt ble -> rfcomm`, linked via BLE)
+  and diagnostics showed Active transport **Bluetooth LE (default)**. Replacing
+  `connection.json` with invalid JSON and relaunching recovered to defaults Off
+  with visible store error “Saved connection settings were unreadable and
+  defaults were loaded: …”, Active transport BLE, Connect via Classic disabled.
+- **Cleanup / state:** Headphones restored to Quiet (battery 40%, EQ Flat
+  untouched); temporary `connection.json`/`widget-snapshot.json` removed; app
+  quit cleanly.
+- **Not live-exercised:** Automatic fallback triggered by an actual BLE connect
+  failure (selection/policy and fake-factory BLE-failure → RFCOMM tests cover
+  this; forcing live BLE failure without disabling Bluetooth was not possible),
+  cross-host phone/Bose-app-held channel busy/refused copy, and not-paired
+  copy. Opening Classic/RFCOMM here did not require changing Mac audio output;
+  Classic baseband/audio side effects on other setups remain as documented.

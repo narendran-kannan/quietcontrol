@@ -1517,6 +1517,13 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
     the ~5 s busy failure so `kIOReturnError` surfaces as busy), task
     cancellation cleanup, delegate read callbacks with early-byte buffering, and
     `writeSync` that maps `kIOReturnUnderrun` to the retryable `.underrun`.
+    Live Gen 1 verification found that `rfcommChannelOpenComplete` must **not**
+    call `setDelegate(self)`: IOBluetooth treats delegate reassignment on an
+    open channel as another open completion and re-enters the callback
+    recursively, flooding the run loop and closing the channel from the
+    re-entrant failure branch. The open call already installs the delegate;
+    only teardown paths clear it (`setDelegate(nil)`). A source-level
+    regression test guards this.
   - `RFCOMMWritePolicy`/`RFCOMMWriteRetrier` retry only `.underrun` with a
     bounded default schedule `[50 ms, 100 ms, 200 ms]` (4 total attempts) using
     an injectable `RFCOOMSleeper`; other errors throw immediately with no retry.
