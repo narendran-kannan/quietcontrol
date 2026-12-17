@@ -113,8 +113,9 @@ private let rfcommDiagnostics = LinkDiagnostics(
   #expect(await harness.session.lastFallbackFailure == nil)
 
   // No classic attempt even after the backoff/retry machinery or explicit
-  // request when fallback is disabled.
-  try await waitUntil("backoff sleeper installed") { harness.clock.sleeperCount > 0 }
+  // request when fallback is disabled. Wait for the 1 s backoff sleeper (not
+  // the 3600 s idle-timer sleeper installed at activation).
+  try await waitForSleeper(harness.clock, deadline: SessionFakeClock.nanoseconds(.seconds(1)))
   await harness.session.connectViaClassic()
   #expect(harness.classic.callCount == 0)
 
