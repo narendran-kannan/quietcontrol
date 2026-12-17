@@ -2119,6 +2119,12 @@ struct FooterView: View {
           .accessibilityIdentifier("footer.version")
 
         Spacer(minLength: 4)
+      }
+
+      // Rules/About/Quit sit on their own row so none of the footer labels
+      // get squeezed or clipped in the 340pt panel.
+      HStack(spacing: 10) {
+        Spacer(minLength: 4)
 
         Button {
           model.showRules()
