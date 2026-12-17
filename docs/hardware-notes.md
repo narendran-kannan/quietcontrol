@@ -123,3 +123,42 @@ never recorded here.
 - **Not exercised on hardware:** device `0xFF` live-modified state, Cinema/custom
   modes, forced ERROR/unconfirmed rollback, pending spinner timing, and rapid
   double-tap (all covered by VirtualHeadphone/unit tests).
+
+## 2026-12-17 — Launch at Login, URL/CLI, panel, and About GUI smoke (#13)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, firmware
+  `1.6.7+g6ebabd2`; battery 50%.
+- **Panel/About:** `build/QuietControl.app` launched with its AppKit status item
+  (template headphones + fresh `50%` battery text). Clicking the item opened the
+  NSPopover; header, Connected onboarding, Listening Mode rows, and the footer
+  (real Launch at Login toggle/state, GitHub, version, About, Quit) were visible
+  together in the 340×500 panel. The About sheet opened inside the popover with the
+  disclaimer, MIT notice, repository/documentation links, and the new
+  Acknowledgements link (`about.acknowledgementsButton`); Close dismissed it.
+- **URL scheme / CLI:** With the panel closed and the app running,
+  `quietcontrol mode aware` (bundled CLI) and `open quietcontrol://mode/IMMERSION`
+  switched the headphones through the confirmed path; probes immediately afterward
+  reported `0x01` Aware and `0x02` Immersion, and `quietcontrol://status` opened the
+  panel showing the matching confirmed row. `quietcontrol://bogus` was ignored
+  without crashing (mode unchanged). `quietcontrol mode cinema` and invalid `url`
+  input printed errors and exited 2 without changing mode. Quitting the app and
+  running `open quietcontrol://mode/aware` launched the app by URL, switched
+  Quiet (`0x00`) → Aware (`0x01`) with no panel open, and a subsequent
+  `quietcontrol://status` opened the panel with Aware selected. `quietcontrol show`
+  opened the closed panel. Announce (`?announce=1`) was not exercised live.
+- **Bundle CLI path fix:** the first bundle assembly placed `quietcontrol` and
+  `QuietControl` in `Contents/MacOS`; on case-insensitive APFS the CLI overwrote
+  the app executable (running the app printed CLI usage). Fixed by installing the
+  CLI at `Contents/Helpers/quietcontrol` with an explicit app-vs-CLI inequality
+  check in `scripts/bundle.sh`; CI and README updated and live smoke re-run against
+  the rebuilt bundle.
+- **Launch at Login (real `SMAppService`):** tested with a copy of the ad-hoc
+  bundle in `/Applications` (removed afterward). Fresh status on macOS 27 was
+  `.notFound`; after treating that as the normal pre-registration baseline, the
+  footer showed Off with the toggle usable and an Open Login Items Settings
+  button. Toggling on registered successfully (`SMAppService` status `.enabled`),
+  the footer showed On, and it remained On after quitting and relaunching the app
+  from `/Applications`. Toggling off unregistered successfully (`.notRegistered`,
+  footer Off). `.requiresApproval`, the Open Login Items Settings action, and
+  logout/reboot auto-launch were not exercised live (covered by unit tests for
+  state mapping/error handling; `SMAppService` contract for login launch).
