@@ -105,3 +105,21 @@ never recorded here.
 - **Not exercised:** Bluetooth-off/denied-app live toggle (covered by unit tests and
   the TCC-pending timeout above), low-battery visual styling on hardware, earbuds
   multi-component UI, physical battery-change push arrival, and RFCOMM fallback.
+
+## 2026-12-17 — Listening-mode GUI smoke (#12)
+
+- **Device:** QuietComfort Ultra Headphones (Gen 1), product `0x4066`, firmware
+  `1.6.7+g6ebabd2`; battery 50% during this run.
+- **Initial read:** panel connected and Listening Mode showed Quiet selected
+  (checkmark), Aware and Immersion unselected; probe confirmed mode `0x00`.
+- **Switching:** clicked Aware, Immersion, then Quiet from the panel. After each
+  click the accessibility tree reported exactly the clicked row selected; a
+  read-only probe immediately afterward confirmed the headphone mode changed to
+  `0x01` (Aware), `0x02` (Immersion), then `0x00` (Quiet).
+- **Layout fix:** the 60 pt scroll viewport in the old 220 pt MenuBarExtra window
+  hid the Listening Mode section; `PanelView` now uses a fixed 340×500 panel with
+  a 340 pt scroll area so the header, Listening Mode rows, and footer are visible
+  together. Retested after the fix.
+- **Not exercised on hardware:** device `0xFF` live-modified state, Cinema/custom
+  modes, forced ERROR/unconfirmed rollback, pending spinner timing, and rapid
+  double-tap (all covered by VirtualHeadphone/unit tests).
