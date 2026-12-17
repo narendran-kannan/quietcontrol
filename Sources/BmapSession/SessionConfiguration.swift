@@ -45,6 +45,12 @@ import Foundation
 ///
 /// Battery/charging (QC-20): `chargingReadTimeout` (default 4 s) bounds the
 /// read-only `2.5` charging/cable GET; no writes are involved.
+///
+/// Smart EQ metadata (QC-23): `nowPlayingReadTimeout` (default 4 s) bounds the
+/// whole `5.6` START STATUS-stream enumeration, `nowPlayingQuietWindow`
+/// (default 120 ms) is the quiet period after the last collected attribute,
+/// and `nowPlayingMaxAttributes` (default 32) caps collected STATUS records
+/// (stopAfter) so a misbehaving device cannot stream unbounded attributes.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -92,6 +98,12 @@ public struct SessionConfiguration: Equatable, Sendable {
   /// Per-request timeout for the read-only `2.5` charging/cable-state GET
   /// (QC-20). Defaults to 4 s.
   public var chargingReadTimeout: Duration
+  /// Overall timeout for the read-only `5.6` now-playing enumeration (QC-23).
+  public var nowPlayingReadTimeout: Duration
+  /// Quiet window after the last collected `5.6` STATUS attribute (QC-23).
+  public var nowPlayingQuietWindow: Duration
+  /// Maximum collected `5.6` STATUS attributes before stopping early (QC-23).
+  public var nowPlayingMaxAttributes: Int
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -119,7 +131,10 @@ public struct SessionConfiguration: Equatable, Sendable {
     pairingCommandTimeout: Duration = .seconds(4),
     pairingConfirmTimeout: Duration = .seconds(5),
     pairingPollInterval: Duration = .milliseconds(500),
-    chargingReadTimeout: Duration = .seconds(4)
+    chargingReadTimeout: Duration = .seconds(4),
+    nowPlayingReadTimeout: Duration = .seconds(4),
+    nowPlayingQuietWindow: Duration = .milliseconds(120),
+    nowPlayingMaxAttributes: Int = 32
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -147,6 +162,9 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.pairingConfirmTimeout = pairingConfirmTimeout
     self.pairingPollInterval = pairingPollInterval
     self.chargingReadTimeout = chargingReadTimeout
+    self.nowPlayingReadTimeout = nowPlayingReadTimeout
+    self.nowPlayingQuietWindow = nowPlayingQuietWindow
+    self.nowPlayingMaxAttributes = nowPlayingMaxAttributes
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

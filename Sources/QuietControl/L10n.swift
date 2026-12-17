@@ -1547,4 +1547,151 @@ enum L10n {
   static func hotkeysRegistrationFailed(_ detail: String) -> String {
     format("hotkeys.registration.failedFormat", detail)
   }
+
+  // MARK: Smart EQ (QC-23)
+
+  static var smartEQTitle: String { string("smartEQ.title") }
+  static var smartEQToggleTitle: String { string("smartEQ.toggleTitle") }
+  static var smartEQToggleHelp: String { string("smartEQ.toggleHelp") }
+  static var smartEQPrivacyNote: String { string("smartEQ.privacyNote") }
+  static var smartEQStatusOff: String { string("smartEQ.statusOff") }
+  static var smartEQStatusIdle: String { string("smartEQ.statusIdle") }
+  static var smartEQStatusUnavailable: String { string("smartEQ.statusUnavailable") }
+  static var smartEQStatusReading: String { string("smartEQ.statusReading") }
+  static var smartEQStatusChoosing: String { string("smartEQ.statusChoosing") }
+  static var smartEQStatusApplying: String { string("smartEQ.statusApplying") }
+  static var smartEQStatusTuned: String { string("smartEQ.statusTuned") }
+  static var smartEQStatusManualPaused: String { string("smartEQ.statusManualPaused") }
+  static var smartEQStatusRulesPaused: String { string("smartEQ.statusRulesPaused") }
+  static var smartEQStatusError: String { string("smartEQ.statusError") }
+  static var smartEQNoTrack: String { string("smartEQ.noTrack") }
+  static var smartEQMatchApp: String { string("smartEQ.match.app") }
+  static var smartEQMatchGenre: String { string("smartEQ.match.genre") }
+  static var smartEQMatchTitle: String { string("smartEQ.match.title") }
+  static var smartEQMatchArtist: String { string("smartEQ.match.artist") }
+  static var smartEQFallbackPickerTitle: String { string("smartEQ.fallbackPickerTitle") }
+  static var smartEQFallbackPickerHelp: String { string("smartEQ.fallbackPickerHelp") }
+  static var smartEQRefreshButton: String { string("smartEQ.refreshButton") }
+  static var smartEQRefreshHelp: String { string("smartEQ.refreshHelp") }
+  static var smartEQRulesPausedText: String { smartEQStatusRulesPaused }
+  static var smartEQMappingsButton: String { string("smartEQ.mappingsButton") }
+  static var smartEQMappingsHelp: String { string("smartEQ.mappingsHelp") }
+  static var smartEQMappingsTitle: String { string("smartEQ.mappingsTitle") }
+  static var smartEQMappingsSubtitle: String { string("smartEQ.mappingsSubtitle") }
+  static var smartEQMappingsPrivacyNote: String { string("smartEQ.mappingsPrivacyNote") }
+  static var smartEQMappingsAccessibilityLabel: String {
+    string("smartEQ.mappingsAccessibilityLabel")
+  }
+  static var smartEQMappingsCloseButton: String { string("smartEQ.mappingsCloseButton") }
+  static var smartEQMappingsCloseHelp: String { string("smartEQ.mappingsCloseHelp") }
+  static var smartEQMappingsEmpty: String { string("smartEQ.mappingsEmpty") }
+  static var smartEQMappingsAddButton: String { string("smartEQ.mappingsAddButton") }
+  static var smartEQMappingsAddHelp: String { string("smartEQ.mappingsAddHelp") }
+  static var smartEQMappingsDefaultsButton: String { string("smartEQ.mappingsDefaultsButton") }
+  static var smartEQMappingsDefaultsHelp: String { string("smartEQ.mappingsDefaultsHelp") }
+  static var smartEQMappingsEnabled: String { string("smartEQ.mappingsEnabled") }
+  static var smartEQMappingsDisabled: String { string("smartEQ.mappingsDisabled") }
+  static var smartEQMappingsUnavailablePreset: String {
+    string("smartEQ.mappingsUnavailablePreset")
+  }
+  static var smartEQMappingMoveUp: String { string("smartEQ.mappingMoveUp") }
+  static var smartEQMappingMoveDown: String { string("smartEQ.mappingMoveDown") }
+  static var smartEQMappingDelete: String { string("smartEQ.mappingDelete") }
+  static var smartEQMappingEdit: String { string("smartEQ.mappingEdit") }
+  static var smartEQMappingPriorityUpHelp: String { string("smartEQ.mappingPriorityUpHelp") }
+  static var smartEQMappingPriorityDownHelp: String { string("smartEQ.mappingPriorityDownHelp") }
+  static var smartEQErrorEmptyKeyword: String { string("smartEQ.errorEmptyKeyword") }
+  static var smartEQErrorKeywordTooLong: String { string("smartEQ.errorKeywordTooLong") }
+  static var smartEQErrorLabelTooLong: String { string("smartEQ.errorLabelTooLong") }
+  static var smartEQErrorInvalidPreset: String { string("smartEQ.errorInvalidPreset") }
+  static var smartEQErrorMetadata: String { string("smartEQ.errorMetadata") }
+  static var smartEQErrorPresetUnavailable: String { string("smartEQ.errorPresetUnavailable") }
+  static var smartEQErrorFallbackUnavailable: String { string("smartEQ.errorFallbackUnavailable") }
+  static var smartEQErrorEQ: String { string("smartEQ.errorEQ") }
+  static var smartEQErrorEQUnavailable: String { string("smartEQ.errorEQUnavailable") }
+  static var smartEQRetryButton: String { string("smartEQ.retryButton") }
+  static var smartEQRetryHelp: String { string("smartEQ.retryHelp") }
+  static var smartEQDismissButton: String { string("smartEQ.dismissButton") }
+  static var smartEQDismissHelp: String { string("smartEQ.dismissHelp") }
+  static var smartEQAccessibilityLabel: String { string("smartEQ.accessibilityLabel") }
+  static var smartEQTemplateElectronic: String { string("smartEQ.template.electronic") }
+  static var smartEQTemplateDance: String { string("smartEQ.template.dance") }
+  static var smartEQTemplateJazz: String { string("smartEQ.template.jazz") }
+  static var smartEQTemplateClassical: String { string("smartEQ.template.classical") }
+  static var smartEQTemplatePodcast: String { string("smartEQ.template.podcast") }
+  static var smartEQTemplatePodcastTitle: String { string("smartEQ.template.podcastTitle") }
+  static var smartEQTemplateRock: String { string("smartEQ.template.rock") }
+  static var smartEQFailureNotReady: String { string("smartEQ.failure.notReady") }
+  static var smartEQFailureDisconnected: String { string("smartEQ.failure.disconnected") }
+  static var smartEQFailureTimeout: String { string("smartEQ.failure.timeout") }
+  static var smartEQFailureCancelled: String { string("smartEQ.failure.cancelled") }
+  static var smartEQFailureUnsupported: String { string("smartEQ.failure.unsupported") }
+  static var smartEQFailureMalformed: String { string("smartEQ.failure.malformed") }
+
+  static func smartEQMatchedPreset(_ name: String) -> String {
+    format("smartEQ.matchedPresetFormat", name)
+  }
+  static func smartEQReason(field: String, keyword: String) -> String {
+    format("smartEQ.reasonFormat", field, keyword)
+  }
+  static func smartEQReasonApp(_ bundleID: String) -> String {
+    format("smartEQ.reasonAppFormat", bundleID)
+  }
+  static func smartEQNoMatchFallback(_ preset: String) -> String {
+    format("smartEQ.noMatchFallbackFormat", preset)
+  }
+  static func smartEQMappingsRowDefaultTitle(_ index: Int) -> String {
+    format("smartEQ.mappingsRowDefaultTitleFormat", index)
+  }
+  static func smartEQMappingRuleDetail(field: String, keyword: String) -> String {
+    format("smartEQ.mappingRuleDetailFormat", field, keyword)
+  }
+  static func smartEQMappingRuleAppDetail(_ bundleID: String) -> String {
+    format("smartEQ.mappingRuleAppDetailFormat", bundleID)
+  }
+  static func smartEQMappingToggleLabel(_ title: String) -> String {
+    format("smartEQ.mappingToggleLabelFormat", title)
+  }
+  static func smartEQMappingEditHelp(_ title: String) -> String {
+    format("smartEQ.mappingEditHelpFormat", title)
+  }
+  static func smartEQMappingDeleteHelp(_ title: String) -> String {
+    format("smartEQ.mappingDeleteHelpFormat", title)
+  }
+  static func smartEQMappingsStoreError(_ detail: String) -> String {
+    format("smartEQ.mappingsStoreErrorFormat", detail)
+  }
+  static let smartEQMappingEditorTitleNewKey = "smartEQ.mappingEditorTitleNew"
+  static let smartEQMappingEditorTitleEditKey = "smartEQ.mappingEditorTitleEdit"
+  static var smartEQMappingEditorLabelLabel: String {
+    string("smartEQ.mappingEditorLabelLabel")
+  }
+  static var smartEQMappingEditorLabelPlaceholder: String {
+    string("smartEQ.mappingEditorLabelPlaceholder")
+  }
+  static var smartEQMappingEditorFieldLabel: String {
+    string("smartEQ.mappingEditorFieldLabel")
+  }
+  static var smartEQMappingEditorKeywordLabel: String {
+    string("smartEQ.mappingEditorKeywordLabel")
+  }
+  static var smartEQMappingEditorKeywordPlaceholder: String {
+    string("smartEQ.mappingEditorKeywordPlaceholder")
+  }
+  static var smartEQMappingEditorPresetLabel: String {
+    string("smartEQ.mappingEditorPresetLabel")
+  }
+  static var smartEQMappingEditorEnabledLabel: String {
+    string("smartEQ.mappingEditorEnabledLabel")
+  }
+  static var smartEQMappingEditorSave: String { string("smartEQ.mappingEditorSave") }
+  static var smartEQMappingEditorCancel: String { string("smartEQ.mappingEditorCancel") }
+  static var smartEQMappingEditorSaveHelp: String { string("smartEQ.mappingEditorSaveHelp") }
+  static var smartEQMappingEditorCancelHelp: String { string("smartEQ.mappingEditorCancelHelp") }
+  static func smartEQSectionAccessibility(_ summary: String) -> String {
+    format("smartEQ.sectionAccessibilityFormat", summary)
+  }
+  static func smartEQTrackAccessibility(_ track: String) -> String {
+    format("smartEQ.trackAccessibilityFormat", track)
+  }
 }

@@ -31,6 +31,7 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 - [Architecture and simulator guide](docs/ARCHITECTURE.md) — module boundaries, `VirtualHeadphone` test harness, fault injection, and how to add a scenario.
 - [Context rules engine](docs/RULES.md) — rule model, triggers/debounce, priority, restore/manual-override semantics, providers, persistence, UI, and limitations (QC-21).
 - [Native automation surface](docs/APP_INTENTS.md) — App Intents/App Shortcuts actions, metadata/Xcode build limitation, global hotkeys, widget snapshot/extension, deep links, and verification status (QC-22).
+- [Local Smart EQ](docs/SMART_EQ.md) — local now-playing reader (`5.6`), mapping model/precedence, confirmed-EQ apply/fallback/manual/rules semantics, privacy, persistence, limitations, and hardware-smoke status (QC-23).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
@@ -798,6 +799,46 @@ app must be available to LaunchServices (`open` launches it if not running).
   `Contents/PlugIns/QuietControlWidget.appex`. Sandbox/App Group entitlement limits and
   live widget-gallery smoke remain documented in [docs/APP_INTENTS.md](docs/APP_INTENTS.md).
 
+### Local Smart EQ (QC-23)
+
+- **Off by default, local only.** The Sound section includes a Smart EQ subsection
+  that can map the headphones' own BMAP `5.6` now-playing metadata to built-in or
+  custom 3-band EQ presets through explicit local mappings. It uses no cloud,
+  network, LLM, MediaRemote, Perl host, or Apple Events provider; raw track
+  metadata stays in memory and is never persisted or logged (see
+  [docs/SMART_EQ.md](docs/SMART_EQ.md) for the privacy statement and caveats).
+- **Reader/session:** `BmapRequests.startNowPlaying()` sends one `START 5.6 [0]`;
+  `NowPlayingReader`/`HeadphoneSession.readNowPlaying()` collect a bounded
+  `STATUS` stream with a quiet window and defensively decode title, artist/album
+  (probable/unverified), track/total, and genre while tolerating malformed/
+  unknown/short/duplicate/NUL/UTF-8/long payloads. Empty `Runtime` responses map
+  to "no track"; unsupported/timeout/disconnect/cancel are typed. The real `5.6`
+  wire layout remains hardware-unverified (simulator approximation documented in
+  `docs/SMART_EQ.md`).
+- **Controller/UI:** `SmartEQController` persists `enabled`, a configurable
+  fallback preset (default Flat), and ordered mappings to
+  `Application Support/QuietControl/smart-eq.json` (corrupt/missing/partial
+  recovery; explicit test models use an in-memory store). On track change it
+  debounces (1.5 s default), evaluates priority/declaration-order mappings
+  (first match wins; app bundle/genre/title/artist keywords normalized), and
+  applies the selected preset through the verified EQ path with clamping,
+  confirmed-profile equality skip, per-track dedupe, error/Retry/Dismiss, and
+  no auto-loop. Manual EQ changes pause auto until the next distinct track; the
+  #21 rules engine owns EQ precedence while an active EQ rule/manual override is
+  active; disabling restores the configured fallback when ready. The Sound
+  subsection shows toggle, truncated current track (full accessibility), preset/
+  reason, phases ("Reading current track…", "Choosing sound profile…", "Tuned
+  for current track", "No match — using …", "Now playing unavailable", "Auto
+  paused until next track", paused by rule), fallback picker, Check Now, and a
+  mappings sheet editor (add/edit/delete/enable/reorder, opt-in suggested rules).
+- **Tests/hardware status:** unit/simulator tests cover decoders, session
+  guards/wire policy, mapping precedence/store recovery, controller/AppModel
+  flows (including real `HeadphoneSession` + `VirtualHeadphone` end-to-end and
+  rules precedence), presentation/localized keys, privacy/no-network guards.
+  Live Gen 1 `5.6` format/latency/AVRCP metadata, audible/read-back Smart EQ
+  apply, and disable fallback restore remain for orchestrator hardware smoke; no
+  hardware verification is claimed here.
+
 ### Read-only BLE probe
 
 `quietcontrol-probe` is a read-only CoreBluetooth probe for the `FEBE` GATT service. It
@@ -881,7 +922,11 @@ pushes, and the existing `pairingState`/`pairingSendsProcessing`/
 `VirtualCapabilities.chargingSupported` (default true; false returns
 `FuncNotSupported` for `2.5`) and `pushChargingChange(_:after:)` alongside
 `isCharging`, custom scripts/faults, and battery-record updates for grouped
-`2.2` and charging tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`2.2` and charging tests. QC-23 uses the existing synthetic `5.6`
+`nowPlayingRecords` responder, `capabilities.nowPlayingSupported`,
+`behavior.emptyNowPlayingReturnsRuntimeError`, scripts/faults, and the shared
+`VirtualClock` for now-playing reader/decoder/Smart EQ tests. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
 

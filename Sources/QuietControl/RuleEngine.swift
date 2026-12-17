@@ -499,6 +499,20 @@ final class RuleEngine {
     focusProvider.isSupported
   }
 
+  /// True when the rules engine owns the EQ field through an active rule EQ
+  /// action or a manual EQ override while a rule context is matched. Smart EQ
+  /// defers to rules while this is true (QC-23).
+  var isEQControlledByRules: Bool {
+    if manualOverriddenFields.contains(.eq) { return true }
+    if let activeRuleID,
+      let rule = rules.first(where: { $0.id == activeRuleID }),
+      rule.actions.eqPreset != nil
+    {
+      return true
+    }
+    return false
+  }
+
   /// Feed a simulated context event through the same event path for tests and
   /// future automation surfaces. No real hardware is touched directly; any
   /// matching rule still applies through the normal confirmed AppModel path.

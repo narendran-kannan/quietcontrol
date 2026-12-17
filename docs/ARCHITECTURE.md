@@ -1347,6 +1347,133 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   verification are explicitly left to orchestrator/Xcode smoke in
   `docs/APP_INTENTS.md`; none is claimed as verified here.
 
+## Local Smart EQ and now-playing metadata (QC-23)
+
+- **Now-playing reader/decoder (Foundation-only):** `BmapCore/NowPlaying.swift`
+  defines `NowPlayingAttribute` (title `0`, artist `1` probable/unverified,
+  album `2` probable/unverified, track `3`, total `4`, genre `6`),
+  `NowPlayingTrack` (title/artist/album/genre/track/total/raw attribute bytes,
+  stable in-memory FNV-1a `trackKey` from normalized title/artist/album/track
+  number, redacted `description`), `NowPlayingDecodeResult`, and defensive
+  `NowPlayingDecoder.decode(attributePayloads:)`. The documented/simulator
+  approximation is one `STATUS` per attribute `[attributeID, value bytes...]`
+  with UTF-8 text (cut at first NUL, trimmed) and ASCII-decimal numerics;
+  empty/short/invalid-UTF-8/NUL-only/non-numeric payloads are counted malformed
+  and skipped, unknown IDs ignored/reported, duplicate IDs keep the last valid
+  value, long values tolerated without force unwraps, and a non-empty title is
+  required for a track. `BmapRequests` adds `nowPlayingAddress = 5.6`,
+  `startNowPlaying()` (`START 5.6 [0]`), and an unused read-only
+  `getNowPlayingTitle()` probe.
+- **Session reader:** `BmapSession/NowPlaying.swift` defines typed
+  `NowPlayingFailure` (notReady/disconnected/cancelled/timeout/unsupported/
+  malformedResponse/device/protocol/unexpected/failed with mapping/retry),
+  `NowPlayingReadResult` (track optional, generation, attribute/malformed/
+  unknown/duplicate diagnostics, didCollectAttributes), and
+  `NowPlayingReader.read(using:)` sending one `START 5.6 [0]` via
+  `BmapLink.collect(... .statusStream(quietWindow:stopAfter:))`. Device
+  `ERROR Runtime` on START maps to successful empty result (`track == nil`)
+  matching "nothing playing"; silence times out; func/op/block unsupported maps
+  `.unsupported`; other errors map typed. `HeadphoneSession.readNowPlaying()`
+  wraps it in `withLink`, adds `SessionConfiguration.nowPlayingReadTimeout`
+  (default 4 s), `nowPlayingQuietWindow` (120 ms), and
+  `nowPlayingMaxAttributes` (32 stopAfter), guards shutdown/link/generation,
+  leaves the session ready on error, and constructs no writes other than the
+  `5.6` START enumeration. Real `5.6` wire layout remains hardware-unverified
+  and is documented in `docs/SMART_EQ.md`.
+- **Mapping model/store (`QuietControl/SmartEQModel.swift`):**
+  `SmartEQMappingRule` (id, optional label, enabled, normalized priority, one
+  match field `appBundleID`/`genre`/`title`/`artist`, normalized keyword,
+  `SmartEQPresetReference` built-in id/name or custom id/name) with
+  validation (trimmed non-empty keyword ≤64, label ≤64, valid preset).
+  `SmartEQNormalizer` folds case/diacritics/width/whitespace; substring matching
+  for genre/title/artist and exact normalized bundle ID for app.
+  `SmartEQMappingEvaluator` evaluates enabled rules by ascending priority,
+  declaration order, then UUID string; first match wins, and a matching rule
+  with a missing preset returns `.presetUnavailable` instead of falling through.
+  `SmartEQConfiguration` (schema v1: enabled off by default, fallback preset
+  default Flat, mappings) persists via injected `SmartEQStoring`;
+  `FileSmartEQStore` writes atomic sorted JSON to
+  `Application Support/QuietControl/smart-eq.json`, recovers missing/empty to
+  defaults, corrupt/wrong-shape/future-version to default + `storeError`, and
+  partial files by keeping valid entries, dropping/counting invalid or duplicate
+  IDs, and normalizing priorities `1...n`. Explicit test `AppModel` initializers
+  default to `InMemorySmartEQStore`. Opt-in `SmartEQDefaultMappings` supplies
+  editable suggested genre/title rules only when the user taps the button; no
+  hidden defaults are auto-applied. No track metadata is ever stored here.
+- **Controller/AppModel integration (`SmartEQController.swift`,
+  `SmartEQStatus.swift`, `AppModel.swift`/`AppModel+SmartEQ.swift`):**
+  `@Observable @MainActor SmartEQController` owns config/status/editor draft and
+  talks to `AppModel` through `SmartEQDelegate` hooks. Off by default: disabled
+  never reads or writes. Enable persists, clears in-memory track/dedupe state,
+  reads now playing when ready, debounces evaluation (1.5 s default, injectable
+  `VirtualClock`), and supersedes pending debounce on new track change. Track
+  dedupe uses the in-memory track key; repeated same-track reads do not
+  re-apply, and confirmed-profile equality skips redundant writes. Apply goes
+  through `AppModel.smartEQApplyPreset` → `.smartEQ(EQPreset)` on the existing
+  verified EQ multi-band path (fresh read, clamped device range, SETGET echo/
+  updated-profile validation, read-back/sibling checks, no manual-override mark,
+  no bypass). No-match/no-track applies the configured fallback; disabling
+  cancels read/debounce/poll tasks, clears in-memory track state, persists off,
+  and restores the configured fallback via the confirmed path when ready/EQ
+  usable/rules not owning EQ. Status phases: off/idle/unavailable/readingTrack/
+  choosingProfile/applying/tuned/noMatchFallback/manualPaused/rulesPaused/error;
+  errors are typed (metadata/presetUnavailable/fallbackUnavailable/EQ), shown in
+  the Smart EQ row with Retry/Dismiss, no automatic loop, and Smart EQ EQ
+  failures do not duplicate in the manual EQ row (manual EQ truth still
+  reconciles). Manual EQ changes cancel pending auto work and pause Smart EQ
+  until the next distinct track (`manualPaused`), without overwriting mid-track.
+  #21 rules precedence: `RuleEngine.isEQControlledByRules` is true while an
+  active rule targets EQ or a rule manual EQ override applies; `AppModel`
+  observes rule status transitions, pauses Smart EQ (`rulesPaused`) while rules
+  own EQ, and re-refreshes current track when rules release EQ. A conservative
+  injectable 8 s poll runs only while enabled + panel open + ready, with
+  cancellation on panel close/disable/lose-ready/product-change/shutdown and
+  generation/epoch guards; no aggressive polling. Current track is UI-only
+  in memory, truncated to 48 chars with full accessibility text; no raw title/
+  artist/album/genre is persisted or logged (`SmartEQStatus.description` and
+  `NowPlayingTrack.description` redact).
+- **UI presentation/views (`SmartEQPresentation.swift`, `PanelView.swift`,
+  `L10n.swift`):** `SmartEQPresentation` maps status/config/custom presets to
+  toggle/help/privacy, phase status copy + spinner, unavailable/no-match/manual/
+  rules paused identifiers (`smartEQ.toggle`, `smartEQ.status`,
+  `smartEQ.unavailable`, `smartEQ.track`, `smartEQ.matchedPreset`,
+  `smartEQ.reason`, `smartEQ.noMatch`, `smartEQ.manualPaused`,
+  `smartEQ.rulesPaused`), fallback options, Check Now, Mappings action, and
+  typed error row (`smartEQ.error`/`smartEQ.retryButton`/
+  `smartEQ.dismissButton`). `SmartEQSectionView` sits under manual EQ in
+  `SoundSectionView` (340×620 scrollable/footer preserved) with SF Symbols,
+  fallback `Picker`, and sheet `SmartEQMappingsView` (`smartEQ.mappingPanel`):
+  ordered rows (`smartEQ.mapping.row.<id>`, `toggle`, `preset`, `up`, `down`,
+  `edit`, `delete`, `state`), add/defaults/close, store error/privacy/subtitle/
+  empty, and inline editor (`smartEQ.mapping.editor`,
+  `labelField`/`fieldPicker`/`keywordField`/`presetPicker`/`enabledToggle`/
+  `saveButton`/`cancelButton`/`error` plus per-field/pre-set options). All copy
+  is localized in `L10n` + `en.lproj/Localizable.strings`; no view-local `@State`,
+  no Bluetooth/CoreAudio/network imports.
+- **Tests:** `BmapCoreTests/NowPlayingDecoderTests` (builders, shuffled/
+  malformed/NUL/UTF-8/long/duplicate/unknown/no-title, track key, redaction),
+  `BmapSessionTests/NowPlayingSessionTests` (VirtualHeadphone START quiet
+  stream, generation/wire policy/no EQ writes, Runtime/silence/unsupported,
+  scripted hostile payloads, cancellation/disconnect/shutdown/timeout recovery),
+  `QuietControlTests/SmartEQMappingTests` (priority/declaration precedence,
+  field matching/normalization, built-in/custom preset id/name resolution,
+  missing preset/no-match/template/validation/store round-trip/corrupt/partial
+  recovery/default path), `SmartEQAppModelTests` (off-default no reads/writes,
+  debounced mapped confirmed apply via FakeSession and real
+  `HeadphoneSession`+`VirtualHeadphone` end-to-end, no-match/fallback/disable
+  restore, unavailable/error/retry/no-loop, duplicate track, manual pause/next
+  track, unsupported/not-ready skips, supersede/panel-close cancellation, rules
+  precedence/resume, settings/mappings persistence/editor/validation/rollback,
+  privacy logs/file), `SmartEQPresentationTests` (phases/identifiers/truncation/
+  accessibility/matched preset+reason/no-match/fallback/unavailable/manual/rule
+  paused/error mapping/mappings rows+editor/localized catalog keys), and
+  `QuietControlSourceGuardTests` no-network/MediaRemote/AppleScript source scan.
+  **Hardware smoke remains** for the orchestrator (raw `5.6` GET/START format/
+  latency/no-track behavior on Gen 1 `0x4066` firmware `1.6.7+g6ebabd2`, AVRCP
+  track changes, audible/read-back Smart EQ mapped preset apply, disable
+  fallback restore, manual-pause-next-track); no hardware verification is
+  claimed here and issue #23 remains open/blocked/hardware-needed.
+
 ## Adding a scenario or test
 
 1. Pick a preset (`VirtualHeadphoneState.qcUltraGen1` / `qcUltraGen2` /

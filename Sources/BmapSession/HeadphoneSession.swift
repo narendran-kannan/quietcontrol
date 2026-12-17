@@ -901,6 +901,39 @@ public actor HeadphoneSession {
     }
   }
 
+  // MARK: - Now-playing metadata (QC-23)
+
+  /// Read-only `5.6` START enumeration collecting `STATUS` attribute records
+  /// with a quiet window and bounded timeout. No writes other than the `5.6`
+  /// START enumeration are sent; the session stays ready on timeout/error and
+  /// failures map to `NowPlayingFailure`. Results are guarded against shutdown,
+  /// link replacement, and generation changes.
+  public func readNowPlaying(timeout: Duration? = nil) async throws -> NowPlayingReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw NowPlayingFailure.notReady
+    }
+    let generation = currentLinkGeneration
+    let reader = NowPlayingReader(
+      connectionGeneration: generation,
+      timeout: timeout ?? configuration.nowPlayingReadTimeout,
+      quietWindow: configuration.nowPlayingQuietWindow,
+      stopAfter: configuration.nowPlayingMaxAttributes
+    )
+    do {
+      let result = try await withLink { link in
+        try await reader.read(using: link)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw NowPlayingFailure.notReady
+      }
+      return result
+    } catch {
+      throw NowPlayingFailure.map(error)
+    }
+  }
+
   // MARK: - Audio Sources read model (QC-16)
 
   /// Fast audio-sources pass: `4.4` GET + `5.1` GET (+ cached/one-time `4.9`

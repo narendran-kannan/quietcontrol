@@ -120,6 +120,74 @@ import Testing
   await model.shutdown()
 }
 
+/// Smart EQ is local-only: no network APIs, no MediaRemote/private framework,
+/// no Apple Events/ScriptingBridge helper, and no URLSession anywhere in the
+/// package source code. (QuietControlAutomation's URL opener only calls
+/// NSWorkspace on an existing URL.)
+@Test func localSmartEQAndSourcesContainNoNetworkOrMediaRemoteAccess() throws {
+  let repositoryRoot = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+  let sources = repositoryRoot.appending(path: "Sources")
+  let fileManager = FileManager.default
+  guard let enumerator = fileManager.enumerator(
+    at: sources,
+    includingPropertiesForKeys: [.isRegularFileKey],
+    options: [.skipsHiddenFiles]
+  ) else {
+    Issue.record("Could not enumerate \(sources.path())")
+    return
+  }
+  var scanned = 0
+  for case let file as URL in enumerator where file.pathExtension == "swift" {
+    let contents = try String(contentsOf: file, encoding: .utf8)
+    let code = contents
+      .split(separator: "\n", omittingEmptySubsequences: false)
+      .filter { line in
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return !trimmed.hasPrefix("//") && !trimmed.hasPrefix("*") && !trimmed.hasPrefix("/*")
+      }
+      .joined(separator: "\n")
+      .lowercased()
+    for forbidden in [
+      "urlsession", "import network", "mediaremote", "nsapplescript", "scriptingbridge",
+      "nwconnection",
+    ] {
+      #expect(
+        !code.contains(forbidden),
+        "\(file.lastPathComponent) must not contain local/network forbidden token \(forbidden)")
+    }
+    scanned += 1
+  }
+  #expect(scanned > 0)
+
+  // Smart EQ files specifically stay Foundation/SwiftUI/local only.
+  let smartEQFiles = [
+    "Sources/BmapCore/NowPlaying.swift",
+    "Sources/BmapSession/NowPlaying.swift",
+    "Sources/QuietControl/SmartEQModel.swift",
+    "Sources/QuietControl/SmartEQStatus.swift",
+    "Sources/QuietControl/SmartEQController.swift",
+    "Sources/QuietControl/SmartEQPresentation.swift",
+    "Sources/QuietControl/AppModel+SmartEQ.swift",
+  ]
+  for relativePath in smartEQFiles {
+    let contents = try String(
+      contentsOf: repositoryRoot.appending(path: relativePath), encoding: .utf8)
+    let code = contents
+      .split(separator: "\n", omittingEmptySubsequences: false)
+      .filter { line in
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return !trimmed.hasPrefix("//") && !trimmed.hasPrefix("*") && !trimmed.hasPrefix("/*")
+      }
+      .joined(separator: "\n")
+    for forbidden in ["import Network", "URLSession", "MediaRemote", "NSAppleScript"] {
+      #expect(!code.contains(forbidden), "\(relativePath) contains \(forbidden)")
+    }
+  }
+}
+
 /// The WidgetKit extension is a separate executable target that must stay
 /// independent of Bluetooth/CoreAudio/AppKit and only depend on the shared
 /// Foundation-only snapshot model in QuietControlAutomation.

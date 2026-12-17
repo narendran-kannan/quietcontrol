@@ -9,6 +9,10 @@ enum EQAdjustment: Equatable, Sendable {
   case preset(EQPreset)
   case resetFlat
   case ruleRestore([Int])
+  /// Automatic Smart EQ apply (QC-23); does not mark a manual override and its
+  /// failure is surfaced through the Smart EQ status row instead of duplicating
+  /// the manual EQ error row.
+  case smartEQ(EQPreset)
 
   /// Target values for the affected bands before device-range clamping (band
   /// values are already validated, preset/reset values are raw table values).
@@ -16,6 +20,7 @@ enum EQAdjustment: Equatable, Sendable {
     switch self {
     case .band: nil
     case .preset(let preset): preset.values
+    case .smartEQ(let preset): preset.values
     case .resetFlat: BuiltInEQPreset.flat.values
     case .ruleRestore(let values): values
     }

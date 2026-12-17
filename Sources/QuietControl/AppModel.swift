@@ -28,6 +28,7 @@ protocol HeadphoneSessionControlling: Sendable {
   func readEQ() async throws -> EQReadResult
   func setEQBand(_ band: EQBand, value: Int) async throws -> EQBandWriteResult
   func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult
+  func readNowPlaying() async throws -> NowPlayingReadResult
   func readAudioSourcesFast() async throws -> AudioSourcesFastResult
   func readHostMetadata(address: DeviceAddress) async throws -> HostMetadataReadResult
   func switchAudioSource(
@@ -122,6 +123,10 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   func applyEQ(_ targets: [EQBand: Int]) async throws -> EQApplyResult {
     try await session.applyEQ(targets)
+  }
+
+  func readNowPlaying() async throws -> NowPlayingReadResult {
+    try await session.readNowPlaying()
   }
 
   func readAudioSourcesFast() async throws -> AudioSourcesFastResult {
@@ -264,6 +269,7 @@ final class AppModel {
   @ObservationIgnored private let customPresetStore: any CustomEQPresetStoring
   @ObservationIgnored private let ruleStore: any RuleStoring
   @ObservationIgnored let ruleEngine: RuleEngine
+  @ObservationIgnored let smartEQ: SmartEQController
   @ObservationIgnored private let urlOpener: any URLOpening
   @ObservationIgnored private let terminator: @MainActor @Sendable () -> Void
   @ObservationIgnored let logURL: @Sendable (String) -> Void
@@ -333,6 +339,7 @@ final class AppModel {
   @ObservationIgnored private var immersiveProductID: UInt16?
   @ObservationIgnored private var eqProductID: UInt16?
   @ObservationIgnored private var knownProductID: UInt16?
+  @ObservationIgnored private var lastSmartEQRulesControlled = false
 
   private struct PendingURLModeIntent {
     let preset: ListeningModePreset
@@ -518,7 +525,10 @@ final class AppModel {
     hotkeyRegistrar: any HotkeyRegistering = NoopHotkeyRegistrar(),
     widgetSnapshotStore: any WidgetSnapshotStoring = NoopWidgetSnapshotStore(),
     widgetReloader: any WidgetReloading = NoopWidgetReloader(),
-    automationReadyTimeout: Duration = .seconds(8)
+    automationReadyTimeout: Duration = .seconds(8),
+    smartEQStore: any SmartEQStoring = InMemorySmartEQStore(),
+    smartEQDebounce: Duration = .milliseconds(1500),
+    smartEQPollInterval: Duration = .seconds(8)
   ) {
     self.session = session
     self.customPresetStore = customPresetStore
@@ -559,6 +569,13 @@ final class AppModel {
     self.clock = clock
     self.batteryDebounce = batteryDebounce
     self.now = now
+    self.smartEQ = SmartEQController(
+      store: smartEQStore,
+      clock: clock,
+      debounce: smartEQDebounce,
+      pollInterval: smartEQPollInterval,
+      now: now
+    )
     if let existingSnapshot = widgetSnapshotStore.load() {
       self.lastWidgetSnapshotContent = WidgetSnapshotContent(snapshot: existingSnapshot)
     } else {
@@ -588,12 +605,14 @@ final class AppModel {
     if let error = loadedRules.error {
       log(error)
     }
+    smartEQ.attach(delegate: self)
     startMirroring()
     ruleEngine.delegate = self
     ruleEngine.onChange = { [weak self] statuses, activity in
       guard let self else { return }
       self.ruleStatuses = statuses
       self.ruleActivity = activity
+      self.handleSmartEQRulesControlTransition()
     }
     ruleEngine.updateRules(rules)
     ruleEngine.start()
@@ -631,7 +650,8 @@ final class AppModel {
       hotkeyRegistrar: CarbonHotkeyRegistrar(),
       widgetSnapshotStore: FileWidgetSnapshotStore.defaultStore(),
       widgetReloader: WidgetKitWidgetReloader(),
-      automationReadyTimeout: .seconds(8)
+      automationReadyTimeout: .seconds(8),
+      smartEQStore: FileSmartEQStore.defaultStore()
     )
   }
 
@@ -724,6 +744,7 @@ final class AppModel {
           eqProductID = nil
           eqUpdateSerial &+= 1
           eqEpoch &+= 1
+          smartEQ.productDidChange()
           cancelAudioSourcesMetadataPass()
           audioSourcesStatus = .empty
           audioSourcesProductID = nil
@@ -791,6 +812,13 @@ final class AppModel {
           else { return }
           await self.refreshAudioSources()
         }
+        Task { [weak self] in
+          guard let self, !self.isQuitting, case .ready(let current) = self.state,
+            current.productID == expectedProductID,
+            self.currentConnectionGeneration == expectedGeneration
+          else { return }
+          self.smartEQ.sessionDidBecomeReady(generation: expectedGeneration)
+        }
       }
       if sameReadyConnection && !productChanged {
         immersiveAudioStatus = immersiveAudioStatus.updatingCapabilities(
@@ -842,6 +870,7 @@ final class AppModel {
       audioSourceSwitchStatus = AudioSourceSwitchStatus(routingCapability: .unknown)
       cancelPairingWork()
       cancelMacAudioRecoveryWork()
+      smartEQ.sessionDidLoseReady()
       // Clear a queued URL intent if a ready connection dropped or the
       // session ended in an unavailable/failed state. A pending intent queued
       // while idle/connecting/reconnecting (launch-by-URL) survives until the
@@ -2318,6 +2347,96 @@ final class AppModel {
     await performEQOperation(.resetFlat, targets: targets)
   }
 
+  // MARK: Smart EQ confirmed EQ bridge (QC-23)
+
+  /// Applies a Smart EQ preset through the same verified EQ/multi-band path as
+  /// manual presets, without marking a rules-manual override or Smart EQ manual
+  /// pause. Returns a typed outcome so the controller can show errors/retry
+  /// without looping or bypassing confirmation.
+  func smartEQApplyPreset(_ preset: EQPreset) async -> SmartEQApplyOutcome {
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    guard !eqStatus.isUnsupported else { return .unsupported }
+    if isRefreshingEQ || eqRefreshInFlight || eqStatus.isApplying
+      || activeEQOperationToken != nil
+    {
+      return .busy
+    }
+    guard !eqStatus.isStale, eqStatus.failure == nil, let profile = eqStatus.profile else {
+      return .skippedNotReady
+    }
+    let targets = EQPresetLogic.clampedTargets(values: preset.values, profile: profile)
+    if targetsSatisfied(targets, by: profile) {
+      return .alreadySatisfied
+    }
+    await performEQOperation(.smartEQ(preset), targets: targets, marksManualOverride: false)
+    if let failure = eqStatus.setFailure?.failure {
+      return failure.isUnsupported ? .unsupported : .failed(failure)
+    }
+    guard !isQuitting, case .ready = state else { return .skippedNotReady }
+    if let updated = eqStatus.profile, targetsSatisfied(targets, by: updated),
+      !eqStatus.isApplying
+    {
+      return .applied
+    }
+    if eqStatus.isUnsupported { return .unsupported }
+    return .failed(.failed("Smart EQ preset was not confirmed"))
+  }
+
+  func smartEQIsEQSupported() -> Bool {
+    guard !isQuitting, case .ready = state else { return false }
+    return !eqStatus.isUnsupported
+  }
+
+  func smartEQReadNowPlaying() async throws -> NowPlayingReadResult {
+    try await session.readNowPlaying()
+  }
+
+  func smartEQIsDeviceReady() -> Bool {
+    !isQuitting && isReady
+  }
+
+  func smartEQIsEQControlledByRules() -> Bool {
+    ruleEngine.isEQControlledByRules
+  }
+
+  func smartEQConfirmedEQProfile() -> EQProfile? {
+    guard !isQuitting, isReady, !eqStatus.isStale, eqStatus.failure == nil,
+      !eqStatus.isUnsupported
+    else { return nil }
+    return eqStatus.profile
+  }
+
+  func smartEQCustomPresets() -> [CustomEQPreset] {
+    customEQPresets
+  }
+
+  func smartEQAppBundleID() -> String? {
+    nil
+  }
+
+  func smartEQIsEQStateUsable() -> Bool {
+    guard !isQuitting, case .ready = state else { return false }
+    guard !isRefreshingEQ, !eqRefreshInFlight, !eqStatus.isApplying,
+      activeEQOperationToken == nil
+    else { return false }
+    guard !eqStatus.isUnsupported, !eqStatus.isStale, eqStatus.failure == nil,
+      eqStatus.profile != nil
+    else { return false }
+    return true
+  }
+
+  private func handleSmartEQRulesControlTransition() {
+    let controlled = ruleEngine.isEQControlledByRules
+    guard controlled != lastSmartEQRulesControlled else { return }
+    lastSmartEQRulesControlled = controlled
+    guard smartEQ.configuration.enabled else { return }
+    if controlled {
+      smartEQ.rulesControlBegan()
+    } else {
+      smartEQ.rulesControlEnded()
+    }
+  }
+
   private func performEQOperation(
     _ operation: EQAdjustment,
     targets: [EQBand: Int],
@@ -2331,6 +2450,7 @@ final class AppModel {
 
     if marksManualOverride {
       ruleEngine.handleManualOverride(.eq)
+      smartEQ.noteManualEQChange()
     }
     let token = UUID()
     activeEQOperationToken = token
@@ -2398,7 +2518,7 @@ final class AppModel {
           return
         }
         confirmedProfile = result.profileAfter
-      case .preset, .resetFlat, .ruleRestore:
+      case .preset, .resetFlat, .ruleRestore, .smartEQ:
         let result = try await session.applyEQ(targets)
         guard activeEQOperationToken == token, !isQuitting,
           case .ready(let current) = state,
@@ -2544,6 +2664,13 @@ final class AppModel {
           return
         }
         await setEQPreset(preset)
+      case .smartEQ(let preset):
+        let targets = EQPresetLogic.clampedTargets(values: preset.values, profile: profile)
+        if targetsSatisfied(targets, by: profile) {
+          dismissEQError()
+          return
+        }
+        await performEQOperation(.smartEQ(preset), targets: targets, marksManualOverride: false)
       case .resetFlat:
         let targets = EQPresetLogic.clampedTargets(
           values: BuiltInEQPreset.flat.values, profile: profile)
@@ -3178,6 +3305,7 @@ final class AppModel {
     if case .ready = state {
       scheduleDebouncedPanelRefresh()
     }
+    smartEQ.panelDidOpen()
     await refreshMacAudio()
   }
 
@@ -3190,6 +3318,7 @@ final class AppModel {
     panelOpen = false
     cancelDebouncedPanelRefresh()
     cancelAudioSourcesMetadataPass()
+    smartEQ.panelDidClose()
     // Stop CoreAudio change observation while closed; a bounded Mac audio
     // recovery check may continue and is shown when the panel reopens.
     stopObservingMacAudio()
@@ -3236,6 +3365,7 @@ final class AppModel {
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    smartEQ.sessionDidLoseReady()
     syncRuleContext()
     ruleEngine.handle(.headphonesConnectedChanged(false))
     ruleEngine.handle(.deviceReadyChanged(false))
@@ -3268,6 +3398,7 @@ final class AppModel {
     audioSourcesStatus = audioSourcesStatus.markedStale(failure: .notReady)
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    smartEQ.sessionDidLoseReady()
     syncRuleContext()
     ruleEngine.handle(.headphonesConnectedChanged(false))
     ruleEngine.handle(.deviceReadyChanged(false))
@@ -3321,6 +3452,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    smartEQ.shutdown()
     hotkeyManager.unregisterAll()
     ruleEngine.stop()
     await session.shutdown()
@@ -3346,6 +3478,7 @@ final class AppModel {
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
+    smartEQ.shutdown()
     hotkeyManager.unregisterAll()
     ruleEngine.stop()
     await session.shutdown()

@@ -945,6 +945,10 @@ struct SoundSectionView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(error.accessibilityIdentifier)
       }
+
+      Divider()
+
+      SmartEQSectionView(model: model)
     }
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,6 +967,624 @@ struct SoundSectionView: View {
     ) {
       SaveEQPresetSheet(model: model)
     }
+  }
+}
+
+/// Smart EQ subsection inside Sound: enable toggle (off by default), status/
+/// phase spinner, truncated current-track line with full accessibility copy,
+/// matched preset/reason, no-match fallback copy + compact picker, manual/rule
+/// paused notes, inline Retry/Dismiss error row, Check Now, and Mappings sheet
+/// access. All state lives in `AppModel`/`SmartEQController`.
+private struct SmartEQSectionView: View {
+  let model: AppModel
+
+  var body: some View {
+    let presentation = model.smartEQPresentation
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Image(systemName: "music.note.list")
+          .font(.caption)
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.callout.weight(.semibold))
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Button {
+          Task { await model.refreshSmartEQNowPlaying() }
+        } label: {
+          HStack(spacing: 3) {
+            if presentation.refreshAction.showsProgress {
+              ProgressView()
+                .controlSize(.mini)
+                .accessibilityHidden(true)
+            } else {
+              Image(systemName: presentation.refreshAction.systemImage)
+                .accessibilityHidden(true)
+            }
+            Text(presentation.refreshAction.title)
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.refreshAction.isEnabled)
+        .help(presentation.refreshAction.help)
+        .accessibilityLabel(Text(presentation.refreshAction.title))
+        .accessibilityHint(Text(presentation.refreshAction.help))
+        .accessibilityIdentifier(presentation.refreshAction.accessibilityIdentifier)
+      }
+
+      Toggle(
+        isOn: Binding(
+          get: { model.smartEQPresentation.isEnabled },
+          set: { newValue in
+            Task { await model.setSmartEQEnabled(newValue) }
+          }
+        )
+      ) {
+        Text(presentation.toggleTitle)
+          .font(.caption)
+      }
+      .toggleStyle(.switch)
+      .controlSize(.mini)
+      .disabled(!presentation.isToggleEnabled)
+      .help(presentation.toggleHelp)
+      .accessibilityLabel(Text(presentation.toggleTitle))
+      .accessibilityHint(Text(presentation.toggleHelp))
+      .accessibilityIdentifier(presentation.toggleIdentifier)
+
+      Text(presentation.privacyNote)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+
+      HStack(spacing: 5) {
+        if presentation.showsProgress {
+          ProgressView()
+            .controlSize(.mini)
+            .accessibilityHidden(true)
+        } else if presentation.isUnavailable || presentation.error != nil {
+          Image(systemName: "exclamationmark.triangle")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+        Text(presentation.statusText)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(presentation.statusIdentifier)
+      }
+
+      if let trackText = presentation.trackText {
+        Text(trackText)
+          .font(.caption.weight(.medium))
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .accessibilityLabel(Text(presentation.trackAccessibilityText ?? trackText))
+          .accessibilityIdentifier(presentation.trackIdentifier)
+      }
+
+      if let matchedPresetText = presentation.matchedPresetText {
+        Text(matchedPresetText)
+          .font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(presentation.matchedPresetIdentifier)
+      }
+
+      if let reasonText = presentation.reasonText {
+        Text(reasonText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(presentation.reasonIdentifier)
+      }
+
+      if let noMatchText = presentation.noMatchText {
+        Text(noMatchText)
+          .font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("smartEQ.noMatch")
+      }
+
+      if let manualPausedText = presentation.manualPausedText {
+        Text(manualPausedText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("smartEQ.manualPaused")
+      }
+
+      if let rulesPausedText = presentation.rulesPausedText {
+        Text(rulesPausedText)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("smartEQ.rulesPaused")
+      }
+
+      HStack(spacing: 8) {
+        Text(presentation.fallbackTitle)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+        Picker(
+          presentation.fallbackTitle,
+          selection: Binding(
+            get: {
+              model.smartEQPresentation.fallbackOptions.first(where: \.isSelected)?.id ?? ""
+            },
+            set: { newID in
+              guard
+                let option = model.smartEQPresentation.fallbackOptions.first(where: {
+                  $0.id == newID
+                })
+              else { return }
+              model.setSmartEQFallbackPreset(option.reference)
+            }
+          )
+        ) {
+          ForEach(presentation.fallbackOptions, id: \.id) { option in
+            Text(option.title).tag(option.id)
+          }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .controlSize(.mini)
+        .font(.caption2)
+        .help(presentation.fallbackHelp)
+        .accessibilityLabel(Text(presentation.fallbackTitle))
+        .accessibilityHint(Text(presentation.fallbackHelp))
+        .accessibilityIdentifier(presentation.fallbackPickerIdentifier)
+
+        Spacer(minLength: 4)
+
+        Button {
+          model.showSmartEQMappings()
+        } label: {
+          Label(presentation.mappingsAction.title, systemImage: presentation.mappingsAction.systemImage)
+            .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .font(.caption)
+        .disabled(!presentation.mappingsAction.isEnabled)
+        .help(presentation.mappingsAction.help)
+        .accessibilityLabel(Text(presentation.mappingsAction.title))
+        .accessibilityHint(Text(presentation.mappingsAction.help))
+        .accessibilityIdentifier(presentation.mappingsAction.accessibilityIdentifier)
+      }
+
+      if let error = presentation.error {
+        VStack(alignment: .leading, spacing: 5) {
+          HStack(alignment: .top, spacing: 5) {
+            Image(systemName: "exclamationmark.triangle")
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(error.message)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("smartEQ.errorMessage")
+              if let detail = error.detail {
+                Text(detail)
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+            }
+          }
+          HStack(spacing: 8) {
+            if error.showsRetry {
+              Button {
+                Task { await model.retrySmartEQ() }
+              } label: {
+                Text(error.retryTitle).lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .disabled(!error.isRetryEnabled)
+              .help(error.retryHelp)
+              .accessibilityLabel(Text(error.retryTitle))
+              .accessibilityHint(Text(error.retryHelp))
+              .accessibilityIdentifier(error.retryIdentifier)
+            }
+            if error.showsDismiss {
+              Button {
+                model.dismissSmartEQError()
+              } label: {
+                Text(error.dismissTitle).lineLimit(1)
+              }
+              .buttonStyle(.borderless)
+              .controlSize(.small)
+              .font(.caption)
+              .help(error.dismissHelp)
+              .accessibilityLabel(Text(error.dismissTitle))
+              .accessibilityHint(Text(error.dismissHelp))
+              .accessibilityIdentifier(error.dismissIdentifier)
+            }
+          }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(error.accessibilityIdentifier)
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.03),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
+    .sheet(
+      isPresented: Binding(
+        get: { model.isSmartEQShowingMappings },
+        set: { model.setSmartEQMappingsPresented($0) }
+      )
+    ) {
+      SmartEQMappingsView(model: model)
+    }
+  }
+}
+
+/// Local Smart EQ mappings sheet: ordered rows with enable/priority/edit/delete,
+/// Add Mapping, opt-in Add Suggested Rules, and inline editor. All copy is
+/// localized and no raw track metadata is shown or stored here.
+private struct SmartEQMappingsView: View {
+  let model: AppModel
+
+  var body: some View {
+    let presentation = model.smartEQMappingsPresentation
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Image(systemName: "music.note.list")
+          .accessibilityHidden(true)
+        Text(presentation.title)
+          .font(.headline)
+        Spacer(minLength: 4)
+        Button(presentation.closeAction.title) {
+          if presentation.editor != nil {
+            model.cancelSmartEQMappingEditor()
+          } else {
+            model.dismissSmartEQMappings()
+          }
+        }
+        .help(presentation.closeAction.help)
+        .accessibilityLabel(Text(presentation.closeAction.title))
+        .accessibilityHint(Text(presentation.closeAction.help))
+        .accessibilityIdentifier(presentation.closeAction.accessibilityIdentifier)
+      }
+
+      Text(presentation.subtitle)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier(presentation.subtitleIdentifier)
+
+      Text(presentation.privacyNote)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier(presentation.privacyIdentifier)
+
+      if let storeError = presentation.storeErrorText {
+        Text(storeError)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("smartEQ.mapping.storeError")
+      }
+
+      if let editor = presentation.editor {
+        mappingEditor(editor)
+      } else {
+        HStack(spacing: 8) {
+          Button {
+            model.presentNewSmartEQMappingEditor()
+          } label: {
+            Label(presentation.addAction.title, systemImage: presentation.addAction.systemImage)
+              .lineLimit(1)
+          }
+          .buttonStyle(.borderless)
+          .controlSize(.small)
+          .font(.caption)
+          .disabled(!presentation.addAction.isEnabled)
+          .help(presentation.addAction.help)
+          .accessibilityLabel(Text(presentation.addAction.title))
+          .accessibilityHint(Text(presentation.addAction.help))
+          .accessibilityIdentifier(presentation.addAction.accessibilityIdentifier)
+
+          Button {
+            model.addSuggestedSmartEQMappings()
+          } label: {
+            Label(presentation.defaultsAction.title, systemImage: presentation.defaultsAction.systemImage)
+              .lineLimit(1)
+          }
+          .buttonStyle(.borderless)
+          .controlSize(.small)
+          .font(.caption)
+          .disabled(!presentation.defaultsAction.isEnabled)
+          .help(presentation.defaultsAction.help)
+          .accessibilityLabel(Text(presentation.defaultsAction.title))
+          .accessibilityHint(Text(presentation.defaultsAction.help))
+          .accessibilityIdentifier(presentation.defaultsAction.accessibilityIdentifier)
+        }
+
+        if presentation.rows.isEmpty {
+          Text(presentation.emptyText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(presentation.emptyIdentifier)
+        } else {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+              ForEach(presentation.rows, id: \.id) { row in
+                mappingRow(row)
+              }
+            }
+            .padding(.trailing, 2)
+          }
+        }
+      }
+    }
+    .padding(14)
+    .frame(width: 430, height: 560)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(presentation.accessibilityLabel))
+    .accessibilityIdentifier(presentation.accessibilityIdentifier)
+  }
+
+  private func mappingRow(_ row: SmartEQMappingRowPresentation) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 6) {
+        Toggle(
+          isOn: Binding(
+            get: { row.isEnabled },
+            set: { newValue in
+              model.setSmartEQMappingEnabled(id: row.id, enabled: newValue)
+            }
+          )
+        ) {
+          Text(row.title)
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .accessibilityLabel(Text(row.toggleAccessibilityLabel))
+        .accessibilityIdentifier(row.toggleIdentifier)
+
+        Spacer(minLength: 4)
+
+        Button {
+          model.moveSmartEQMappingUp(id: row.id)
+        } label: {
+          Image(systemName: row.upAction.systemImage)
+            .font(.caption2)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.mini)
+        .disabled(!row.upAction.isEnabled)
+        .help(row.upAction.help)
+        .accessibilityLabel(Text(row.upAction.title))
+        .accessibilityHint(Text(row.upAction.help))
+        .accessibilityIdentifier(row.upAction.accessibilityIdentifier)
+
+        Button {
+          model.moveSmartEQMappingDown(id: row.id)
+        } label: {
+          Image(systemName: row.downAction.systemImage)
+            .font(.caption2)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.mini)
+        .disabled(!row.downAction.isEnabled)
+        .help(row.downAction.help)
+        .accessibilityLabel(Text(row.downAction.title))
+        .accessibilityHint(Text(row.downAction.help))
+        .accessibilityIdentifier(row.downAction.accessibilityIdentifier)
+
+        Button {
+          model.presentSmartEQMappingEditor(id: row.id)
+        } label: {
+          Image(systemName: row.editAction.systemImage)
+            .font(.caption2)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.mini)
+        .disabled(!row.editAction.isEnabled)
+        .help(row.editAction.help)
+        .accessibilityLabel(Text(row.editAction.title))
+        .accessibilityHint(Text(row.editAction.help))
+        .accessibilityIdentifier(row.editAction.accessibilityIdentifier)
+
+        Button {
+          model.deleteSmartEQMapping(id: row.id)
+        } label: {
+          Image(systemName: row.deleteAction.systemImage)
+            .font(.caption2)
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.mini)
+        .disabled(!row.deleteAction.isEnabled)
+        .help(row.deleteAction.help)
+        .accessibilityLabel(Text(row.deleteAction.title))
+        .accessibilityHint(Text(row.deleteAction.help))
+        .accessibilityIdentifier(row.deleteAction.accessibilityIdentifier)
+      }
+
+      HStack(spacing: 6) {
+        Text(row.detail)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 4)
+        Text(row.presetTitle)
+          .font(.caption2.weight(.medium))
+          .lineLimit(1)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(row.presetIdentifier)
+      }
+      Text(row.enabledText)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("smartEQ.mapping.state.\(row.id.uuidString)")
+    }
+    .padding(7)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.primary.opacity(0.04),
+      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(row.rowAccessibilityLabel))
+    .accessibilityIdentifier(row.rowIdentifier)
+  }
+
+  private func mappingEditor(_ editor: SmartEQMappingEditorPresentation) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(editor.title)
+          .font(.callout.weight(.semibold))
+
+        Text(L10n.smartEQMappingEditorLabelLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        TextField(
+          L10n.smartEQMappingEditorLabelPlaceholder,
+          text: Binding(
+            get: { model.smartEQMappingsPresentation.editor?.label ?? "" },
+            set: { model.setSmartEQMappingEditorLabel($0) }
+          )
+        )
+        .textFieldStyle(.roundedBorder)
+        .accessibilityIdentifier(editor.labelFieldIdentifier)
+
+        Text(L10n.smartEQMappingEditorFieldLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        Picker(
+          L10n.smartEQMappingEditorFieldLabel,
+          selection: Binding(
+            get: { model.smartEQMappingsPresentation.editor?.field ?? editor.field },
+            set: { model.setSmartEQMappingEditorField($0) }
+          )
+        ) {
+          ForEach(editor.fieldOptions, id: \.id) { option in
+            Text(option.title).tag(option.field)
+          }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .accessibilityLabel(Text(L10n.smartEQMappingEditorFieldLabel))
+        .accessibilityIdentifier(editor.fieldPickerIdentifier)
+
+        Text(L10n.smartEQMappingEditorKeywordLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        TextField(
+          L10n.smartEQMappingEditorKeywordPlaceholder,
+          text: Binding(
+            get: { model.smartEQMappingsPresentation.editor?.keyword ?? "" },
+            set: { model.setSmartEQMappingEditorKeyword($0) }
+          )
+        )
+        .textFieldStyle(.roundedBorder)
+        .accessibilityIdentifier(editor.keywordFieldIdentifier)
+
+        Text(L10n.smartEQMappingEditorPresetLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        Picker(
+          L10n.smartEQMappingEditorPresetLabel,
+          selection: Binding(
+            get: {
+              model.smartEQMappingsPresentation.editor?.presetOptions.first(where: \.isSelected)?.id
+                ?? ""
+            },
+            set: { newID in
+              guard
+                let option = model.smartEQMappingsPresentation.editor?.presetOptions.first(where: {
+                  $0.id == newID
+                })
+              else { return }
+              model.setSmartEQMappingEditorPreset(option.reference)
+            }
+          )
+        ) {
+          ForEach(editor.presetOptions, id: \.id) { option in
+            Text(option.title).tag(option.id)
+          }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .accessibilityLabel(Text(L10n.smartEQMappingEditorPresetLabel))
+        .accessibilityIdentifier(editor.presetPickerIdentifier)
+
+        Toggle(
+          isOn: Binding(
+            get: { model.smartEQMappingsPresentation.editor?.isEnabled ?? true },
+            set: { model.setSmartEQMappingEditorEnabled($0) }
+          )
+        ) {
+          Text(L10n.smartEQMappingEditorEnabledLabel)
+            .font(.caption)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .accessibilityIdentifier(editor.enabledToggleIdentifier)
+
+        if let errorText = editor.errorText {
+          Text(errorText)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(editor.errorIdentifier)
+        }
+
+        HStack(spacing: 8) {
+          Spacer()
+          Button(editor.cancelAction.title) {
+            model.cancelSmartEQMappingEditor()
+          }
+          .disabled(!editor.cancelAction.isEnabled)
+          .help(editor.cancelAction.help)
+          .accessibilityLabel(Text(editor.cancelAction.title))
+          .accessibilityHint(Text(editor.cancelAction.help))
+          .accessibilityIdentifier(editor.cancelAction.accessibilityIdentifier)
+
+          Button(editor.saveAction.title) {
+            model.saveSmartEQMappingEditor()
+          }
+          .keyboardShortcut(.defaultAction)
+          .disabled(!editor.saveAction.isEnabled)
+          .help(editor.saveAction.help)
+          .accessibilityLabel(Text(editor.saveAction.title))
+          .accessibilityHint(Text(editor.saveAction.help))
+          .accessibilityIdentifier(editor.saveAction.accessibilityIdentifier)
+        }
+      }
+      .padding(.trailing, 2)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(editor.editorIdentifier)
   }
 }
 

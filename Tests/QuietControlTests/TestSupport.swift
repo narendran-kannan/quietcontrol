@@ -244,6 +244,11 @@ enum FakeEQApplyOutcome: Sendable {
   case failure(EQFailure)
 }
 
+enum FakeNowPlayingOutcome: Sendable {
+  case success(NowPlayingReadResult)
+  case failure(NowPlayingFailure)
+}
+
 enum FakeAudioSourcesFastOutcome: Sendable {
   case success(AudioSourcesFastResult)
   case failure(AudioSourcesFailure)
@@ -353,6 +358,9 @@ actor FakeSession: HeadphoneSessionControlling {
   private var pendingEQApplies: [CheckedContinuation<EQApplyResult, Error>] = []
   private var eqApplyTargetsStorage: [[EQBand: Int]] = []
   private var currentEQProfile: EQProfile = makeEQProfile()
+  private var nowPlayingOutcomes: [FakeNowPlayingOutcome] = []
+  private var manualNowPlayingReads = false
+  private var pendingNowPlayingReads: [CheckedContinuation<NowPlayingReadResult, Error>] = []
   private var audioSourcesFastOutcomes: [FakeAudioSourcesFastOutcome] = []
   private var manualAudioSourcesFast = false
   private var pendingAudioSourcesFast:
@@ -1052,6 +1060,55 @@ actor FakeSession: HeadphoneSessionControlling {
 
   func eqApplyTargets() -> [[EQBand: Int]] {
     eqApplyTargetsStorage
+  }
+
+  // MARK: Now playing (QC-23)
+
+  func readNowPlaying() async throws -> NowPlayingReadResult {
+    callLog.append("readNowPlaying")
+    if !nowPlayingOutcomes.isEmpty {
+      let outcome = nowPlayingOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualNowPlayingReads {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingNowPlayingReads.append(continuation)
+      }
+    }
+    return NowPlayingReadResult(
+      track: nil,
+      connectionGeneration: currentSnapshot.connectionGeneration
+    )
+  }
+
+  func enqueueNowPlayingOutcome(_ outcome: FakeNowPlayingOutcome) {
+    nowPlayingOutcomes.append(outcome)
+  }
+
+  func setNowPlayingReadsManual(_ manual: Bool) {
+    manualNowPlayingReads = manual
+  }
+
+  func pendingNowPlayingReadCount() -> Int {
+    pendingNowPlayingReads.count
+  }
+
+  @discardableResult
+  func resolveNextPendingNowPlayingRead(_ outcome: FakeNowPlayingOutcome) -> Bool {
+    guard !pendingNowPlayingReads.isEmpty else { return false }
+    let continuation = pendingNowPlayingReads.removeFirst()
+    switch outcome {
+    case .success(let result):
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
   }
 
   // MARK: Audio Sources (QC-16)
@@ -1760,6 +1817,7 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
+    finishPendingNowPlayingWork()
     finishPendingAudioSourcesWork()
     finishPendingPairingWork()
     continuation.finish()
@@ -1805,6 +1863,7 @@ actor FakeSession: HeadphoneSessionControlling {
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
+    finishPendingNowPlayingWork()
     finishPendingAudioSourcesWork()
     finishPendingPairingWork()
     continuation.finish()
@@ -1812,6 +1871,14 @@ actor FakeSession: HeadphoneSessionControlling {
     modeContinuation.finish()
     audioSourceSwitchContinuation.finish()
     pairingContinuation.finish()
+  }
+
+  private func finishPendingNowPlayingWork() {
+    let reads = pendingNowPlayingReads
+    pendingNowPlayingReads.removeAll()
+    for continuation in reads {
+      continuation.resume(throwing: NowPlayingFailure.cancelled)
+    }
   }
 
   private func finishPendingPairingWork() {

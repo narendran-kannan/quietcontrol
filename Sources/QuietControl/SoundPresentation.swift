@@ -237,6 +237,10 @@ struct SoundPresentation: Equatable, Sendable {
 
     let error: SoundErrorPresentation? = {
       if let setFailure = status.setFailure {
+        if case .smartEQ = setFailure.operation {
+          // Smart EQ failures render in the Smart EQ status/error row (QC-23).
+          return nil
+        }
         let message = message(for: setFailure.failure)
         let targetTitle = operationTitle(setFailure.operation)
         let reason = failureDescription(setFailure.failure)
@@ -369,6 +373,8 @@ struct SoundPresentation: Equatable, Sendable {
     case .band(let band, let value):
       return "\(bandTitle(band)) \(EQValueFormatter.format(value))"
     case .preset(let preset):
+      return preset.displayName
+    case .smartEQ(let preset):
       return preset.displayName
     case .resetFlat:
       return L10n.eqPresetFlat

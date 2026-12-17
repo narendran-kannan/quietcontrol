@@ -27,6 +27,9 @@ public enum BmapRequests {
   /// it or send it.
   public static let audioSourcesMetadataAddress = BmapAddress(block: 4, function: 14)
   public static let activeSourceAddress = BmapAddress(block: 5, function: 1)
+  /// AudioManagement `5.6` now-playing metadata (QC-23; wire layout is an
+  /// unverified simulator approximation — see `docs/SMART_EQ.md`).
+  public static let nowPlayingAddress = BmapAddress(block: 5, function: 6)
   public static let spatialGen1Address = BmapAddress(block: 5, function: 15)
   public static let currentModeAddress = BmapAddress(block: 31, function: 3)
   public static let modeConfigAddress = BmapAddress(block: 31, function: 6)
@@ -111,6 +114,24 @@ public enum BmapRequests {
 
   public static func getActiveSource() -> BmapPacket {
     get(activeSourceAddress)
+  }
+
+  /// `5.6` GET fallback title probe (unused by the app by default; the
+  /// simulator returns the title attribute for this synthetic layout).
+  public static func getNowPlayingTitle() -> BmapPacket {
+    get(nowPlayingAddress)
+  }
+
+  /// `5.6` START `[0]` read-only enumeration request. The device answers with
+  /// a stream of `STATUS` attribute records (or `ERROR Runtime` when nothing is
+  /// playing on firmware that models that way).
+  public static func startNowPlaying() -> BmapPacket {
+    BmapPacket(
+      block: nowPlayingAddress.block,
+      function: nowPlayingAddress.function,
+      operator: .start,
+      payload: [0]
+    )
   }
 
   /// Read-only `4.14` probe request for manual hardware investigation only.
