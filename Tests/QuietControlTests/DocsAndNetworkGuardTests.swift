@@ -109,13 +109,26 @@ import Testing
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md",
     "LICENSE",
     "docs/BMAP.md",
     "docs/HARDWARE_TESTING.md",
     "docs/COOKBOOK.md",
     "docs/ARCHITECTURE.md",
     "docs/hardware-notes.md",
+    "docs/RELEASING.md",
+    "docs/VERIFYING_RELEASES.md",
+    "docs/adr/0002-omit-sparkle-for-v1.md",
+    "docs/release-notes/v1.0.0.md",
+    "packaging/homebrew/quietcontrol.rb",
+    "packaging/homebrew/README.md",
+    "scripts/bundle.sh",
+    "scripts/check-imports.sh",
     "scripts/check-no-network.sh",
+    "scripts/package-release.sh",
+    "scripts/verify-release.sh",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
     ".github/ISSUE_TEMPLATE/bug-report.md",
     ".github/ISSUE_TEMPLATE/hardware-report.md",
     ".github/ISSUE_TEMPLATE/feature-request.md",
@@ -134,8 +147,16 @@ import Testing
   for link in [
     "docs/BMAP.md", "docs/HARDWARE_TESTING.md", "PRIVACY.md", "SECURITY.md",
     "CONTRIBUTING.md", "docs/COOKBOOK.md", "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md", "docs/RELEASING.md", "docs/VERIFYING_RELEASES.md",
+    "docs/adr/0002-omit-sparkle-for-v1.md", "packaging/homebrew/README.md",
   ] {
     #expect(readme.contains(link), "README.md should link \(link)")
+  }
+  for token in [
+    "been tagged or published", "Open Anyway", "tccutil",
+    "Application Support/QuietControl", "Homebrew", "notarized",
+  ] {
+    #expect(readme.contains(token), "README.md should document release/install detail \(token)")
   }
 
   let bmap = try #require(contentsByPath["docs/BMAP.md"])
@@ -177,5 +198,102 @@ import Testing
     "RFCOMM", "Smart EQ", "Mac audio", "Earbuds", "Quiet", "Flat",
   ] {
     #expect(hardware.lowercased().contains(token.lowercased()), "HARDWARE_TESTING.md should mention \(token)")
+  }
+
+  // QC-26: release/packaging scripts, docs, workflow, ADR, and Homebrew template
+  // must stay present and preserve the no-secret/no-network/signing guardrails.
+  let bundleScript = try #require(contentsByPath["scripts/bundle.sh"])
+  for token in [
+    "--arch", "universal", "lipo -create", "lipo -archs", "COPYFILE_DISABLE=1",
+    "SOURCE_DATE_EPOCH", "NSHumanReadableCopyright", "CFBundleShortVersionString",
+    "quietcontrol", "http://www.apple.com/DTDs/PropertyList-1.0.dtd",
+  ] {
+    #expect(bundleScript.contains(token), "bundle.sh should contain \(token)")
+  }
+
+  let packageScript = try #require(contentsByPath["scripts/package-release.sh"])
+  for token in [
+    "hdiutil create", "ditto -c -k", "SHA256SUMS", "shasum -a 256 -c",
+    "notarytool submit", "stapler staple", "stapler validate", "spctl -a -vv",
+    "NOTARYTOOL_KEYCHAIN_PROFILE", "NOTARYTOOL_KEY_ID", "NOTARYTOOL_APPLE_ID",
+    "NOT notarized", "partial notary", "Developer ID Application",
+  ] {
+    #expect(packageScript.contains(token), "package-release.sh should contain \(token)")
+  }
+
+  let verifyScript = try #require(contentsByPath["scripts/verify-release.sh"])
+  for token in [
+    "hdiutil attach", "hdiutil detach", "lipo -archs", "codesign --verify",
+    "shasum -a 256 -c", "stapler validate", "--expect-notarized",
+  ] {
+    #expect(verifyScript.contains(token), "verify-release.sh should contain \(token)")
+  }
+
+  let releaseWorkflow = try #require(contentsByPath[".github/workflows/release.yml"])
+  for token in [
+    "tags:", "\"v*\"", "workflow_dispatch", "contents: read", "contents: write",
+    "environment: release", "package-release.sh", "verify-release.sh",
+    "swift test", "check-no-network.sh", "lint-no-proprietary.sh",
+    "actions/upload-artifact", "gh release create", "if: always()",
+    "security delete-keychain", "base64 -D", "NOTARYTOOL_KEY_P8_BASE64",
+    "publish:", "default: false",
+  ] {
+    #expect(releaseWorkflow.contains(token), "release.yml should contain \(token)")
+  }
+  for token in [
+    "-----BEGIN", "ghp_", "github_pat_", "AKIA", "sk-", "BEGIN PRIVATE KEY",
+  ] {
+    #expect(!releaseWorkflow.contains(token), "release.yml must not contain hardcoded secret material (\(token))")
+  }
+  #expect(releaseWorkflow.contains("secrets."), "release.yml should source optional credentials from GitHub secrets")
+
+  let changelog = try #require(contentsByPath["CHANGELOG.md"])
+  for token in [
+    "[Unreleased]", "[1.0.0]", "0x4066", "0x4082", "0x4062", "1.6.7+g6ebabd2",
+    "Draft", "not yet released", "#22", "#23", "Hardware-unverified", "Sparkle",
+  ] {
+    #expect(changelog.contains(token), "CHANGELOG.md should mention \(token)")
+  }
+
+  let adr0002 = try #require(contentsByPath["docs/adr/0002-omit-sparkle-for-v1.md"])
+  let excludedLegacyName = ["ANC", "Buddy"].joined()
+  for token in [
+    "Sparkle", "EdDSA", "appcast", excludedLegacyName,
+    "io.github.narendran-kannan.quietcontrol", "GitHub Releases", "Homebrew",
+  ] {
+    #expect(adr0002.contains(token), "ADR 0002 should mention \(token)")
+  }
+
+  let releasing = try #require(contentsByPath["docs/RELEASING.md"])
+  for token in [
+    "Developer ID", "notarytool", "stapler", "vX.Y.Z", "Homebrew",
+    "environment", "MACOS_CERTIFICATE_P12_BASE64", "NOTARYTOOL_KEY_ID",
+    "partial", "notarized", "reproducibility", "rollback",
+  ] {
+    #expect(releasing.lowercased().contains(token.lowercased()), "RELEASING.md should mention \(token)")
+  }
+
+  let verifying = try #require(contentsByPath["docs/VERIFYING_RELEASES.md"])
+  for token in [
+    "shasum -a 256 -c", "lipo -archs", "plutil -lint", "codesign --verify",
+    "stapler validate", "spctl -a -vv", "Open Anyway", "quarantine", "tccutil",
+    "clean-Mac", "Reproducibility limitations",
+  ] {
+    #expect(verifying.lowercased().contains(token.lowercased()), "VERIFYING_RELEASES.md should mention \(token)")
+  }
+
+  let cask = try #require(contentsByPath["packaging/homebrew/quietcontrol.rb"])
+  for token in [
+    "TEMPLATE ONLY", "REPLACE_WITH_DMG_SHA256", "cask \"quietcontrol\"",
+    "livecheck", "uninstall", "zap trash", "Application Support/QuietControl",
+    "io.github.narendran-kannan.quietcontrol", "Gatekeeper",
+  ] {
+    #expect(cask.contains(token), "Homebrew cask template should contain \(token)")
+  }
+  #expect(cask.contains("Not affiliated") || cask.contains("not affiliated"))
+
+  let releaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0.md"])
+  for token in ["Draft", "0x4066", "0x4082", "0x4062", "#22", "#23", "notarized"] {
+    #expect(releaseNotes.contains(token), "v1.0.0 draft release notes should mention \(token)")
   }
 }
