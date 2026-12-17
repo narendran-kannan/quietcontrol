@@ -52,7 +52,10 @@ jobs:
           test -x build/QuietControl.app/Contents/Helpers/quietcontrol
           file build/QuietControl.app/Contents/MacOS/QuietControl
           file build/QuietControl.app/Contents/Helpers/quietcontrol
-          test ! -e build/QuietControl.app/Contents/MacOS/quietcontrol
+          # Case-insensitive APFS makes `Contents/MacOS/quietcontrol` resolve to
+          # QuietControl; ensure the app and CLI are genuinely distinct binaries.
+          ! cmp -s build/QuietControl.app/Contents/MacOS/QuietControl \
+              build/QuietControl.app/Contents/Helpers/quietcontrol
           build/QuietControl.app/Contents/Helpers/quietcontrol --version
           build/QuietControl.app/Contents/Helpers/quietcontrol --help >/dev/null
           plutil -p build/QuietControl.app/Contents/Info.plist
