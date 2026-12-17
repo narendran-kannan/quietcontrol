@@ -67,6 +67,22 @@
 "battery.failure.malformedResponse" = "invalid response";
 "battery.failure.protocolErrorFormat" = "device error: %@";
 "battery.failure.failedFormat" = "request failed: %@";
+"battery.component.right" = "Right";
+"battery.component.left" = "Left";
+"battery.component.case" = "Case";
+"battery.component.combined" = "Combined";
+"battery.component.otherFormat" = "Component %ld";
+"battery.component.accessibilityKnownFormat" = "%@ battery %@";
+"battery.component.accessibilityKnownLowFormat" = "%@ battery %@, low battery";
+"battery.component.accessibilityUnknownFormat" = "%@ battery level unknown";
+"battery.component.helpKnownFormat" = "%@ battery %@";
+"battery.component.helpKnownRemainingFormat" = "%@ battery %@, %@";
+"battery.charging.cableConnected" = "Cable connected";
+"battery.charging.onBattery" = "On battery";
+"battery.charging.accessibilityCableConnected" = "Charging cable connected";
+"battery.charging.accessibilityOnBattery" = "Running on battery";
+"battery.charging.helpCableConnected" = "Cable connected (charging rate not reported)";
+"battery.charging.helpOnBattery" = "Running on battery; charging cable not connected";
 
 /* Menu bar */
 "menubar.accessibilityStatusFormat" = "QuietControl, %@";

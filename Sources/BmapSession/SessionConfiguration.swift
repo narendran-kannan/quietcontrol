@@ -42,6 +42,9 @@ import Foundation
 /// read-back window used after a PROCESSING-only/timeout START, and
 /// `pairingPollInterval` (default 500 ms) is the interval between read-back
 /// GETs.
+///
+/// Battery/charging (QC-20): `chargingReadTimeout` (default 4 s) bounds the
+/// read-only `2.5` charging/cable GET; no writes are involved.
 public struct SessionConfiguration: Equatable, Sendable {
   public var connectTimeout: Duration
   public var probeTimeout: Duration
@@ -86,6 +89,9 @@ public struct SessionConfiguration: Equatable, Sendable {
   public var pairingConfirmTimeout: Duration
   /// Interval between read-only `4.8` GET read-back polls (QC-18).
   public var pairingPollInterval: Duration
+  /// Per-request timeout for the read-only `2.5` charging/cable-state GET
+  /// (QC-20). Defaults to 4 s.
+  public var chargingReadTimeout: Duration
 
   public init(
     connectTimeout: Duration = .seconds(10),
@@ -112,7 +118,8 @@ public struct SessionConfiguration: Equatable, Sendable {
     pairingReadTimeout: Duration = .seconds(4),
     pairingCommandTimeout: Duration = .seconds(4),
     pairingConfirmTimeout: Duration = .seconds(5),
-    pairingPollInterval: Duration = .milliseconds(500)
+    pairingPollInterval: Duration = .milliseconds(500),
+    chargingReadTimeout: Duration = .seconds(4)
   ) {
     self.connectTimeout = connectTimeout
     self.probeTimeout = probeTimeout
@@ -139,6 +146,7 @@ public struct SessionConfiguration: Equatable, Sendable {
     self.pairingCommandTimeout = pairingCommandTimeout
     self.pairingConfirmTimeout = pairingConfirmTimeout
     self.pairingPollInterval = pairingPollInterval
+    self.chargingReadTimeout = chargingReadTimeout
   }
 
   /// Backoff delay before reconnect attempt `attempt`.

@@ -82,27 +82,81 @@ public enum BatteryFailure: Error, Equatable, Sendable, CustomStringConvertible 
   }
 }
 
-/// UI/read model for `2.2` battery records (QC-11).
+/// Charging/cable state exposed by the battery read model (QC-20).
 ///
-/// Per-component levels are preserved verbatim (`percent == nil` for `0xFF`,
-/// `minutesRemaining == nil` for `0xFFFF`). Per-bud UI and charging state are
-/// intentionally left to QC-20; the optional `isCharging` field stays `nil`
-/// until then.
+/// `2.5` value `1` means the charging cable is connected (not necessarily a
+/// measured charging rate); `0` means running on battery. `.unsupported` is
+/// kept distinct from `.unknown` so the UI can omit the indicator silently on
+/// firmware/devices that do not implement `2.5`.
+public enum BatteryChargingStatus: Equatable, Sendable, CustomStringConvertible {
+  case unknown
+  case onBattery
+  case cableConnected
+  case unsupported
+
+  public init(isCharging: Bool?) {
+    switch isCharging {
+    case .some(true): self = .cableConnected
+    case .some(false): self = .onBattery
+    case .none: self = .unknown
+    }
+  }
+
+  public var isKnown: Bool {
+    switch self {
+    case .onBattery, .cableConnected: true
+    case .unknown, .unsupported: false
+    }
+  }
+
+  public var isCableConnected: Bool? {
+    switch self {
+    case .cableConnected: true
+    case .onBattery: false
+    case .unknown, .unsupported: nil
+    }
+  }
+
+  public var isOnBattery: Bool? {
+    switch self {
+    case .onBattery: true
+    case .cableConnected: false
+    case .unknown, .unsupported: nil
+    }
+  }
+
+  public var isUnsupported: Bool { self == .unsupported }
+
+  public var description: String {
+    switch self {
+    case .unknown: "unknown"
+    case .onBattery: "on battery"
+    case .cableConnected: "cable connected"
+    case .unsupported: "unsupported"
+    }
+  }
+}
+
+/// UI/read model for `2.2` battery records plus `2.5` cable state (QC-11/QC-20).
+///
+/// Per-component levels are grouped by component ID and preserve unknowns
+/// verbatim (`percent == nil` for `0xFF`, `minutesRemaining == nil` for
+/// `0xFFFF`). Components are exposed in canonical component-ID order; duplicate
+/// component records are ignored after the first and unknown component IDs are
+/// preserved but never used for the aggregate.
 ///
 /// ## Aggregate rule
 ///
-/// The header shows one percentage. To keep headphones and earbuds honest:
-/// 1. Prefer a known `primary` (`0`) record, then a known `combined` (`4`)
-///    record. Headphones normally report only `primary`; earbuds report a
-///    `combined` record that already represents the pair.
-/// 2. Otherwise average the known body records (all components except `case`,
-///    component `3`) and round to the nearest integer.
-/// 3. If only the charging case reports a level, use its known percentage.
-/// 4. Otherwise the aggregate is `nil` (unknown) — never `0`.
+/// The header/menu-bar shows one percentage derived by `BatterySnapshot`:
+/// 1. Known `combined` (`4`) record.
+/// 2. Otherwise lower known right (`1`) / left (`2`) bud level (a lone known
+///    bud falls back to that single value).
+/// 3. Otherwise known legacy/primary (`0`) single/headphones record.
+/// 4. Otherwise unknown (`nil`) — never `0 %`, and never the charging case
+///    (component `3`).
 ///
-/// `remainingMinutes` comes from the record chosen as representative (the
-/// primary/combined record, or the first average contributor); it is `nil`
-/// when that record reports `0xFFFF`.
+/// `remainingMinutes` comes from the record selected as the aggregate
+/// representative and is `nil` when that record reports `0xFFFF`.
 public struct BatteryStatus: Equatable, Sendable {
   public struct Component: Equatable, Sendable {
     public let component: UInt8
@@ -125,6 +179,13 @@ public struct BatteryStatus: Equatable, Sendable {
       default: "component \(component)"
       }
     }
+
+    public var isUnknown: Bool { percent == nil }
+    public var isTimeUnknown: Bool { minutesRemaining == nil }
+    public var isLow: Bool {
+      guard let percent else { return false }
+      return percent <= 20
+    }
   }
 
   public let components: [Component]
@@ -133,7 +194,11 @@ public struct BatteryStatus: Equatable, Sendable {
   public let lastUpdated: Date?
   public let isStale: Bool
   public let failure: BatteryFailure?
-  public let isCharging: Bool?
+  public let charging: BatteryChargingStatus
+
+  /// Compatibility view of `charging`: `true` = cable connected, `false` = on
+  /// battery, `nil` when unknown/unsupported.
+  public var isCharging: Bool? { charging.isCableConnected }
 
   /// Derives the read model from decoded `2.2` records. `lastUpdated` is the
   /// wall-clock timestamp of the successful read/push (`nil` if never read).
@@ -142,22 +207,23 @@ public struct BatteryStatus: Equatable, Sendable {
     lastUpdated: Date? = nil,
     isStale: Bool = false,
     failure: BatteryFailure? = nil,
-    isCharging: Bool? = nil
+    isCharging: Bool? = nil,
+    charging: BatteryChargingStatus? = nil
   ) {
-    self.components = records.map {
+    let snapshot = BatterySnapshot(records: records)
+    self.components = snapshot.components.map {
       Component(
         component: $0.component,
-        percent: $0.percentValue,
+        percent: $0.percent,
         minutesRemaining: $0.minutesRemaining
       )
     }
-    let aggregate = Self.aggregate(records)
-    self.percent = aggregate.percent
-    self.remainingMinutes = aggregate.minutes
+    self.percent = snapshot.aggregatePercent
+    self.remainingMinutes = snapshot.aggregateMinutesRemaining
     self.lastUpdated = lastUpdated
     self.isStale = isStale
     self.failure = failure
-    self.isCharging = isCharging
+    self.charging = charging ?? BatteryChargingStatus(isCharging: isCharging)
   }
 
   public init(
@@ -167,7 +233,8 @@ public struct BatteryStatus: Equatable, Sendable {
     lastUpdated: Date?,
     isStale: Bool,
     failure: BatteryFailure?,
-    isCharging: Bool? = nil
+    isCharging: Bool? = nil,
+    charging: BatteryChargingStatus? = nil
   ) {
     self.components = components
     self.percent = percent
@@ -175,7 +242,7 @@ public struct BatteryStatus: Equatable, Sendable {
     self.lastUpdated = lastUpdated
     self.isStale = isStale
     self.failure = failure
-    self.isCharging = isCharging
+    self.charging = charging ?? BatteryChargingStatus(isCharging: isCharging)
   }
 
   /// No reading yet (or associated with a different device). Marked stale so
@@ -187,7 +254,7 @@ public struct BatteryStatus: Equatable, Sendable {
     lastUpdated: nil,
     isStale: true,
     failure: nil,
-    isCharging: nil
+    charging: .unknown
   )
 
   /// `true` only when no component reports a known percentage.
@@ -204,6 +271,22 @@ public struct BatteryStatus: Equatable, Sendable {
     components.isEmpty && lastUpdated == nil
   }
 
+  /// True when the snapshot contains any non-primary component record, so the
+  /// UI can group generic multi-record devices by component ID.
+  public var hasComponentBreakdown: Bool {
+    components.contains { $0.component != 0 }
+  }
+
+  public func component(_ id: UInt8) -> Component? {
+    components.first { $0.component == id }
+  }
+
+  public var primary: Component? { component(0) }
+  public var right: Component? { component(1) }
+  public var left: Component? { component(2) }
+  public var chargingCase: Component? { component(3) }
+  public var combined: Component? { component(4) }
+
   /// Preserves every known field and timestamp while marking the reading as
   /// not current (disconnect, reconnect, failed refresh, …).
   public func markedStale(failure newFailure: BatteryFailure? = nil) -> BatteryStatus {
@@ -214,39 +297,22 @@ public struct BatteryStatus: Equatable, Sendable {
       lastUpdated: lastUpdated,
       isStale: true,
       failure: newFailure ?? failure,
-      isCharging: isCharging
+      charging: charging
     )
   }
 
-  private static func aggregate(
-    _ records: [BatteryRecord]
-  ) -> (percent: UInt8?, minutes: UInt16?) {
-    // 1. Prefer primary (0), then combined (4).
-    for preferredComponent: UInt8 in [0, 4] {
-      if let record = records.first(where: { $0.component == preferredComponent }),
-        let percent = record.percentValue
-      {
-        return (percent, record.minutesRemaining)
-      }
-    }
-
-    // 2. Average known body components (exclude charging case, component 3).
-    let body = records.filter { $0.component != 3 && $0.percentValue != nil }
-    if !body.isEmpty {
-      let sum = body.reduce(0) { $0 + Int($1.percentValue ?? 0) }
-      let average = Int((Double(sum) / Double(body.count)).rounded())
-      return (UInt8(clamping: average), body.first?.minutesRemaining)
-    }
-
-    // 3. Only the charging case reports a level.
-    if let caseRecord = records.first(where: { $0.component == 3 }),
-      let percent = caseRecord.percentValue
-    {
-      return (percent, caseRecord.minutesRemaining)
-    }
-
-    // 4. Nothing known: never invent 0 %.
-    return (nil, nil)
+  /// Returns a copy with only the charging/cable state replaced (used when an
+  /// independent `2.5` read completes without discarding the `2.2` reading).
+  public func withCharging(_ newCharging: BatteryChargingStatus) -> BatteryStatus {
+    BatteryStatus(
+      components: components,
+      percent: percent,
+      remainingMinutes: remainingMinutes,
+      lastUpdated: lastUpdated,
+      isStale: isStale,
+      failure: failure,
+      charging: newCharging
+    )
   }
 }
 
@@ -279,13 +345,54 @@ public struct BatteryReadResult: Equatable, Sendable {
   public func status(
     lastUpdated: Date? = nil,
     isStale: Bool = false,
-    failure: BatteryFailure? = nil
+    failure: BatteryFailure? = nil,
+    charging: BatteryChargingStatus? = nil
   ) -> BatteryStatus {
     BatteryStatus(
       records: records,
       lastUpdated: lastUpdated,
       isStale: isStale,
-      failure: failure
+      failure: failure,
+      charging: charging
     )
   }
+}
+
+/// Result of a read-only `2.5` charging/cable-state GET (QC-20).
+///
+/// `state` is non-nil only for a valid one-byte `0`/`1` STATUS reply. Unsupported
+/// firmware (`FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`) returns
+/// `state == nil` with `isUnsupported == true` so the app can silently omit the
+/// charging indicator. Malformed/timeout/fault/disconnect results likewise
+/// return `state == nil` with a mapped `failure` (the session stays ready);
+/// only a not-ready/stale session throws `SessionError.notReady`.
+public struct ChargingReadResult: Equatable, Sendable {
+  public let state: ChargingState?
+  public let isUnsupported: Bool
+  public let failure: BatteryFailure?
+  public let connectionGeneration: UInt64
+
+  public init(
+    state: ChargingState?,
+    connectionGeneration: UInt64,
+    isUnsupported: Bool = false,
+    failure: BatteryFailure? = nil
+  ) {
+    self.state = state
+    self.connectionGeneration = connectionGeneration
+    self.isUnsupported = isUnsupported
+    self.failure = failure
+  }
+
+  public var charging: BatteryChargingStatus {
+    if let state {
+      return state.isCableConnected ? .cableConnected : .onBattery
+    }
+    if isUnsupported {
+      return .unsupported
+    }
+    return .unknown
+  }
+
+  public var isKnown: Bool { state != nil }
 }

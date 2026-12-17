@@ -51,30 +51,36 @@ private let fixedTimeZone = TimeZone(secondsFromGMT: 0)!
   #expect(status.remainingMinutes == 120)
   #expect(status.isUnknown == false)
 
-  // Without a combined/primary record, average known body components and
-  // exclude the charging case.
-  let averaged = BatteryStatus(records: [
+  // Without a combined record, use the lower known right/left bud and exclude
+  // the charging case. Minutes follow the representative (lower) bud.
+  let lowerBud = BatteryStatus(records: [
     BatteryRecord(percent: 80, minutesRemaining: 120, component: 1),
     BatteryRecord(percent: 70, minutesRemaining: nil, component: 2),
     BatteryRecord(percent: 10, minutesRemaining: nil, component: 3),
   ])
-  #expect(averaged.percent == 75)
-  #expect(averaged.remainingMinutes == 120)
+  #expect(lowerBud.percent == 70)
+  #expect(lowerBud.remainingMinutes == nil)
 
-  // Rounding: 80 and 75 -> 77.5 -> 78.
-  let rounded = BatteryStatus(records: [
-    BatteryRecord(percent: 80, minutesRemaining: nil, component: 1),
-    BatteryRecord(percent: 75, minutesRemaining: nil, component: 2),
+  // Ties keep the deterministic right bud as representative.
+  let tied = BatteryStatus(records: [
+    BatteryRecord(percent: 75, minutesRemaining: 75, component: 2),
+    BatteryRecord(percent: 75, minutesRemaining: 80, component: 1),
   ])
-  #expect(rounded.percent == 78)
+  #expect(tied.percent == 75)
+  #expect(tied.remainingMinutes == 80)
 
-  // Only the case reports a known level -> use it as a final fallback.
+  // Only the case reports a known level -> the aggregate stays unknown; the
+  // case is never shown as the main battery.
   let caseOnly = BatteryStatus(records: [
     BatteryRecord(percent: 0xFF, minutesRemaining: nil, component: 1),
     BatteryRecord(percent: 55, minutesRemaining: 30, component: 3),
   ])
-  #expect(caseOnly.percent == 55)
-  #expect(caseOnly.remainingMinutes == 30)
+  #expect(caseOnly.percent == nil)
+  #expect(caseOnly.remainingMinutes == nil)
+  #expect(caseOnly.chargingCase?.percent == 55)
+  #expect(caseOnly.chargingCase?.minutesRemaining == 30)
+  #expect(caseOnly.isUnknown)
+  #expect(caseOnly.isLow == false)
 }
 
 @Test func batteryStatusUnknownAllFFIsUnknownNeverZero() {

@@ -199,6 +199,11 @@ enum FakeBatteryOutcome: Sendable {
   case failure(BatteryFailure)
 }
 
+enum FakeChargingOutcome: Sendable {
+  case success(ChargingReadResult)
+  case failure(BatteryFailure)
+}
+
 enum FakeModeReadOutcome: Sendable {
   case success(ModeReadResult)
   case failure(ListeningModeFailure)
@@ -313,6 +318,9 @@ actor FakeSession: HeadphoneSessionControlling {
   private var batteryOutcomes: [FakeBatteryOutcome] = []
   private var manualBatteryReads = false
   private var pendingBatteryReads: [CheckedContinuation<BatteryReadResult, Error>] = []
+  private var chargingOutcomes: [FakeChargingOutcome] = []
+  private var manualChargingReads = false
+  private var pendingChargingReads: [CheckedContinuation<ChargingReadResult, Error>] = []
   private var modeReadOutcomes: [FakeModeReadOutcome] = []
   private var manualModeReads = false
   private var pendingModeReads: [CheckedContinuation<ModeReadResult, Error>] = []
@@ -459,6 +467,59 @@ actor FakeSession: HeadphoneSessionControlling {
   func resolveNextPendingBatteryRead(_ outcome: FakeBatteryOutcome) -> Bool {
     guard !pendingBatteryReads.isEmpty else { return false }
     let continuation = pendingBatteryReads.removeFirst()
+    switch outcome {
+    case .success(let result):
+      continuation.resume(returning: result)
+    case .failure(let failure):
+      continuation.resume(throwing: failure)
+    }
+    return true
+  }
+
+  // MARK: Charging state (QC-20)
+
+  func readChargingState() async throws -> ChargingReadResult {
+    callLog.append("readChargingState")
+    if !chargingOutcomes.isEmpty {
+      let outcome = chargingOutcomes.removeFirst()
+      switch outcome {
+      case .success(let result):
+        return result
+      case .failure(let failure):
+        throw failure
+      }
+    }
+    if manualChargingReads {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingChargingReads.append(continuation)
+      }
+    }
+    // Default: model an unsupported/omitted `2.5` so existing tests that do
+    // not opt into charging state see no indicator change.
+    return ChargingReadResult(
+      state: nil,
+      connectionGeneration: currentSnapshot.connectionGeneration,
+      isUnsupported: true,
+      failure: nil
+    )
+  }
+
+  func enqueueChargingOutcome(_ outcome: FakeChargingOutcome) {
+    chargingOutcomes.append(outcome)
+  }
+
+  func setChargingReadsManual(_ manual: Bool) {
+    manualChargingReads = manual
+  }
+
+  func pendingChargingReadCount() -> Int {
+    pendingChargingReads.count
+  }
+
+  @discardableResult
+  func resolveNextPendingChargingRead(_ outcome: FakeChargingOutcome) -> Bool {
+    guard !pendingChargingReads.isEmpty else { return false }
+    let continuation = pendingChargingReads.removeFirst()
     switch outcome {
     case .success(let result):
       continuation.resume(returning: result)
@@ -1695,6 +1756,7 @@ actor FakeSession: HeadphoneSessionControlling {
   func shutdown() async {
     callLog.append("shutdown")
     finishPendingBatteryReads()
+    finishPendingChargingReads()
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
@@ -1739,6 +1801,7 @@ actor FakeSession: HeadphoneSessionControlling {
 
   func finish() {
     finishPendingBatteryReads()
+    finishPendingChargingReads()
     finishPendingModeWork()
     finishPendingImmersiveWork()
     finishPendingEQWork()
@@ -1803,6 +1866,14 @@ actor FakeSession: HeadphoneSessionControlling {
   private func finishPendingBatteryReads() {
     let pending = pendingBatteryReads
     pendingBatteryReads.removeAll()
+    for continuation in pending {
+      continuation.resume(throwing: BatteryFailure.cancelled)
+    }
+  }
+
+  private func finishPendingChargingReads() {
+    let pending = pendingChargingReads
+    pendingChargingReads.removeAll()
     for continuation in pending {
       continuation.resume(throwing: BatteryFailure.cancelled)
     }

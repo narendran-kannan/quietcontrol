@@ -362,6 +362,24 @@ public actor VirtualHeadphone: BmapTransport {
     }
   }
 
+  /// Updates `2.5` cable state (`isCharging` is true = cable connected) and
+  /// emits an unsolicited `STATUS 2.5 [0/1]` push, optionally after a delay.
+  public func pushChargingChange(_ isCharging: Bool, after delay: Duration = .zero) {
+    guard !closed else { return }
+    state.isCharging = isCharging
+    let packet = BmapPacket(
+      block: BmapRequests.chargingAddress.block,
+      function: BmapRequests.chargingAddress.function,
+      operator: .status,
+      payload: [isCharging ? 1 : 0]
+    )
+    if delay > .zero {
+      scheduleUnsolicitedPush(packet, after: delay)
+    } else {
+      emitPacket(packet)
+    }
+  }
+
   /// Updates `4.8` pairing state and emits an unsolicited `STATUS 4.8 [state]`
   /// push, optionally after a delay on the injected clock.
   public func pushPairingChange(_ pairingState: UInt8, after delay: Duration = .zero) {
@@ -913,6 +931,9 @@ public actor VirtualHeadphone: BmapTransport {
   }
 
   private func respondCharging(_ packet: BmapPacket) -> [BmapPacket] {
+    guard state.capabilities.chargingSupported else {
+      return [errorPacket(for: packet, code: .funcNotSupported)]
+    }
     guard packet.operator == .get else {
       return [errorPacket(for: packet, code: .opNotSupported)]
     }

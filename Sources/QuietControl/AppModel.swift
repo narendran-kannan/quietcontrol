@@ -19,6 +19,7 @@ protocol HeadphoneSessionControlling: Sendable {
   var pairingEvents: AsyncStream<PairingEvent> { get }
   func snapshot() async -> SessionSnapshot
   func readBattery() async throws -> BatteryReadResult
+  func readChargingState() async throws -> ChargingReadResult
   func readMode() async throws -> ModeReadResult
   func selectMode(index: UInt8, announce: Bool) async throws -> ModeSwitchResult
   func readImmersive() async throws -> ImmersiveAudioReadResult
@@ -85,6 +86,10 @@ final class LiveHeadphoneSession: HeadphoneSessionControlling, @unchecked Sendab
 
   func readBattery() async throws -> BatteryReadResult {
     try await session.readBattery()
+  }
+
+  func readChargingState() async throws -> ChargingReadResult {
+    try await session.readChargingState()
   }
 
   func readMode() async throws -> ModeReadResult {
@@ -255,6 +260,10 @@ final class AppModel {
   @ObservationIgnored private var batteryRefreshInFlight = false
   @ObservationIgnored private var batteryRefreshQueued = false
   @ObservationIgnored private var batteryUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var chargingRefreshInFlight = false
+  @ObservationIgnored private var chargingRefreshQueued = false
+  @ObservationIgnored private var chargingUpdateSerial: UInt64 = 0
+  @ObservationIgnored private var chargingProductID: UInt16?
   @ObservationIgnored private var modeRefreshInFlight = false
   @ObservationIgnored private var modeRefreshQueued = false
   @ObservationIgnored private var modeUpdateSerial: UInt64 = 0
@@ -312,6 +321,7 @@ final class AppModel {
     DeviceHeaderPresentation.make(
       for: state,
       battery: battery,
+      capabilities: capabilities,
       isRefreshingBattery: isRefreshingBattery
     )
   }
@@ -579,6 +589,8 @@ final class AppModel {
           battery = .empty
           self.batteryProductID = nil
           batteryUpdateSerial &+= 1
+          chargingProductID = nil
+          chargingUpdateSerial &+= 1
           listeningModeStatus = listeningModeStatus.cleared()
           modeProductID = nil
           modeUpdateSerial &+= 1
@@ -631,6 +643,11 @@ final class AppModel {
             self.currentConnectionGeneration == expectedGeneration
           else { return }
           await self.refreshBattery()
+          guard !self.isQuitting, case .ready(let afterBattery) = self.state,
+            afterBattery.productID == expectedProductID,
+            self.currentConnectionGeneration == expectedGeneration
+          else { return }
+          await self.refreshCharging()
         }
         Task { [weak self] in
           guard let self, !self.isQuitting, case .ready(let current) = self.state,
@@ -674,6 +691,12 @@ final class AppModel {
       if battery.isStale == false || !battery.isEmpty {
         battery = battery.markedStale(failure: .notReady)
       }
+      // Never present a previous connection's cable state as fresh after a
+      // disconnect/reconnect; the charging read re-runs on the next ready link.
+      if battery.charging != .unknown {
+        battery = battery.withCharging(.unknown)
+      }
+      chargingUpdateSerial &+= 1
       if listeningModeStatus.isStale == false || !listeningModeStatus.isEmpty {
         listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
       }
@@ -778,8 +801,15 @@ final class AppModel {
     if let batteryProductID, batteryProductID != info.productID {
       battery = .empty
       self.batteryProductID = nil
+      chargingProductID = nil
+      chargingUpdateSerial &+= 1
     }
     applyFreshBattery(records: push.records)
+    // Refresh the `2.5` cable state after a battery push (coalesced, read-only).
+    Task { [weak self] in
+      guard let self, !self.isQuitting else { return }
+      await self.refreshCharging()
+    }
   }
 
   private func applyFreshBattery(records: [BatteryRecord]) {
@@ -787,12 +817,19 @@ final class AppModel {
       records: records,
       lastUpdated: now(),
       isStale: false,
-      failure: nil
+      failure: nil,
+      charging: battery.charging
     )
     if case .ready(let info) = state {
       batteryProductID = info.productID
     }
     batteryUpdateSerial &+= 1
+  }
+
+  private func applyChargingResult(_ result: ChargingReadResult, productID: UInt16) {
+    battery = battery.withCharging(result.charging)
+    chargingProductID = productID
+    chargingUpdateSerial &+= 1
   }
 
   private func applyModePush(_ push: ModePush) {
@@ -2586,6 +2623,72 @@ final class AppModel {
     }
   }
 
+  /// Refreshes both the `2.2` battery reading and the `2.5` charging/cable
+  /// state (header Refresh action, ready/reconnect, panel open, URL status).
+  func refreshBatteryAndCharging() async {
+    await refreshBattery()
+    guard !isQuitting, case .ready = state else { return }
+    await refreshCharging()
+  }
+
+  /// Reads the read-only `2.5` charging/cable state and applies it to the
+  /// existing battery status without discarding the `2.2` reading. Overlapping
+  /// calls coalesce to one in-flight read plus at most one follow-up; unsupported
+  /// or failed reads simply clear the indicator (never mark battery stale) and
+  /// stale generation/product/serial results are ignored.
+  func refreshCharging() async {
+    guard !isQuitting, case .ready = state else { return }
+    if chargingRefreshInFlight {
+      chargingRefreshQueued = true
+      return
+    }
+
+    chargingRefreshInFlight = true
+    defer {
+      chargingRefreshInFlight = false
+    }
+
+    while true {
+      chargingRefreshQueued = false
+      guard !isQuitting, case .ready(let info) = state else { break }
+      let expectedGeneration = currentConnectionGeneration
+      let startSerial = chargingUpdateSerial
+      do {
+        let result = try await session.readChargingState()
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration,
+          result.connectionGeneration == expectedGeneration,
+          chargingUpdateSerial == startSerial
+        else {
+          if chargingRefreshQueued { continue }
+          break
+        }
+        if let chargingProductID, chargingProductID != current.productID {
+          battery = battery.withCharging(.unknown)
+          self.chargingProductID = nil
+        }
+        applyChargingResult(result, productID: current.productID)
+      } catch {
+        guard !isQuitting, case .ready(let current) = state,
+          current.productID == info.productID,
+          currentConnectionGeneration == expectedGeneration
+        else {
+          if chargingRefreshQueued { continue }
+          break
+        }
+        if chargingUpdateSerial == startSerial {
+          // A failed charging read omits the indicator; it never invalidates
+          // the `2.2` battery reading or drops the ready session.
+          battery = battery.withCharging(.unknown)
+          chargingProductID = current.productID
+          chargingUpdateSerial &+= 1
+        }
+      }
+      if !chargingRefreshQueued { break }
+    }
+  }
+
   // MARK: Listening mode refresh / actions (QC-12)
 
   /// Explicit refresh of the current listening mode (section Refresh or read
@@ -2885,10 +2988,12 @@ final class AppModel {
     guard generation == panelRefreshDebounceGeneration else { return }
     panelRefreshDebounceTask = nil
     guard !isQuitting, panelOpen, case .ready = state else { return }
-    // Battery first keeps the existing header behavior/tests intact; mode
-    // refresh runs after it and EQ refresh runs last (each skips itself if a
-    // switch/write is pending).
+    // Battery first keeps the existing header behavior/tests intact; charging
+    // follows the battery read (read-only 2.5), then mode and EQ refresh (each
+    // skips itself if a switch/write is pending).
     await refreshBattery()
+    guard !isQuitting, case .ready = state else { return }
+    await refreshCharging()
     await refreshMode()
     await refreshEQ()
     await refreshAudioSources()
@@ -2953,7 +3058,8 @@ final class AppModel {
     clearPendingURLModeIntent()
     cancelPairingWork()
     await session.deactivate()
-    battery = battery.markedStale(failure: .notReady)
+    battery = battery.markedStale(failure: .notReady).withCharging(.unknown)
+    chargingUpdateSerial &+= 1
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
     immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
     immersiveUpdateSerial &+= 1
@@ -2980,7 +3086,8 @@ final class AppModel {
     clearPendingURLModeIntent()
     cancelPairingWork()
     await session.deactivate()
-    battery = battery.markedStale(failure: .notReady)
+    battery = battery.markedStale(failure: .notReady).withCharging(.unknown)
+    chargingUpdateSerial &+= 1
     listeningModeStatus = listeningModeStatus.markedStale(failure: .notReady)
     immersiveAudioStatus = immersiveAudioStatus.markedStale(failure: .notReady)
     immersiveUpdateSerial &+= 1
@@ -3042,6 +3149,7 @@ final class AppModel {
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    chargingUpdateSerial &+= 1
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
@@ -3064,6 +3172,7 @@ final class AppModel {
     cancelAudioSourcesMetadataPass()
     audioSourcesUpdateSerial &+= 1
     audioSourcesEpoch &+= 1
+    chargingUpdateSerial &+= 1
     immersiveEpoch &+= 1
     eqUpdateSerial &+= 1
     eqEpoch &+= 1
@@ -3265,6 +3374,8 @@ final class AppModel {
     guard !isQuitting else { return }
     if case .ready = state {
       await refreshBattery()
+      guard !isQuitting, case .ready = state else { return }
+      await refreshCharging()
       guard !isQuitting, case .ready = state else { return }
       await refreshMode()
       guard !isQuitting, case .ready = state else { return }

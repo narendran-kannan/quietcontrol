@@ -197,6 +197,8 @@ struct HeaderView: View {
           .help(battery.helpText)
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(Text(battery.accessibilityLabel))
+          // Retained for existing automation/VoiceOver; QC-20's canonical
+          // aggregate identifier is exposed through BatteryPresentation.
           .accessibilityIdentifier("header.battery")
 
           if let caption = battery.caption {
@@ -208,6 +210,61 @@ struct HeaderView: View {
               .accessibilityIdentifier("header.batteryStatus")
           }
         }
+      }
+
+      // QC-20: compact per-component earbuds row (Right / Left / Case) and
+      // accurate cable indicator only when the device uses component battery
+      // and the state is fresh/known. Headphones keep the single pill above.
+      if battery.showsComponents, !battery.components.isEmpty {
+        HStack(spacing: 6) {
+          ForEach(battery.components, id: \.component) { component in
+            HStack(spacing: 3) {
+              Image(systemName: component.systemImage)
+                .font(.caption2)
+                .accessibilityHidden(true)
+              Text(component.label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+              Text(component.valueText)
+                .font(.caption2.monospacedDigit().weight(.semibold))
+            }
+            .foregroundStyle(
+              component.isLow ? Color.red : (component.isStale ? Color.secondary : Color.primary)
+            )
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            .opacity(component.isStale ? 0.7 : 1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .help(component.helpText)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(component.accessibilityLabel))
+            .accessibilityIdentifier(component.accessibilityIdentifier)
+          }
+          Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("battery.components")
+      }
+
+      if let charging = battery.charging {
+        HStack(spacing: 4) {
+          Image(systemName: charging.systemImage)
+            .font(.caption2)
+            .accessibilityHidden(true)
+          Text(charging.text)
+            .font(.caption2)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityLabel(Text(charging.accessibilityLabel))
+            .accessibilityIdentifier(charging.accessibilityIdentifier)
+        }
+        .foregroundStyle(.secondary)
+        .help(charging.helpText)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(charging.accessibilityLabel))
+        .accessibilityIdentifier(charging.containerAccessibilityIdentifier)
       }
 
       if !header.actions.isEmpty {
@@ -259,7 +316,7 @@ struct HeaderView: View {
     case .disconnect:
       Task { await model.disconnect() }
     case .refresh:
-      Task { await model.refreshBattery() }
+      Task { await model.refreshBatteryAndCharging() }
     case .openBluetoothSettings:
       model.openBluetoothSettings()
     }

@@ -167,6 +167,66 @@ enum BatteryDurationFormatter {
   }
 }
 
+/// Charging/cable indicator presentation (QC-20). Copy is deliberately
+/// accurate: `2.5 == 1` means "Cable connected" (no charge-rate claim);
+/// `0` means "On battery".
+struct BatteryChargingPresentation: Equatable, Sendable {
+  enum State: Equatable, Sendable {
+    case cableConnected
+    case onBattery
+  }
+
+  let state: State
+  let text: String
+  let systemImage: String
+  let helpText: String
+  let accessibilityLabel: String
+  let accessibilityIdentifier: String
+  let containerAccessibilityIdentifier: String
+
+  static func make(for state: State) -> BatteryChargingPresentation {
+    switch state {
+    case .cableConnected:
+      return BatteryChargingPresentation(
+        state: .cableConnected,
+        text: L10n.batteryChargingCableConnected,
+        systemImage: "powerplug.fill",
+        helpText: L10n.batteryChargingCableHelp,
+        accessibilityLabel: L10n.batteryChargingCableAccessibility,
+        accessibilityIdentifier: "battery.cableConnected",
+        containerAccessibilityIdentifier: "battery.charging"
+      )
+    case .onBattery:
+      return BatteryChargingPresentation(
+        state: .onBattery,
+        text: L10n.batteryChargingOnBattery,
+        systemImage: "battery.75",
+        helpText: L10n.batteryChargingOnBatteryHelp,
+        accessibilityLabel: L10n.batteryChargingOnBatteryAccessibility,
+        accessibilityIdentifier: "battery.onBattery",
+        containerAccessibilityIdentifier: "battery.charging"
+      )
+    }
+  }
+}
+
+/// Per-component battery pill presentation for earbuds/generic multi-record
+/// devices (QC-20). Missing or `0xFF` components show `—`, never `0%`.
+struct BatteryComponentPresentation: Equatable, Sendable {
+  let component: UInt8
+  let key: String
+  let label: String
+  let valueText: String
+  let percent: UInt8?
+  let isUnknown: Bool
+  let isLow: Bool
+  let isStale: Bool
+  let systemImage: String
+  let helpText: String
+  let accessibilityLabel: String
+  let accessibilityIdentifier: String
+}
+
 /// Pure mapping from `BatteryStatus` into header/accessibility copy.
 ///
 /// Freshness rules:
@@ -175,6 +235,13 @@ enum BatteryDurationFormatter {
 /// - Stale / not ready / failed -> value is kept (dimmed) with
 ///   `caption == "Battery unavailable"`, and help/accessibility include the
 ///   old value + timestamp; a never-read battery shows `—`.
+///
+/// QC-20: for earbuds (from `DeviceCapabilities.earbudsBatteryComponents`) or
+/// generic multi-component record devices, `showsComponents` is true and
+/// `components` exposes Right/Left/Case (plus unknown component IDs when
+/// present) with per-component freshness/low styling; `charging` is present
+/// only when fresh and known. Headphones keep the single aggregate pill with
+/// no component/charging additions.
 struct BatteryPresentation: Equatable, Sendable {
   let valueText: String
   let percent: UInt8?
@@ -188,10 +255,18 @@ struct BatteryPresentation: Equatable, Sendable {
   let remainingText: String?
   let helpText: String
   let accessibilityLabel: String
+  /// Canonical identifier for the aggregate percentage pill (QC-20). The
+  /// existing `header.battery` identifier remains on the same control for
+  /// automation compatibility.
+  let aggregateAccessibilityIdentifier: String
+  let showsComponents: Bool
+  let components: [BatteryComponentPresentation]
+  let charging: BatteryChargingPresentation?
 
   static func make(
     status: BatteryStatus?,
     isReady: Bool,
+    capabilities: DeviceCapabilities? = nil,
     locale: Locale = .current,
     timeZone: TimeZone = .current
   ) -> BatteryPresentation {
@@ -208,8 +283,24 @@ struct BatteryPresentation: Equatable, Sendable {
     let remainingText = status.remainingMinutes.map(BatteryDurationFormatter.format(minutes:))
     let failureText = status.failure.map(failureDescription)
 
-    let helpText: String
-    let accessibilityLabel: String
+    let showsComponents = usesComponentPresentation(status: status, capabilities: capabilities)
+    let componentPresentations = showsComponents
+      ? makeComponents(status: status, capabilities: capabilities, isFresh: isFresh, isStale: effectiveStale)
+      : []
+    let chargingState: BatteryChargingPresentation.State?
+    if showsComponents, isFresh {
+      switch status.charging {
+      case .cableConnected: chargingState = .cableConnected
+      case .onBattery: chargingState = .onBattery
+      case .unknown, .unsupported: chargingState = nil
+      }
+    } else {
+      chargingState = nil
+    }
+    let chargingPresentation = chargingState.map(BatteryChargingPresentation.make(for:))
+
+    var helpText: String
+    var accessibilityLabel: String
 
     if isFresh, status.percent != nil {
       var helpParts = [L10n.batteryHelpKnown(percentText)]
@@ -275,6 +366,20 @@ struct BatteryPresentation: Equatable, Sendable {
       }
     }
 
+    // Augment the aggregate help/accessibility with per-component and charging
+    // details only for component-capable devices. Headphones keep their exact
+    // existing copy.
+    if !componentPresentations.isEmpty {
+      helpText = combinedSentences(helpText, componentPresentations.map(\.helpText))
+      accessibilityLabel = combinedSentences(
+        accessibilityLabel, componentPresentations.map(\.accessibilityLabel))
+    }
+    if let chargingPresentation {
+      helpText = combinedSentences(helpText, [chargingPresentation.helpText])
+      accessibilityLabel = combinedSentences(
+        accessibilityLabel, [chargingPresentation.accessibilityLabel])
+    }
+
     return BatteryPresentation(
       valueText: percentText,
       percent: status.percent,
@@ -288,8 +393,135 @@ struct BatteryPresentation: Equatable, Sendable {
         ? L10n.batteryUnavailable : nil,
       remainingText: remainingText,
       helpText: helpText,
-      accessibilityLabel: accessibilityLabel
+      accessibilityLabel: accessibilityLabel,
+      aggregateAccessibilityIdentifier: "battery.aggregate",
+      showsComponents: showsComponents,
+      components: componentPresentations,
+      charging: chargingPresentation
     )
+  }
+
+  private static func usesComponentPresentation(
+    status: BatteryStatus,
+    capabilities: DeviceCapabilities?
+  ) -> Bool {
+    if let capabilities, !capabilities.earbudsBatteryComponents.isEmpty {
+      return true
+    }
+    // Generic unknown multi-record devices are grouped by component ID when
+    // they report right/left/case or unknown component IDs.
+    return status.components.contains { component in
+      component.component == 1 || component.component == 2 || component.component == 3
+        || component.component > 4
+    }
+  }
+
+  private static func displayComponentIDs(
+    status: BatteryStatus,
+    capabilities: DeviceCapabilities?
+  ) -> [UInt8] {
+    if let capabilities, !capabilities.earbudsBatteryComponents.isEmpty {
+      var ids: [UInt8] = []
+      for component in capabilities.earbudsBatteryComponents {
+        let id: UInt8
+        switch component {
+        case .right: id = 1
+        case .left: id = 2
+        case .chargingCase: id = 3
+        case .combined: id = 4
+        }
+        if id != 4, !ids.contains(id) {
+          ids.append(id)
+        }
+      }
+      return ids.isEmpty ? [1, 2, 3] : ids
+    }
+    let ids = status.components.map(\.component)
+      .filter { $0 != 0 && $0 != 4 }
+      .sorted()
+    return ids.isEmpty ? [1, 2, 3] : ids
+  }
+
+  private static func makeComponents(
+    status: BatteryStatus,
+    capabilities: DeviceCapabilities?,
+    isFresh: Bool,
+    isStale: Bool
+  ) -> [BatteryComponentPresentation] {
+    let ids = displayComponentIDs(status: status, capabilities: capabilities)
+    return ids.map { id in
+      let component = status.component(id)
+      let percent = component?.percent
+      let isUnknown = percent == nil
+      let isLow = isFresh && (percent.map { $0 <= 20 } ?? false)
+      let valueText = percent.map { L10n.batteryPercent(Int($0)) } ?? L10n.batteryUnknown
+      let key: String
+      let label: String
+      switch id {
+      case 1:
+        key = "right"
+        label = L10n.batteryComponentRight
+      case 2:
+        key = "left"
+        label = L10n.batteryComponentLeft
+      case 3:
+        key = "case"
+        label = L10n.batteryComponentCase
+      case 4:
+        key = "combined"
+        label = L10n.batteryComponentCombined
+      default:
+        key = "\(id)"
+        label = L10n.batteryComponentOther(Int(id))
+      }
+      let accessibilityLabel: String
+      let helpText: String
+      if component?.percent != nil {
+        accessibilityLabel = isLow
+          ? L10n.batteryComponentKnownLow(label: label, value: valueText)
+          : L10n.batteryComponentKnown(label: label, value: valueText)
+        if let minutes = component?.minutesRemaining {
+          helpText = L10n.batteryComponentHelpKnownRemaining(
+            label: label,
+            value: valueText,
+            remaining: BatteryDurationFormatter.format(minutes: minutes))
+        } else {
+          helpText = L10n.batteryComponentHelpKnown(label: label, value: valueText)
+        }
+      } else {
+        accessibilityLabel = L10n.batteryComponentUnknown(label: label)
+        helpText = accessibilityLabel
+      }
+      return BatteryComponentPresentation(
+        component: id,
+        key: key,
+        label: label,
+        valueText: valueText,
+        percent: percent,
+        isUnknown: isUnknown,
+        isLow: isLow,
+        isStale: isStale,
+        systemImage: batterySystemImage(percent: percent),
+        helpText: helpText,
+        accessibilityLabel: accessibilityLabel,
+        accessibilityIdentifier: "battery.component.\(key)"
+      )
+    }
+  }
+
+  /// Appends extra sentence fragments to an existing sentence without double
+  /// periods and without changing the base when there are no extras.
+  private static func combinedSentences(_ base: String, _ extras: [String]) -> String {
+    let filtered = extras.filter { !$0.isEmpty }
+    guard !filtered.isEmpty else { return base }
+    var parts: [String] = []
+    if !base.isEmpty {
+      parts.append(base.hasSuffix(".") ? String(base.dropLast()) : base)
+    }
+    for extra in filtered {
+      parts.append(extra.hasSuffix(".") ? String(extra.dropLast()) : extra)
+    }
+    return parts.joined(separator: ". ") + "."
   }
 
   static func failureDescription(_ failure: BatteryFailure) -> String {
@@ -371,6 +603,7 @@ struct DeviceHeaderPresentation: Equatable, Sendable {
   static func make(
     for state: SessionState,
     battery: BatteryStatus? = nil,
+    capabilities: DeviceCapabilities? = nil,
     isRefreshingBattery: Bool = false,
     locale: Locale = .current,
     timeZone: TimeZone = .current
@@ -382,6 +615,7 @@ struct DeviceHeaderPresentation: Equatable, Sendable {
     let batteryPresentation = BatteryPresentation.make(
       status: battery,
       isReady: isReady,
+      capabilities: capabilities,
       locale: locale,
       timeZone: timeZone
     )

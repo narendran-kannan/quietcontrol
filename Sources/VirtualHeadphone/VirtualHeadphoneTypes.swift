@@ -303,6 +303,9 @@ public struct VirtualCapabilities: Equatable, Sendable {
   public var hostInfoSupported: Bool
   public var localAddressSupported: Bool
   public var activeSourceSupported: Bool
+  /// `2.5` charging-state GET support (QC-20). When false the responder
+  /// returns `ERROR FuncNotSupported`; default true keeps existing fixtures.
+  public var chargingSupported: Bool
 
   public init(
     listeningModesSupported: Bool = true,
@@ -315,7 +318,8 @@ public struct VirtualCapabilities: Equatable, Sendable {
     hostListSupported: Bool = true,
     hostInfoSupported: Bool = true,
     localAddressSupported: Bool = true,
-    activeSourceSupported: Bool = true
+    activeSourceSupported: Bool = true,
+    chargingSupported: Bool = true
   ) {
     self.listeningModesSupported = listeningModesSupported
     self.audioSourcesSupported = audioSourcesSupported
@@ -328,6 +332,7 @@ public struct VirtualCapabilities: Equatable, Sendable {
     self.hostInfoSupported = hostInfoSupported
     self.localAddressSupported = localAddressSupported
     self.activeSourceSupported = activeSourceSupported
+    self.chargingSupported = chargingSupported
   }
 }
 

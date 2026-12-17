@@ -83,6 +83,22 @@ import Testing
     "battery.failure.malformedResponse",
     "battery.failure.protocolErrorFormat",
     "battery.failure.failedFormat",
+    "battery.component.right",
+    "battery.component.left",
+    "battery.component.case",
+    "battery.component.combined",
+    "battery.component.otherFormat",
+    "battery.component.accessibilityKnownFormat",
+    "battery.component.accessibilityKnownLowFormat",
+    "battery.component.accessibilityUnknownFormat",
+    "battery.component.helpKnownFormat",
+    "battery.component.helpKnownRemainingFormat",
+    "battery.charging.cableConnected",
+    "battery.charging.onBattery",
+    "battery.charging.accessibilityCableConnected",
+    "battery.charging.accessibilityOnBattery",
+    "battery.charging.helpCableConnected",
+    "battery.charging.helpOnBattery",
     "menubar.accessibilityStatusFormat",
     "menubar.accessibilityReadyKnownFormat",
     "menubar.accessibilityReadyLowFormat",
@@ -466,6 +482,27 @@ import Testing
   #expect(L10n.batteryUnknown == "—")
   #expect(L10n.batteryPercent(80) == "80%")
   #expect(L10n.batteryUnavailable == "Battery unavailable")
+  #expect(L10n.batteryComponentRight == "Right")
+  #expect(L10n.batteryComponentLeft == "Left")
+  #expect(L10n.batteryComponentCase == "Case")
+  #expect(L10n.batteryComponentCombined == "Combined")
+  #expect(L10n.batteryComponentOther(7) == "Component 7")
+  #expect(L10n.batteryComponentKnown(label: "Right", value: "80%") == "Right battery 80%")
+  #expect(
+    L10n.batteryComponentKnownLow(label: "Right", value: "15%")
+      == "Right battery 15%, low battery")
+  #expect(L10n.batteryComponentUnknown(label: "Case") == "Case battery level unknown")
+  #expect(L10n.batteryComponentHelpKnown(label: "Left", value: "75%") == "Left battery 75%")
+  #expect(
+    L10n.batteryComponentHelpKnownRemaining(
+      label: "Right", value: "80%", remaining: "2 hr remaining")
+      == "Right battery 80%, 2 hr remaining")
+  #expect(L10n.batteryChargingCableConnected == "Cable connected")
+  #expect(L10n.batteryChargingOnBattery == "On battery")
+  #expect(L10n.batteryChargingCableAccessibility == "Charging cable connected")
+  #expect(L10n.batteryChargingOnBatteryAccessibility == "Running on battery")
+  #expect(L10n.batteryChargingCableHelp.contains("charging rate not reported"))
+  #expect(L10n.batteryChargingOnBatteryHelp.contains("Running on battery"))
   #expect(L10n.menuBarAccessibilityReadyLow("15%").contains("15%"))
   #expect(L10n.menuBarAccessibilityReadyLow("15%").lowercased().contains("low battery"))
 

@@ -429,6 +429,79 @@ public actor HeadphoneSession {
     return BatteryReadResult(records: records, connectionGeneration: generation)
   }
 
+  /// Reads the `2.5` charging/cable state on the ready link with a bounded
+  /// timeout (`chargingReadTimeout`, default 4 s; QC-20). Read-only GET
+  /// expecting STATUS `[0/1]`: `1` = cable connected, `0` = on battery.
+  ///
+  /// Unsupported firmware (ERROR codes 3/4/5) and malformed/timeout/fault
+  /// outcomes return `ChargingReadResult` with `state == nil` (and
+  /// `isUnsupported`/`failure` set) so the UI can silently omit the indicator
+  /// while the session stays ready. Only a not-ready/stale session throws
+  /// `SessionError.notReady`; every result is guarded against shutdown,
+  /// disconnect, link replacement, and connection-generation changes.
+  public func readChargingState(timeout: Duration? = nil) async throws -> ChargingReadResult {
+    guard !isShutDown, case .ready = _state, let linkID = currentLinkID else {
+      throw SessionError.notReady
+    }
+    let generation = currentLinkGeneration
+    let effectiveTimeout = timeout ?? configuration.chargingReadTimeout
+    do {
+      let state = try await withLink { link -> ChargingState in
+        let response = try await link.request(
+          BmapRequests.getCharging(),
+          expecting: .status,
+          timeout: effectiveTimeout,
+          tag: "session.charging.read"
+        )
+        return try ChargingState(payload: response.payload)
+      }
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw SessionError.notReady
+      }
+      return ChargingReadResult(
+        state: state,
+        connectionGeneration: generation,
+        isUnsupported: false,
+        failure: nil
+      )
+    } catch let error as SessionError {
+      throw error
+    } catch {
+      // Stale/shut-down reads must never report a current-generation result.
+      guard !isShutDown, case .ready = _state, currentLinkID == linkID,
+        currentLinkGeneration == generation
+      else {
+        throw SessionError.notReady
+      }
+      if let linkError = error as? BmapLinkError,
+        let kind = linkError.protocolErrorKind
+      {
+        switch kind {
+        case .blockNotSupported, .functionNotSupported, .operationNotSupportedOrAuthRequired:
+          log(.debug, "charging state unsupported on this device")
+          return ChargingReadResult(
+            state: nil,
+            connectionGeneration: generation,
+            isUnsupported: true,
+            failure: nil
+          )
+        default:
+          break
+        }
+      }
+      let failure = BatteryFailure.map(error)
+      log(.warning, "charging state read failed: \(failure)")
+      return ChargingReadResult(
+        state: nil,
+        connectionGeneration: generation,
+        isUnsupported: false,
+        failure: failure
+      )
+    }
+  }
+
   // MARK: - Listening mode (QC-12)
 
   /// Reads `31.3` current listening mode on the ready link with a bounded

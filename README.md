@@ -96,12 +96,17 @@ default-output detection, Bose output matching (UID exact when this Mac's
 Bluetooth address is known; conservative name fallback otherwise), an explicit
 “Use This Mac” action, bounded cancellable recovery polling after a successful
 switch to This Mac, missing-output guidance with **Open Bluetooth Settings**,
-and clear “Using This Mac” feedback. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
+and clear “Using This Mac” feedback. QC-20 adds grouped earbuds battery
+components (Right / Left / Case plus a combined/lower-of-buds aggregate that
+never uses the charging case) and read-only `2.5` charging-cable state
+(“Cable connected” / “On battery”) while keeping headphones' single battery
+pill unchanged. No placeholder sections remain. The footer has a real Launch at Login toggle with state detail/approval/error handling and
 an “Open Login Items Settings” button when needed, plus repository, version, About
 (with non-affiliation/MIT copy and an Acknowledgements link to
 `THIRD_PARTY_NOTICES.md`), and Quit. It makes no Bluetooth or audio calls at launch;
 `CBCentralManager` is created lazily only when the panel opens and the session connects.
-Battery reads are read-only `2.2` GETs; unknown (`0xFF`) readings show `—`, never `0%`.
+Battery reads are read-only `2.2` GETs plus read-only `2.5` charging GETs;
+unknown (`0xFF`) readings show `—`, never `0%`.
 
 ### Immersive Audio (QC-14)
 
@@ -517,6 +522,89 @@ integrates it into `AppModel` and the Audio Sources section:
   Bluetooth Settings, and absence of false “active audio” claims remain for
   orchestrator hardware smoke; issue #19 stays open until then.
 
+### Earbuds battery components and charging status (QC-20)
+
+QC-20 adds grouped `2.2` battery components and read-only `2.5` charging-cable
+state without changing headphones' single battery display:
+
+- **Grouped battery model (`BmapCore`):** `BatterySnapshot` (and
+  `BatteryComponentLevel`) groups decoded `2.2` records by component ID
+  (`0` legacy/primary/headphones, `1` right, `2` left, `3` case, `4` combined
+  buds), never by wire position, and exposes canonical component-ID order,
+  per-component levels with unknown markers (`percent == nil` for `0xFF`,
+  `minutesRemaining == nil` for `0xFFFF`), duplicate component IDs, and the
+  selected aggregate. Duplicate component records are ignored after the first
+  record for that component (and counted in `duplicateComponentIDs`); unknown
+  component IDs are preserved (`component N`) but never contribute to the
+  aggregate. Malformed/short/unaligned payloads still throw
+  `BmapDecodeError.invalidLength`/`valueOutOfRange` (no partial guessing).
+  `BatteryStatus` keeps its existing API and adds grouped component accessors
+  plus `charging: BatteryChargingStatus` (`.unknown`, `.onBattery`,
+  `.cableConnected`, `.unsupported`; `isCharging` remains a compatibility view).
+- **Aggregate rule:** prefer a known `combined` (`4`) level; otherwise use the
+  lower known right (`1`) / left (`2`) bud level (a lone known bud is used as
+  the single-value fallback; ties prefer right); otherwise use a known legacy
+  `primary` (`0`) single/headphones record; otherwise unknown (`—`). The
+  charging case (`3`) is **never** used as the header/menu-bar aggregate, and
+  unknown/out-of-range component IDs never contribute. `remainingMinutes`
+  follows the selected representative record and stays `nil` when its minutes
+  are `0xFFFF`. Headphones keep their single `0` record behavior unchanged.
+- **Charging `2.5` semantics/copy:** `ChargingState` strictly decodes a
+  one-byte STATUS `[0/1]`: `1` means the charging cable is connected (not a
+  measured charge rate), `0` means running on battery (`isCableConnected` /
+  `isOnBattery`; `isCharging` retained for compatibility). Copy is accurate:
+  **“Cable connected”** vs **“On battery”**, with tooltip/accessibility labels
+  that explicitly note the charging rate is not reported. Empty/multi-byte/
+  unsupported (`2+`/`0xFF`) payloads are rejected defensively.
+- **Session read (read-only):** `HeadphoneSession.readChargingState(timeout:)`
+  issues only `2.5` GET expecting STATUS via `withLink` with
+  `SessionConfiguration.chargingReadTimeout` (default 4 s), returns
+  `ChargingReadResult` tagged with `connectionGeneration`, and guards results
+  against shutdown/disconnect/link/generation changes. Unsupported firmware
+  (ERROR `FBlockNotSupported`/`FuncNotSupported`/`OpNotSupported`, codes 3/4/5)
+  returns `state == nil` with `isUnsupported == true`; malformed/timeout/fault
+  outcomes return `state == nil` with a mapped `BatteryFailure`; every outcome
+  leaves the session ready, and only not-ready/stale reads throw
+  `SessionError.notReady`. No writes are constructed by `2.2`/`2.5` paths, and
+  unsolicited `2.5` pushes are ignored (not required/observed; charging is
+  fetched via bounded GETs).
+- **AppModel refresh/truthfulness:** `refreshBattery()` remains `2.2`-only;
+  `refreshCharging()` reads `2.5` and updates only the charging field without
+  disturbing the `2.2` reading. Charging refreshes on ready/reconnect, the
+  shared panel-open debounce, header Refresh/`refreshBatteryAndCharging()`,
+  URL status refresh, and after battery pushes, coalescing to one in-flight
+  read plus at most one follow-up (no periodic polling loop). Unsupported or
+  failed reads silently clear the indicator; they never mark the battery
+  stale. Disconnect/reconnecting clears retained cable state so an old link's
+  charging status is never shown fresh after reconnect; product changes clear
+  battery + charging; stale generation/product/serial results are ignored.
+  Headphones still perform the read-only `2.5` read (for diagnostics/future
+  copy), but their single-battery presentation omits components/charging.
+- **UI/identifiers:** For QC Ultra Earbuds 2 (`0x4062`) and generic unknown
+  multi-record devices (component IDs right/left/case/unknown), the header
+  shows the aggregate `%` pill plus a compact Right / Left / Case pill row
+  (`—` for unknown/missing, red per component when fresh `<= 20%`) and a
+  charging indicator when fresh and known; the menu bar uses only the
+  aggregate percentage/low warning and never the case. Headphones keep the
+  exact single pill. Identifiers retain `header.battery` for the aggregate
+  pill and add `battery.aggregate` in presentation, `battery.components`,
+  `battery.component.right/left/case` (plus numeric IDs), `battery.charging`,
+  `battery.cableConnected`, and `battery.onBattery`; all copy is localized via
+  `L10n` + `en.lproj/Localizable.strings`, SF Symbols only, no
+  CoreBluetooth/BmapBLE imports in views/AppModel/presentation.
+- **Tests/hardware status:** green unit tests cover grouped/shuffled/duplicate/
+  unknown/case-only/legacy payloads, charging 0/1/malformed/unsupported,
+  VirtualHeadphone responders/pushes/faults/scripts, session timeouts/
+  generation/disconnect/shutdown guards and read-only wire assertions, and
+  AppModel/presentation refresh/staleness/low-threshold/UI-copy states.
+  **Hardware verification is pending:** no QC Ultra Earbuds 2 hardware was
+  available for this implementation, so per-bud/case/combined values, `2.5`
+  charging-cable behavior, and the component UI are verified only with
+  fixtures from public protocol notes and VirtualHeadphone. Orchestrator
+  smoke should also confirm Gen 1 headphones (`0x4066` firmware
+  `1.6.7+g6ebabd2`) battery/push behavior remains unchanged and record `2.5`
+  GET behavior (known vs unsupported) on headphones.
+
 ### Launch at Login
 
 The footer toggle wraps `SMAppService.mainApp` via `LaunchAtLoginManager` behind an
@@ -674,8 +762,11 @@ opt-in multipoint takeover `autoActivateRemainingLinkedHostOnDisconnect`, and
 true; false models PROCESSING-only or ignored `4.8` STARTs for read-back and
 unconfirmed tests), `pushPairingChange(_:after:)` for unsolicited `4.8` STATUS
 pushes, and the existing `pairingState`/`pairingSendsProcessing`/
-`pairingResultDelay`/`capabilities.pairingSupported` controls. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+`pairingResultDelay`/`capabilities.pairingSupported` controls. QC-20 adds
+`VirtualCapabilities.chargingSupported` (default true; false returns
+`FuncNotSupported` for `2.5`) and `pushChargingChange(_:after:)` alongside
+`isCharging`, custom scripts/faults, and battery-record updates for grouped
+`2.2` and charging tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Session layer
 
@@ -696,6 +787,11 @@ operations are serialized so guarded read/resolve/write sequences cannot interle
 QC-11 adds `readBattery()` (bounded `2.2` GET expecting STATUS) and a validated
 `batteryUpdates` stream for unsolicited `2.2` STATUS pushes from the current ready link
 (only `2.2` STATUS; malformed/unrelated/stale-link-generation packets are ignored).
+QC-20 adds read-only `readChargingState()` (`2.5` GET expecting STATUS bounded by
+`chargingReadTimeout`, default 4 s; unsupported/malformed/fault/timeout return
+`ChargingReadResult` with `state == nil` and keep the session ready) while `readBattery()`
+keeps returning all decoded records for grouped `BatterySnapshot`/`BatteryStatus`
+derivation.
 QC-12 adds `readMode()` (`31.3` GET → STATUS, exact 1-byte decode including `0xFF`,
 Cinema, custom, and unknown indices), `selectMode(index:announce:timeout:)` (single-flight
 `31.3` START `[0/1/2, 0]`; matching RESULT required; optional PROCESSING tolerated;

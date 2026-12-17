@@ -198,6 +198,59 @@ enum L10n {
     format("battery.failure.failedFormat", detail)
   }
 
+  // MARK: Battery components and charging (QC-20)
+
+  static var batteryComponentRight: String { string("battery.component.right") }
+  static var batteryComponentLeft: String { string("battery.component.left") }
+  static var batteryComponentCase: String { string("battery.component.case") }
+  static var batteryComponentCombined: String { string("battery.component.combined") }
+  static func batteryComponentOther(_ component: Int) -> String {
+    format("battery.component.otherFormat", component)
+  }
+
+  static func batteryComponentKnown(label: String, value: String) -> String {
+    format("battery.component.accessibilityKnownFormat", label, value)
+  }
+
+  static func batteryComponentKnownLow(label: String, value: String) -> String {
+    format("battery.component.accessibilityKnownLowFormat", label, value)
+  }
+
+  static func batteryComponentUnknown(label: String) -> String {
+    format("battery.component.accessibilityUnknownFormat", label)
+  }
+
+  static func batteryComponentHelpKnown(label: String, value: String) -> String {
+    format("battery.component.helpKnownFormat", label, value)
+  }
+
+  static func batteryComponentHelpKnownRemaining(
+    label: String,
+    value: String,
+    remaining: String
+  ) -> String {
+    format("battery.component.helpKnownRemainingFormat", label, value, remaining)
+  }
+
+  static var batteryChargingCableConnected: String {
+    string("battery.charging.cableConnected")
+  }
+  static var batteryChargingOnBattery: String {
+    string("battery.charging.onBattery")
+  }
+  static var batteryChargingCableAccessibility: String {
+    string("battery.charging.accessibilityCableConnected")
+  }
+  static var batteryChargingOnBatteryAccessibility: String {
+    string("battery.charging.accessibilityOnBattery")
+  }
+  static var batteryChargingCableHelp: String {
+    string("battery.charging.helpCableConnected")
+  }
+  static var batteryChargingOnBatteryHelp: String {
+    string("battery.charging.helpOnBattery")
+  }
+
   // MARK: Menu bar
 
   static func menuBarAccessibilityStatus(_ status: String) -> String {

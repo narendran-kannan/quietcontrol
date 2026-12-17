@@ -570,6 +570,12 @@ public struct PairingState: Equatable, Hashable, Sendable, CustomStringConvertib
 }
 
 /// `2.5` charging state payload `[0/1]`.
+///
+/// Per the QC-20 protocol notes, `1` indicates the charging cable is connected
+/// (not necessarily that the battery is actively charging or at any charge
+/// rate) and `0` indicates the device is running on battery. `isCharging` is
+/// retained for source compatibility; new UI copy uses `isCableConnected` /
+/// `isOnBattery` ("Cable connected" vs "On battery").
 public struct ChargingState: Equatable, Hashable, Sendable, CustomStringConvertible {
   public let isCharging: Bool
   public let rawValue: UInt8
@@ -591,8 +597,15 @@ public struct ChargingState: Equatable, Hashable, Sendable, CustomStringConverti
     self.rawValue = first
   }
 
+  /// `true` when `2.5` reports `1` (charging cable connected).
+  public var isCableConnected: Bool { isCharging }
+
+  /// `true` when `2.5` reports `0` (running on battery).
+  public var isOnBattery: Bool { !isCharging }
+
+  /// Accuracy note: `1` means cable connected, not a measured charge rate.
   public var description: String {
-    isCharging ? "charging" : "not charging"
+    isCharging ? "cable connected" : "on battery"
   }
 }
 

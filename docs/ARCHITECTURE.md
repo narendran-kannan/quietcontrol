@@ -37,35 +37,52 @@ script copies it to `QuietControl.app/Contents/MacOS/QuietControl`. The lowercas
 (a separate directory because the two names collide as files on case-insensitive
 APFS).
 
-## Header status and battery (QC-11)
+## Header status and battery (QC-11/QC-20)
 
 - **Read model:** `BatteryStatus` (`BmapSession/BatteryStatus.swift`) wraps decoded
-  `BatteryRecord`s, preserves every per-component level (`percent == nil` for `0xFF`,
-  `minutesRemaining == nil` for `0xFFFF`), and carries freshness metadata (`lastUpdated`,
-  `isStale`, `failure`) plus an optional `isCharging` field left `nil` until QC-20.
-  `isLow` is true for a known percentage `<= 20` (`21` and unknown are not low); a real
-  `0%` is distinct from unknown. **Aggregate rule for the header:** prefer a known
-  `primary` (`0`) record, then `combined` (`4`); otherwise round the average of known body
-  components (excluding charging `case`, component `3`); if only the case is known use it;
-  otherwise unknown (`nil`) and never `0%`. `remainingMinutes` follows the representative
-  record.
+  `BatteryRecord`s via `BatterySnapshot` (`BmapCore/BatterySnapshot.swift`), preserves every
+  per-component level (`percent == nil` for `0xFF`, `minutesRemaining == nil` for `0xFFFF`),
+  and carries freshness metadata (`lastUpdated`, `isStale`, `failure`) plus `charging:
+  BatteryChargingStatus` (`.unknown`, `.onBattery`, `.cableConnected`, `.unsupported`;
+  `isCharging: Bool?` remains a compatibility view). `isLow` is true for a known percentage
+  `<= 20` (`21` and unknown are not low); a real `0%` is distinct from unknown.
+  **Aggregate rule for the header (QC-20):** prefer a known `combined` (`4`) record; else
+  the lower known right (`1`)/left (`2`) bud level (a lone known bud is the single-value
+  fallback; ties prefer right); else a known legacy/primary (`0`) single/headphones
+  record; otherwise unknown (`nil`) and never `0%`. The charging `case` (`3`) and unknown
+  component IDs are never used as the aggregate. `remainingMinutes` follows the
+  representative aggregate record.
 - **Read/push transport:** `HeadphoneSession.readBattery()` runs a read-only `2.2` GET
   expecting `.status` via `withLink(_:)` with `SessionConfiguration.batteryTimeout`
   (default 4 s), decodes `BatteryRecord.decode`, and tags the result with the link's
   monotonic `connectionGeneration` (also in `SessionSnapshot`). `batteryUpdates` surfaces
   only valid `2.2` `STATUS` packets received on the current ready link; unrelated
   addresses/operators, malformed payloads, and events from an old link ID/generation are
-  ignored. This is typed plumbing for future `HeadphoneClient` operations (QC-12+).
-- **App refresh/debounce/staleness:** `AppModel` refreshes on session ready (including
-  reconnect), panel open (short 200 ms debounce on an injectable `BmapClock`, cancelled on
-  panel close), the header Refresh action, and battery pushes. Overlapping refreshes
-  coalesce to one in-flight read plus at most one follow-up; results are applied only if
-  they match the current ready connection generation, product ID, and update serial, so
-  stale/out-of-order responses and old-generation pushes cannot overwrite newer state.
-  Timeout/error while ready keeps the last known value and timestamp but marks it stale
-  with a `BatteryFailure`; disconnect/reconnecting/failed/unavailable/idle marks the
-  retained reading stale (never fresh). Changing product ID clears the old reading until a
-  new read succeeds.
+  ignored. QC-20 adds `readChargingState(timeout:)`: read-only `2.5` GET expecting STATUS
+  `[0/1]` via `withLink` bounded by `SessionConfiguration.chargingReadTimeout` (default
+  4 s), returning `ChargingReadResult` (typed `ChargingState`, `isUnsupported`, mapped
+  `BatteryFailure?`, generation). Unsupported firmware (ERROR 3/4/5) and
+  malformed/timeout/fault outcomes return `state == nil` and leave the session ready;
+  not-ready/stale reads throw `SessionError.notReady`; shutdown/disconnect/link/
+  generation guards apply. No writes are constructed by `2.2`/`2.5` paths, and
+  unsolicited `2.5` pushes are intentionally not consumed (charging is fetched via
+  bounded GETs). This is typed plumbing for future `HeadphoneClient` operations.
+- **App refresh/debounce/staleness:** `AppModel` refreshes `2.2` on session ready
+  (including reconnect), panel open (short 200 ms debounce on an injectable `BmapClock`,
+  cancelled on panel close), the header Refresh action, and battery pushes. Overlapping
+  refreshes coalesce to one in-flight read plus at most one follow-up; results are applied
+  only if they match the current ready connection generation, product ID, and update
+  serial, so stale/out-of-order responses and old-generation pushes cannot overwrite
+  newer state. Timeout/error while ready keeps the last known value and timestamp but
+  marks it stale with a `BatteryFailure`; disconnect/reconnecting/failed/unavailable/idle
+  marks the retained reading stale (never fresh) and clears retained charging state so an
+  old link's cable state is not shown fresh after reconnect. Changing product ID clears
+  the old reading + charging until new reads succeed. QC-20 `refreshCharging()` reads
+  `2.5` on ready/reconnect, the shared panel-open debounce, header Refresh
+  (`refreshBatteryAndCharging()`), URL status refresh, and after battery pushes,
+  coalescing one in-flight read plus at most one follow-up (no periodic polling). A
+  failed/unsupported read omits the indicator silently and never marks the battery stale;
+  generation/product/serial guards ignore stale charging results.
 - **Header UI/actions:** `DeviceHeaderPresentation` + `HeaderView` show device name/model,
   explicit status copy for every state (`Connected`, `Connecting…`,
   `Reconnecting (attempt n)`, `Headphones not found`, `Bluetooth unavailable`, failure
@@ -76,15 +93,63 @@ APFS).
   (failed/unavailable), Open Bluetooth Settings (off/unauthorized), Refresh + Disconnect
   (ready). `OnboardingCardView` is informational so actions are not duplicated; the QC-10
   identifiers `onboarding.retryButton` / `onboarding.openBluetoothSettingsButton` are
-  retained on the header retry/settings buttons. Views never import
-  CoreBluetooth/BmapBLE.
+  retained on the header retry/settings buttons. For earbuds (`0x4062` capability or
+  generic multi-record component IDs 1/2/3/unknown), `HeaderView` additionally shows a
+  compact localized Right / Left / Case pill row (`—` unknown/missing, red per component
+  when fresh `<= 20%`) and a charging indicator when fresh/known (“Cable connected” or “On
+  battery” with tooltip/accessibility noting no charge rate); headphones keep the single
+  battery pill unchanged. Views never import CoreBluetooth/BmapBLE.
 - **Menu-bar label:** `MenuBarPresentation` maps ready + fresh + known battery to
   the template headphones glyph plus percentage text; unknown, stale, failure, or
   not-ready states hide the percentage. Because template `NSStatusItem` images cannot be
   tinted red reliably, a fresh low reading (`<= 20%`) adds the template warning glyph
   `exclamationmark.triangle` beside the headphones glyph instead of faking red tinting.
-  `MenuBarLabelView` reads the observable `AppModel`, so it updates with state/battery
-  changes; evaluating it performs no CoreBluetooth work.
+  For earbuds the percentage is always the `BatterySnapshot` aggregate (combined/lower of
+  buds; never the case). `MenuBarLabelView` reads the observable `AppModel`, so it updates
+  with state/battery changes; evaluating it performs no CoreBluetooth work.
+
+## Earbuds battery components and charging (QC-20)
+
+- **Grouped snapshot (`BmapCore`):** `BatterySnapshot`/`BatteryComponentLevel` group `2.2`
+  records by component ID (0 primary/legacy/headphones, 1 right, 2 left, 3 case, 4
+  combined), not wire order; `components` are canonical sorted unique IDs, duplicate
+  records after the first are counted in `duplicateComponentIDs`, and unknown IDs are
+  preserved as `component N` but ignored for the aggregate. `aggregatePercent`/
+  `aggregateMinutesRemaining`/`aggregateComponent` implement combined → lower right/left
+  (lone known bud fallback; tie prefers right) → primary → unknown; case is never the
+  aggregate. Equality compares grouped canonical state (wire order is retained in
+  `records` for diagnostics but ignored for equality). Payload decode rejects malformed/
+  short payloads through `BatteryRecord.decode` (`invalidLength`/`valueOutOfRange`).
+  `ChargingState` `2.5` decoding maps `1` → cable connected, `0` → on battery (with
+  `isCableConnected`/`isOnBattery`; legacy `isCharging` alias) and shows accurate copy
+  (“Cable connected”/“On battery”) without inventing charging rate.
+- **Session/AppModel/UI:** `HeadphoneSession.readChargingState` and
+  `ChargingReadResult` implement the read-only `2.5` path; `BatteryStatus` exposes
+  per-component accessors (`right`/`left`/`chargingCase`/`combined`), unknown markers,
+  `isLow` per component, and `charging: BatteryChargingStatus`. `AppModel` keeps grouped
+  components/aggregate/charging in `battery`, preserves charging across `2.2` refreshes/
+  pushes unless the product/generation changes, and hides charging on stale/not-ready
+  states. `BatteryPresentation`/`DeviceHeaderPresentation` derive component pills and
+  charging copy only for component-capable devices; headphones' presentation equality is
+  unchanged even when a `2.5` read is known. `L10n`/`Localizable.strings` include all
+  component/charging copy. Identifiers: existing `header.battery` remains on the aggregate
+  pill (`BatteryPresentation.aggregateAccessibilityIdentifier == "battery.aggregate"`),
+  plus `battery.components`, `battery.component.right/left/case` (and numeric IDs),
+  `battery.charging`, `battery.cableConnected`, and `battery.onBattery`.
+- **VirtualHeadphone/tests:** `VirtualCapabilities.chargingSupported` (default true; false
+  returns `FuncNotSupported` for `2.5`) and `pushChargingChange(_:after:)` supplement
+  existing `isCharging`, scripts/faults, and grouped battery records. Tests:
+  `BatterySnapshotTests`, `VirtualHeadphoneBatteryChargingTests`,
+  `BatteryChargingSessionTests`, `BatteryChargingAppModelTests`,
+  `BatteryChargingPresentationTests`, and updated `BatteryAndHeaderPresentationTests`/
+  `AppStringsTests` cover grouped/shuffled/duplicate/unknown/case-only/legacy payloads,
+  charging 0/1/malformed/unsupported, fault/timeout/readiness/session guards, read-only
+  wire assertions, AppModel ready/panel/push/stale/reconnect/product-change/low-battery
+  states, and UI copy/identifiers with headphones unchanged.
+- **Hardware status:** implementation verified with unit tests and VirtualHeadphone
+  fixtures only; no QC Ultra Earbuds 2 hardware was available. Real earbuds component
+  values/case/combined UI, `2.5` charging behavior, and Gen 1 headphones unchanged/`2.5`
+  behavior remain for orchestrator hardware smoke; no live verification is claimed here.
 
 ## Immersive Audio (QC-14)
 
@@ -1008,7 +1073,7 @@ Every operation in the simulator parses incoming bytes with
 |---|---|
 | `0.3`, `0.5` | GET → STATUS product ID `[hi, lo, variant]` / firmware UTF-8 |
 | `1.7` | GET → 12-byte signed EQ profile; SETGET `[signed, band]` applies and echoes updated profile in simulators (`[signed, band]` or full 12-byte profile are both accepted by the controller; Gen 1 hardware returns the full profile); ignored/out-of-range writes echo old value or ERROR InvalidData |
-| `2.2`, `2.5` | GET → multi-component battery / charging byte |
+| `2.2`, `2.5` | GET → multi-component battery / charging byte (`2.5` `chargingSupported` capability; `pushChargingChange`) |
 | `4.1`, `4.2` | START → PROCESSING only; host linked state updates after `hostConnectDisconnectDelay` (clock-driven) |
 | `4.4`, `4.5`, `4.9` | GET → host list `[header, addr×6...]`, host info `[addr, status, reserved×2, name]`, local six-byte address; each gated by master `audioSourcesSupported` + its per-op capability flag; `4.14` is intentionally unknown (ERROR FuncNotSupported) |
 | `4.8` | GET → `[state]`; START `[1]`/`[0]` → optional PROCESSING then RESULT `[state, 1]` (optional delay; `pairingSendsResult=false` / `pairingUpdatesState=false` model PROCESSING-only/ignored STARTs) |
