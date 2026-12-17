@@ -119,6 +119,12 @@ private func waitForSleeper(
   }
 }
 
+/// Gives a VirtualHeadphone response a moment to cross the link/session tasks
+/// before a fake-clock advance can make a request timeout race the reply.
+private func settlePairingResponse() async throws {
+  try await Task.sleep(for: .milliseconds(25))
+}
+
 /// Strict QC-18 wire policy: identity probes are GET `0.3`/`0.5`, pairing traffic
 /// is only `4.8` GET or START `[0x01]`/`[0x00]`. No SET/SETGET, no other
 /// register (including `4.1`/`4.2`/`4.4`/`4.5`/`4.12`), no other START payload.
@@ -291,6 +297,11 @@ private func assertAllowedPairingTraffic(
   try await waitUntil("second pairing readback GET") {
     await pairingGetPackets(harness.headphone).count >= 2
   }
+  // Let the second STATUS reply propagate through the link/session before
+  // advancing the fake clock to the confirm deadline; otherwise the link's
+  // short request timeout can fire first and the late STATUS becomes an
+  // unsolicited push that overrides the failed state.
+  try await settlePairingResponse()
   try await waitForSleeper(
     harness.clock, at: SessionFakeClock.nanoseconds(.milliseconds(1800)))
   harness.clock.advance(by: .milliseconds(300))
@@ -540,6 +551,7 @@ private func assertAllowedPairingTraffic(
   try await waitUntil("second cancel readback GET") {
     await pairingGetPackets(failing.headphone).count >= 2
   }
+  try await settlePairingResponse()
   try await waitForSleeper(failing.clock, at: SessionFakeClock.nanoseconds(.milliseconds(100)))
   failing.clock.advance(by: .milliseconds(50))
   do {
@@ -609,6 +621,7 @@ private func assertAllowedPairingTraffic(
   try await waitUntil("second cancel readback GET") {
     await pairingGetPackets(harness.headphone).count >= 2
   }
+  try await settlePairingResponse()
   try await waitForSleeper(
     harness.clock, at: SessionFakeClock.nanoseconds(.milliseconds(1800)))
   harness.clock.advance(by: .milliseconds(300))
