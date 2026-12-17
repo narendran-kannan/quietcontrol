@@ -334,3 +334,33 @@ never recorded here.
   paths on hardware, and post-pairing new-source discovery (Gen 1 `4.4`/`4.5` still
   timed out and `4.12` returned FuncNotSupported). These are covered by
   VirtualHeadphone/session/AppModel tests.
+
+## 2026-12-17 — Mac audio output monitor/recovery CoreAudio smoke (#19)
+
+- **Environment:** This Mac (Apple Silicon, macOS 27), CoreAudio HAL via
+  `CoreAudioDeviceProvider`/`MacAudioMonitor`; sanitized output inventory omits
+  unrelated device identifiers.
+- **Enumeration (read-only):** Real CoreAudio output enumeration returned the
+  expected output-capable devices, with default output “Mac mini Speakers”
+  (`BuiltInSpeakerDevice`); monitor speakers, a display audio output, and a USB
+  audio device were listed. No Bose Bluetooth output device was exposed by macOS
+  during this smoke (Classic Bluetooth audio profile not present/active), so
+  `boseCandidates` was empty and no non-Bose device was marked or auto-selected.
+- **Missing-output UI:** The Audio Sources section showed “Mac audio: Mac mini
+  Speakers”, “Mac audio unavailable”, the guidance to open Bluetooth Settings and
+  connect the headphones for audio, Refresh, Retry, and the note that the active
+  source wasn’t reported; Refresh/Retry re-ran read-only enumeration without
+  changing the default output.
+- **Default-output switching (temporary, explicit user consent):** Switching the
+  default output from “Mac mini Speakers” to the DELL display output and then back
+  succeeded via `MacAudioMonitor.setDefaultOutput` with read-back verification
+  after each change; an independent CoreAudio probe confirmed the default was
+  restored to “Mac mini Speakers”.
+- **Open Bluetooth Settings:** Clicking the app’s Open Bluetooth Settings button
+  opened System Settings directly to the Bluetooth pane (window title
+  “Bluetooth”); System Settings was closed afterward.
+- **Not live-exercised:** A present Bose Bluetooth output (no Bose output was
+  exposed by macOS), UID `<BT-ADDR>:output` matching against a real Bose device,
+  the Use this Mac / automatic post-source-switch recovery path and its
+  polling/cancel flows, and name-only fallback against a real renamed device.
+  These are covered by MacAudio/AppModel VirtualHeadphone/fake-provider tests.
