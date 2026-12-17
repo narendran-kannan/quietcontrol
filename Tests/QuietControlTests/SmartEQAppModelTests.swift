@@ -951,3 +951,26 @@ private final class FailingSmartEQStore: SmartEQStoring {
   await model.shutdown()
   await session.shutdown()
 }
+
+@MainActor
+@Test func smartEQUnavailableMetadataMapsToUnavailableWithoutErrorOrWrites() async throws {
+  let fake = FakeSession()
+  let clock = VirtualClock()
+  let store = InMemorySmartEQStore()
+  let model = makeSmartModel(fake: fake, store: store, clock: clock)
+  await emitSmartReady(fake)
+  try await waitForEQReady(model)
+
+  await fake.enqueueNowPlayingOutcome(.failure(.unavailable))
+  await model.setSmartEQEnabled(true)
+  try await waitForSmartPhase(model, .unavailable)
+  #expect(model.smartEQ.status.error == nil)
+  #expect(model.smartEQPresentation.isUnavailable)
+  #expect(model.smartEQPresentation.error == nil)
+  #expect(model.smartEQPresentation.statusIdentifier == "smartEQ.unavailable")
+  #expect(await fake.count(of: "applyEQ") == 0)
+  #expect(await fake.count(of: "readNowPlaying") == 1)
+
+  await model.shutdown()
+  await fake.finish()
+}

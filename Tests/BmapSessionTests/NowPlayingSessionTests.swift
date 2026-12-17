@@ -172,6 +172,27 @@ private func collectStatusStream(
   await unsupportedHarness.stop()
 }
 
+@Test func sessionNowPlayingProcessingThenInvalidDataMapsUnavailableAndStaysReady() async throws {
+  // Observed Gen 1 firmware behavior with no AVRCP metadata: START 5.6 [0]
+  // answers PROCESSING then ERROR InvalidData (code 6). It must not surface as
+  // an unexpected PROVIDER response or retry loop.
+  let harness = nowPlayingHarness()
+  await harness.session.activate()
+  try await waitForReady(harness.session)
+  let key = VirtualOperationKey(address: BmapRequests.nowPlayingAddress, op: .start)
+  await harness.headphone.enqueueScript(
+    [
+      .packet(BmapPacket(block: 5, function: 6, operator: .processing, payload: [])),
+      .packet(BmapPacket(block: 5, function: 6, operator: .error, payload: [0x06])),
+    ],
+    for: key)
+  let failure = await expectNowPlayingFailure { try await harness.session.readNowPlaying() }
+  #expect(failure == .unavailable)
+  #expect(failure?.isRetryable == false)
+  #expect(isReady(await harness.session.state))
+  await harness.stop()
+}
+
 @Test func sessionNowPlayingDecodesMalformedAndHostileStatusPayloadsDefensively() async throws {
   let harness = nowPlayingHarness()
   let headphone = harness.headphone

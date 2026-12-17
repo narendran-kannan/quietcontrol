@@ -424,7 +424,8 @@ private func presentationMapping(
     "smartEQ.template.dance", "smartEQ.template.jazz", "smartEQ.template.classical",
     "smartEQ.template.podcast", "smartEQ.template.podcastTitle", "smartEQ.template.rock",
     "smartEQ.failure.notReady", "smartEQ.failure.disconnected", "smartEQ.failure.timeout",
-    "smartEQ.failure.cancelled", "smartEQ.failure.unsupported", "smartEQ.failure.malformed",
+    "smartEQ.failure.cancelled", "smartEQ.failure.unsupported", "smartEQ.failure.unavailable",
+    "smartEQ.failure.malformed",
   ]
   for key in requiredKeys {
     #expect(dictionary[key] != nil, "missing Smart EQ key \(key)")

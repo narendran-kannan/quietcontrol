@@ -1626,6 +1626,7 @@ enum L10n {
   static var smartEQFailureTimeout: String { string("smartEQ.failure.timeout") }
   static var smartEQFailureCancelled: String { string("smartEQ.failure.cancelled") }
   static var smartEQFailureUnsupported: String { string("smartEQ.failure.unsupported") }
+  static var smartEQFailureUnavailable: String { string("smartEQ.failure.unavailable") }
   static var smartEQFailureMalformed: String { string("smartEQ.failure.malformed") }
 
   static func smartEQMatchedPreset(_ name: String) -> String {

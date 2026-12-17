@@ -743,6 +743,13 @@ public actor BmapLink {
       }
 
     case .statusStream(let quietWindow, let stopAfter):
+      // Real devices may acknowledge a START-based enumeration with an
+      // interim PROCESSING before the STATUS records or a terminal ERROR.
+      // Tolerate it without arming/resetting the quiet window or counting it
+      // as a record.
+      if packet.operator == .processing {
+        return
+      }
       guard packet.operator == .status else {
         finishActive(id: spec.id, result: .failure(.unexpectedResponse(response)))
         return

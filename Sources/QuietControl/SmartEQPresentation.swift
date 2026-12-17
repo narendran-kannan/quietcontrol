@@ -290,6 +290,7 @@ struct SmartEQPresentation: Equatable, Sendable {
     case .cancelled: L10n.smartEQFailureCancelled
     case .timeout: L10n.smartEQFailureTimeout
     case .unsupported: L10n.smartEQFailureUnsupported
+    case .unavailable: L10n.smartEQFailureUnavailable
     case .malformedResponse: L10n.smartEQFailureMalformed
     case .deviceError(let detail): detail
     case .protocolError(let detail): detail

@@ -357,6 +357,28 @@ private func responsePacket(
   #expect(responses.allSatisfy { $0.address == packet.address && $0.operator == .status })
 }
 
+@Test func statusStreamToleratesInterimProcessingBeforeRecords() async throws {
+  let harness = await TestHarness.make()
+  let packet = BmapRequests.getHosts()
+  let task = Task {
+    try await harness.link.collect(
+      packet,
+      expecting: .statusStream(quietWindow: .seconds(5), stopAfter: 2),
+      timeout: .seconds(10)
+    )
+  }
+  try await waitUntil("stream request sent") {
+    await harness.transport.sentCount == 1
+  }
+  // Real START enumerations may answer PROCESSING before the STATUS records.
+  try await harness.transport.emit(responsePacket(packet.address, .processing, []))
+  try await harness.transport.emit(responsePacket(packet.address, .status, [1]))
+  try await harness.transport.emit(responsePacket(packet.address, .status, [2]))
+  let responses = try await task.value
+  #expect(responses.map(\.payload) == [[1], [2]])
+  #expect(responses.allSatisfy { $0.operator == .status })
+}
+
 @Test func statusStreamStopsAfterRequestedCountWithoutQuietWait() async throws {
   let harness = await TestHarness.make()
   let packet = BmapRequests.getHosts()

@@ -360,7 +360,7 @@ final class SmartEQController {
   private func handleReadFailure(_ failure: NowPlayingFailure) {
     cancelDebounce()
     switch failure {
-    case .unsupported, .notReady, .disconnected:
+    case .unsupported, .unavailable, .notReady, .disconnected:
       status = SmartEQStatus(phase: .unavailable)
     case .cancelled:
       if status.phase == .readingTrack { status.phase = .idle }

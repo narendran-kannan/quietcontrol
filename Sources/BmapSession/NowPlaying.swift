@@ -11,6 +11,11 @@ public enum NowPlayingFailure: Error, Equatable, Sendable, CustomStringConvertib
   case timeout
   /// Device reported `FuncNotSupported`/`OpNotSupported`/`FBlockNotSupported`.
   case unsupported
+  /// Device acknowledged `5.6` START but reported no usable metadata (for
+  /// example Gen 1 firmware returns PROCESSING then ERROR InvalidData when no
+  /// AVRCP track metadata is available). Treat as an honest unavailable state,
+  /// not a retry loop.
+  case unavailable
   case malformedResponse
   case deviceError(String)
   case protocolError(String)
@@ -29,6 +34,8 @@ public enum NowPlayingFailure: Error, Equatable, Sendable, CustomStringConvertib
       "Now-playing metadata read timed out"
     case .unsupported:
       "Now-playing metadata is not supported on this device"
+    case .unavailable:
+      "Now-playing metadata is unavailable"
     case .malformedResponse:
       "Invalid now-playing metadata response"
     case .deviceError(let detail):
@@ -48,7 +55,7 @@ public enum NowPlayingFailure: Error, Equatable, Sendable, CustomStringConvertib
 
   public var isRetryable: Bool {
     switch self {
-    case .notReady, .cancelled, .disconnected, .unsupported:
+    case .notReady, .cancelled, .disconnected, .unsupported, .unavailable:
       false
     case .timeout, .malformedResponse, .deviceError, .protocolError, .unexpectedResponse,
       .failed:
@@ -91,6 +98,10 @@ public enum NowPlayingFailure: Error, Equatable, Sendable, CustomStringConvertib
         switch detail.code.protocolErrorKind {
         case .functionNotSupported, .operationNotSupportedOrAuthRequired, .blockNotSupported:
           return .unsupported
+        case .invalidData:
+          // Observed on Gen 1 firmware for `5.6` START with no AVRCP track
+          // metadata: PROCESSING then ERROR InvalidData (code 6).
+          return .unavailable
         default:
           return .deviceError(detail.description)
         }

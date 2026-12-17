@@ -829,4 +829,5 @@
 "smartEQ.failure.timeout" = "timed out";
 "smartEQ.failure.cancelled" = "cancelled";
 "smartEQ.failure.unsupported" = "not supported";
+"smartEQ.failure.unavailable" = "no track metadata available";
 "smartEQ.failure.malformed" = "invalid response";
