@@ -115,6 +115,8 @@ import Testing
     "docs/HARDWARE_TESTING.md",
     "docs/COOKBOOK.md",
     "docs/ARCHITECTURE.md",
+    "docs/WEBSITE.md",
+    "docs/adr/0003-adhoc-github-website-distribution.md",
     "docs/hardware-notes.md",
     "docs/RELEASING.md",
     "docs/VERIFYING_RELEASES.md",
@@ -148,7 +150,9 @@ import Testing
     "docs/BMAP.md", "docs/HARDWARE_TESTING.md", "PRIVACY.md", "SECURITY.md",
     "CONTRIBUTING.md", "docs/COOKBOOK.md", "THIRD_PARTY_NOTICES.md",
     "CHANGELOG.md", "docs/RELEASING.md", "docs/VERIFYING_RELEASES.md",
-    "docs/adr/0002-omit-sparkle-for-v1.md", "packaging/homebrew/README.md",
+    "docs/adr/0002-omit-sparkle-for-v1.md",
+    "docs/adr/0003-adhoc-github-website-distribution.md",
+    "docs/WEBSITE.md", "packaging/homebrew/README.md",
   ] {
     #expect(readme.contains(link), "README.md should link \(link)")
   }
@@ -236,7 +240,8 @@ import Testing
     "swift test", "check-no-network.sh", "lint-no-proprietary.sh",
     "actions/upload-artifact", "gh release create", "if: always()",
     "security delete-keychain", "base64 -D", "NOTARYTOOL_KEY_P8_BASE64",
-    "publish:", "default: false",
+    "publish:", "default: false", "Require public repository before publishing",
+    "REPOSITORY_PRIVATE", "make it public",
   ] {
     #expect(releaseWorkflow.contains(token), "release.yml should contain \(token)")
   }
@@ -287,10 +292,34 @@ import Testing
     "TEMPLATE ONLY", "REPLACE_WITH_DMG_SHA256", "cask \"quietcontrol\"",
     "livecheck", "uninstall", "zap trash", "Application Support/QuietControl",
     "io.github.narendran-kannan.quietcontrol", "Gatekeeper",
+    "PERSONAL TAP", "homebrew/cask", "Homebrew 5", "NOT\n    notarized",
+    "Open Anyway",
   ] {
     #expect(cask.contains(token), "Homebrew cask template should contain \(token)")
   }
   #expect(cask.contains("Not affiliated") || cask.contains("not affiliated"))
+  #expect(
+    !cask.contains("brew install --cask --no-quarantine"),
+    "Homebrew template must not recommend the deprecated --no-quarantine workaround")
+
+  let adr0003 = try #require(
+    contentsByPath["docs/adr/0003-adhoc-github-website-distribution.md"])
+  for token in [
+    "ad-hoc", "GitHub Releases", "personal website", "Homebrew 5",
+    "personal", "not notarized", "WEBSITE.md", "Developer ID",
+    "io.github.narendran-kannan.quietcontrol",
+  ] {
+    #expect(adr0003.contains(token), "ADR 0003 should mention \(token)")
+  }
+
+  let website = try #require(contentsByPath["docs/WEBSITE.md"])
+  for token in [
+    "GitHub Releases", "SHA256SUMS", "shasum -a 256 -c SHA256SUMS",
+    "Open Anyway", "xattr -dr com.apple.quarantine", "Gen 1", "0x4066",
+    "not notarized", "Homebrew",
+  ] {
+    #expect(website.contains(token), "website snippet should mention \(token)")
+  }
 
   let releaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0.md"])
   for token in ["Draft", "0x4066", "0x4082", "0x4062", "#22", "#23", "notarized"] {

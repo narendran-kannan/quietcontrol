@@ -4,21 +4,25 @@ An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfo
 
 > Status: **pre-release on `main`** — the app, CLI, probe, and widget targets
 > are implemented and covered by the Swift Testing suite. Release-engineering
-> tooling for #26 (universal bundle, DMG/ZIP/`SHA256SUMS` packaging, optional
-> signing/notarization path, release workflow, Homebrew Cask template, release
-> docs) is prepared locally, but **no v1.0.0 tag, GitHub Release, notarized
-> artifact, or Homebrew Cask has been published**: Developer ID/notarization
-> credentials, public artifact hosting/tap decision, clean-Mac verification,
-> and a second hardware-verified model are still pending. Only Gen 1 QC Ultra
-> Headphones (`0x4066`, variant `0x01`, firmware `1.6.7+g6ebabd2`) have live
-> hardware evidence; Gen 2 and Earbuds 2 remain hardware-unverified, and #22
-> (Shortcuts metadata/widget gallery) and #23 (real AVRCP `5.6` track metadata)
-> have explicit pending verification items. See
-> [`docs/hardware-notes.md`](docs/hardware-notes.md) for the sanitized live
-> evidence log, [`docs/BMAP.md`](docs/BMAP.md) for protocol verification status,
-> and [`docs/RELEASING.md`](docs/RELEASING.md) for the release gates. No
-> screenshots are included yet; release screenshots will be captured from the
-> real app when release is prepared and are not fabricated.
+> tooling for #26 (universal bundle, DMG/ZIP/`SHA256SUMS` packaging, release
+> workflow, release docs, and an optional future Developer ID/notarization
+> path) is prepared locally. The chosen v1 distribution path is **ad-hoc signed
+> GitHub Releases linked from the personal website** (ADR 0003) — no paid Apple
+> Developer account is required. **No v1.0.0 tag, GitHub Release, or public
+> artifact has been published yet**: the repository must be made public,
+> clean-Mac verification and `release` environment approval must be completed,
+> and #22/#23 plus second-model hardware verification remain pending. Only Gen 1
+> QC Ultra Headphones (`0x4066`, variant `0x01`, firmware `1.6.7+g6ebabd2`) have
+> live hardware evidence; Gen 2 and Earbuds 2 remain hardware-unverified.
+> Official Homebrew (`homebrew/cask`) requires Developer ID signing and
+> notarization under Homebrew 5 policy, so the Homebrew template is for a
+> future personal tap only. See [`docs/hardware-notes.md`](docs/hardware-notes.md)
+> for the sanitized live evidence log, [`docs/BMAP.md`](docs/BMAP.md) for
+> protocol verification status, [`docs/RELEASING.md`](docs/RELEASING.md) for the
+> release gates, and [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website
+> download/install snippet. No screenshots are included yet; release
+> screenshots must be captured from the real app when release is prepared and
+> must not be fabricated.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -34,12 +38,13 @@ QuietControl is an independent project. It is not affiliated with, endorsed by, 
 
 Features on `main` are organized by the original milestones. They are built
 and tested, but **no version tags or release artifacts have been published
-yet**; #26 has prepared packaging, universal DMG/ZIP/checksums, the optional
-signing/notarization path, release workflow, Homebrew Cask template, and
-release/verification docs locally, with publication blocked on credentials,
-public hosting/clean-Mac/second-model verification, and pending #22/#23 items
-(see [`docs/RELEASING.md`](docs/RELEASING.md)). Hardware status is tracked
-separately in [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
+yet**; #26 has prepared universal ad-hoc-signed DMG/ZIP/checksums, the release
+workflow, and release/verification/website docs for GitHub Releases + personal
+website distribution (ADR 0003). Publication is still gated on making the
+repository public, clean-Mac verification, `release` environment approval, a
+second hardware-verified model, and pending #22/#23 items (see
+[`docs/RELEASING.md`](docs/RELEASING.md)). Hardware status is tracked separately
+in [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
 [`docs/BMAP.md`](docs/BMAP.md).
 
 | Milestone / release | Highlights | Current status on `main` |
@@ -48,7 +53,7 @@ separately in [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
 | M4 / v0.2 | Immersive Audio Still/Motion (`5.15` Gen 1, guarded `31.10` Gen 2/Earbuds), manual 3-band EQ with presets/custom presets | Implemented; Gen 1 Immersive/EQ live-verified (Gen 1 Still/Motion can detach `31.3` to `0xFF`); Gen 2/Earbuds Immersive writes disabled by default/unverified |
 | M5 / v0.3 | Audio Sources read model/switching, pairing, Mac audio recovery, earbuds battery/charging | Implemented; Gen 1 live probes found `5.1`/`4.9` work, `4.4`/`4.5` time out, `4.12` returns `FuncNotSupported`, pairing start/cancel/read-back works; switches/Mac audio Bose matching/earbuds components remain limited/unverified as noted below |
 | M6 / v0.4 | Context rules, App Intents/hotkeys/widget, local Smart EQ, opt-in RFCOMM fallback | Implemented; rules frontmost-app and RFCOMM explicit Classic/hotkeys live-verified on Gen 1. #22 remains open/blocked for Xcode `appintentsmetadataprocessor` (Shortcuts metadata/discovery) and widget-gallery verification; #23 remains open/blocked for real AVRCP `5.6` metadata (Gen 1 returns unavailable); RFCOMM automatic BLE-failure fallback/cross-host busy copy still need smoke |
-| M7 / v1.0 | Protocol/privacy/security/contributor/hardware docs, CI guards, release packaging | #25 docs/templates/guards implemented; #26 universal packaging, DMG/ZIP/checksums, release workflow, optional signing/notarization path, ADR 0002 (omit Sparkle), Homebrew template, `CHANGELOG.md`/`RELEASING`/`VERIFYING_RELEASES` prepared locally. No v1.0.0 tag/release/notarization/clean-Mac/second-model verification yet; #26 remains open/blocked |
+| M7 / v1.0 | Protocol/privacy/security/contributor/hardware docs, CI guards, release packaging | #25 docs/templates/guards implemented; #26 universal packaging, DMG/ZIP/checksums, release workflow, ADR 0002 (omit Sparkle), ADR 0003 (ad-hoc GitHub + website distribution), personal-tap Homebrew template, `CHANGELOG.md`/`RELEASING`/`VERIFYING_RELEASES`/`WEBSITE` prepared locally. No v1.0.0 tag/release, clean-Mac test, or second-model verification yet; #26 remains open/blocked |
 
 ## Documentation
 
@@ -66,11 +71,13 @@ separately in [`docs/HARDWARE_TESTING.md`](docs/HARDWARE_TESTING.md) and
 - [Contributing guide](CONTRIBUTING.md) — CLT-only setup/build/test/bundle workflow, issue/PR workflow, Swift Testing, coding conventions, fixture provenance, adding device profiles/rules/strings, provenance rules; [Code of Conduct](CODE_OF_CONDUCT.md).
 - [Issue map](docs/ISSUE_MAP.md) — local backlog IDs (QC-01…QC-26) mapped to GitHub issue numbers, milestones, and dependencies.
 - [Changelog](CHANGELOG.md) — Keep a Changelog/SemVer draft `1.0.0`, release-engineering prep, known limitations, and hardware verification matrix.
-- [Releasing guide](docs/RELEASING.md) — current v1.0.0 blockers, versioning, universal build/package, optional signing/notarization secrets, tag/release workflow, Homebrew and rollback/reproducibility.
+- [Releasing guide](docs/RELEASING.md) — current v1.0.0 blockers, ad-hoc GitHub Releases + personal-website path, versioning, universal build/package, optional future signing/notarization, tag/release workflow, personal-tap Homebrew notes, and rollback/reproducibility.
+- [Website release snippet](docs/WEBSITE.md) — ready-to-adapt download/install/verification section for the personal website (links to GitHub Releases and `SHA256SUMS`).
 - [Verifying releases](docs/VERIFYING_RELEASES.md) — `SHA256SUMS`, `lipo`, `plutil`, `codesign`, `stapler`, `spctl`, Gatekeeper/Open Anyway, clean-Mac test, ad-hoc TCC reset, and reproducibility limits.
 - [ADR 0001: base stack and licensing](docs/adr/0001-base-stack-and-licensing.md)
-- [ADR 0002: omit Sparkle for v1](docs/adr/0002-omit-sparkle-for-v1.md) — no auto-update framework/feed/EdDSA key in v1; manual GitHub Releases/Homebrew path.
-- [Homebrew Cask template](packaging/homebrew/README.md) — placeholder-only example pending a published release; not a final cask.
+- [ADR 0002: omit Sparkle for v1](docs/adr/0002-omit-sparkle-for-v1.md) — no auto-update framework/feed/EdDSA key in v1; manual GitHub Releases/website updates.
+- [ADR 0003: ad-hoc GitHub + website distribution for v1](docs/adr/0003-adhoc-github-website-distribution.md) — no paid Apple Developer account; official Homebrew requires notarization, personal tap optional later.
+- [Homebrew Cask template](packaging/homebrew/README.md) — personal-tap-only template with placeholder values; not an official `homebrew/cask` submission and not a final cask.
 - [Third-party notices and provenance](THIRD_PARTY_NOTICES.md) — no third-party code copied; reference projects and excluded proprietary material.
 
 The task backlog lives in GitHub Issues and Milestones (M0–M7). Each issue is also mirrored in `docs/issues/` so the plan is readable offline. The backlog can be re-synced idempotently with `python3 scripts/create_issues.py --repo narendran-kannan/quietcontrol`.
@@ -117,11 +124,13 @@ open build/QuietControl.app            # menu-bar item appears; no Dock icon, no
 ### Installation, upgrade, and uninstall
 
 **Current state (honest):** v1.0.0 has **not** been tagged or published. There is
-no GitHub Release artifact, notarized build, or Homebrew Cask yet; the blockers
-are Developer ID/notarization credentials, public artifact hosting/Homebrew tap
-decision, clean-Mac verification, a second hardware-verified model, and
-pending #22/#23 verification (see [`docs/RELEASING.md`](docs/RELEASING.md)).
-Do not expect a published download until those are resolved.
+no GitHub Release artifact or public download yet. v1 will be distributed as
+ad-hoc signed universal DMG/ZIP + `SHA256SUMS` on GitHub Releases, linked from
+the personal website (ADR 0003) — not notarized, and not in official Homebrew.
+The remaining blockers are making the repository public, clean-Mac verification,
+`release` environment approval, a second hardware-verified model, and pending
+#22/#23 verification (see [`docs/RELEASING.md`](docs/RELEASING.md)). Do not
+expect a published download until those are resolved.
 
 **Install from a local build (works today):**
 
@@ -140,24 +149,28 @@ Do not expect a published download until those are resolved.
 4. Optional CLI: symlink `Contents/Helpers/quietcontrol` from the bundle if
    wanted (see [CLI](#cli)); it is not installed globally by default.
 
-**Once a release is published (planned):**
+**Once a release is published (planned GitHub Releases + personal website):**
 
 - Download `QuietControl-<version>.dmg` (or `.zip`) and `SHA256SUMS` from the
-  GitHub Release, verify `shasum -a 256 -c SHA256SUMS`, open the DMG, and drag
-  `QuietControl.app` to `/Applications`. A notarized Developer ID release opens
-  normally; an ad-hoc release requires the documented Gatekeeper/Open Anyway
-  path.
-- Homebrew Cask, once a tap/cask is published:
-  `brew install --cask quietcontrol` (template and preconditions in
-  [`packaging/homebrew/README.md`](packaging/homebrew/README.md); placeholders
-  are not a final cask). Upgrade with `brew upgrade --cask quietcontrol`
-  (or replace the app); uninstall with `brew uninstall --cask quietcontrol` and
-  optional `brew uninstall --zap --cask quietcontrol`.
+  GitHub Release linked on the personal website, verify
+  `shasum -a 256 -c SHA256SUMS`, open the DMG, and drag `QuietControl.app` to
+  `/Applications`. v1 artifacts are ad-hoc signed and **not notarized**, so use
+  the documented Gatekeeper **Open Anyway** path (or deliberate `xattr -dr
+  com.apple.quarantine` removal after verifying the checksum). See
+  [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website snippet and
+  [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md) for verification.
+- Homebrew: official `homebrew/cask` requires Developer ID signing and
+  notarization under Homebrew 5 policy, so QuietControl v1 is **not** available
+  there without a paid Apple Developer account. A personal tap is an optional
+  later convenience only (`packaging/homebrew/README.md`); it does not bypass
+  Gatekeeper. Primary install/upgrade is replacing the app from GitHub Releases
+  or the personal website.
 
 **Upgrade:**
 
 - Quit QuietControl, replace `/Applications/QuietControl.app` with the newer
-  build (or `brew upgrade --cask quietcontrol` once published), verifying the
+  build from the GitHub Release/personal website (or a personal-tap
+  `brew upgrade --cask quietcontrol` if you installed that way), verifying the
   checksum first. Settings JSON under `~/Library/Application Support/QuietControl/`
   is preserved across upgrades. Check About or the app bundle Info.plist for
   the version (the unbundled CLI fallback reports the source
@@ -174,14 +187,15 @@ Do not expect a published download until those are resolved.
    (`SMAppService.mainApp`; there is no custom login-item file).
 3. Remove the widget from Notification Center/Widget gallery if you added one.
 4. Delete `/Applications/QuietControl.app` (or run
-   `brew uninstall --cask quietcontrol` once published).
+   `brew uninstall --cask quietcontrol` if you installed an optional personal
+   tap).
 5. Optional full data removal: quit the app and delete
    `~/Library/Application Support/QuietControl/`, which contains
    `rules.json`, `smart-eq.json`, `hotkeys.json`, `connection.json`,
    `custom-eq-presets.json`, and `widget-snapshot.json`. If the App Group
    container `~/Library/Group Containers/group.io.github.narendran-kannan.quietcontrol`
-   exists, delete it too (widget snapshot fallback). Homebrew `--zap` removes
-   these once a cask is published.
+   exists, delete it too (widget snapshot fallback). A personal-tap `--zap`
+   removes these if you installed that way.
 6. Remove any CLI symlink such as `/usr/local/bin/quietcontrol`, and optionally
    remove QuietControl from **System Settings → Privacy & Security → Bluetooth**.
    The app creates no log files and stores no `UserDefaults`/Preferences plist
@@ -1234,14 +1248,17 @@ widget boundaries, required docs/templates, and Smart EQ privacy.
   Items if needed, using a copy in `/Applications`).
 - **Ad-hoc signature / Gatekeeper:** `bundle.sh --no-sign` ad-hoc signs the app/CLI/
   widget; `codesign --verify --deep --strict --verbose=2 build/QuietControl.app` should
-  pass. No signed/notarized release artifact has been published yet (#26); ad-hoc
-  builds are not notarized, so `spctl -a -vv` rejects them and browser-downloaded
-  copies are quarantined. Verify `SHA256SUMS` and use **System Settings → Privacy &
-  Security → Open Anyway** (or right-click → Open) if blocked; for Homebrew only use
-  `--no-quarantine` after verifying checksums and only if the cask ships an ad-hoc
-  build. A notarized Developer ID release (when credentials are available) passes
-  Gatekeeper normally. `stapler validate` fails for ad-hoc builds (no ticket) — never
-  treat that as notarized. See [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md).
+  pass. No public release artifact has been published yet (#26); v1 releases are
+  ad-hoc signed and not notarized, so `spctl -a -vv` rejects them and browser/website
+  downloads are quarantined. Verify `SHA256SUMS` and use **System Settings → Privacy &
+  Security → Open Anyway** (or right-click → Open) if blocked, or deliberately run
+  `xattr -dr com.apple.quarantine /Applications/QuietControl.app` after verifying the
+  checksum. Official `homebrew/cask` requires Developer ID signing and notarization
+  under Homebrew 5 policy; a future personal tap does not bypass Gatekeeper and
+  `--no-quarantine` is deprecated. A notarized Developer ID release (if enabled in the
+  future via secrets) passes Gatekeeper normally. `stapler validate` fails for ad-hoc
+  builds (no ticket) — never treat that as notarized. See
+  [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md).
 - **Headphones asleep / not found:** wake the headphones (or connect them once), check
   they are in range and not held by another host; the app shows unavailable/retrying
   states rather than pretending connected. Powering headphones off/on triggers

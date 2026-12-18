@@ -6,8 +6,12 @@ name: Release
 # workflow_dispatch is a dry-run by default: it builds, tests, packages, verifies
 # and uploads workflow artifacts without creating a GitHub Release unless
 # `publish` is explicitly set to true (still gated by the `release` environment).
-# Optional signing/notarization secrets are documented in docs/RELEASING.md;
-# without them artifacts are ad-hoc signed and explicitly NOT notarized.
+# Primary v1 path (ADR 0003): ad-hoc signed universal artifacts published on
+# GitHub Releases and linked from the personal website. Optional Developer ID
+# signing/notarization secrets are documented in docs/RELEASING.md for a future
+# upgrade; without them artifacts are ad-hoc signed and explicitly NOT
+# notarized. The publish job refuses to publish from a private repository so
+# GitHub Release/website downloads are actually public.
 
 on:
   push:
@@ -308,6 +312,16 @@ jobs:
       contents: write
     environment: release
     steps:
+      - name: Require public repository before publishing
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          if [[ "$REPOSITORY_PRIVATE" == "true" ]]; then
+            echo "error: repository is private; make it public before publishing a GitHub Release for website/Homebrew downloads (ADR 0003)" >&2
+            exit 1
+          fi
+
       - name: Checkout release notes
         uses: actions/checkout@v4
 

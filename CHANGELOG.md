@@ -42,21 +42,28 @@ release gates in `docs/RELEASING.md` are satisfied.
   import/network/proprietary/shell guards, optional temporary-keychain Developer
   ID signing/notarization (skipped cleanly when secrets are absent), universal
   packaging/verification, artifact upload, and a `contents: write` publish job
-  gated by the protected `release` environment.
+  gated by the protected `release` environment and refusing to publish from a
+  private repository. Ad-hoc GitHub Releases + personal-website distribution is
+  the primary v1 path (ADR 0003).
 - `scripts/check-imports.sh` shared import-boundary guard (also called by CI).
 - ADR 0002 (`docs/adr/0002-omit-sparkle-for-v1.md`): omit Sparkle/auto-update
   for v1.0; manual GitHub Releases/Homebrew updates only, with requirements for
   a future self-owned keypair/feed recorded.
 - Homebrew Cask template (`packaging/homebrew/quietcontrol.rb` and
-  `packaging/homebrew/README.md`) with clearly marked placeholders for a future
-  published release, uninstall/zap paths verified against the app, livecheck,
-  Launch at Login notes, and Gatekeeper/quarantine caveats.
-- Release documentation: `docs/RELEASING.md` (release checklist, secrets,
-  signing/notarization, tagging, rollback/reproducibility),
+  `packaging/homebrew/README.md`) for an optional future **personal tap only**
+  (official `homebrew/cask` requires Developer ID signing/notarization under
+  Homebrew 5 policy and deprecates `--no-quarantine`), with clearly marked
+  placeholders, uninstall/zap paths verified against the app, livecheck, Launch
+  at Login notes, and Gatekeeper/quarantine caveats.
+- Release documentation: `docs/RELEASING.md` (release checklist, ad-hoc GitHub
+  + website path, optional future secrets/signing/notarization, tagging,
+  personal-tap notes, rollback/reproducibility),
   `docs/VERIFYING_RELEASES.md` (checksum/plist/lipo/codesign/stapler/spctl,
   Gatekeeper/Open Anyway, clean-Mac test, ad-hoc TCC reset notes),
-  `docs/release-notes/v1.0.0.md` draft, and README installation/upgrade/
-  uninstall/verification/troubleshooting updates.
+  `docs/WEBSITE.md` (personal-website download/install snippet),
+  `docs/release-notes/v1.0.0.md` draft, ADR 0003
+  (`docs/adr/0003-adhoc-github-website-distribution.md`), and README
+  installation/upgrade/uninstall/verification/troubleshooting updates.
 - Source-guard coverage for the new release docs/scripts/workflows and
   no-secret/no-network guardrails.
 
@@ -192,7 +199,11 @@ limits):**
   manual via GitHub Releases/Homebrew once published.
 - No screenshots are bundled yet; release screenshots must be captured from the
   real app when release is prepared, never fabricated.
-- Packaging/signing limits: without paid Apple Developer credentials artifacts
-  are ad-hoc signed and NOT notarized; a clean-Mac Gatekeeper/install test and
-  notarized build verification remain pending. Universal DMG/ZIP reproducibility
-  is best-effort (see `docs/VERIFYING_RELEASES.md`).
+- Packaging/signing limits: v1 artifacts are ad-hoc signed and NOT notarized
+  (no paid Apple Developer account; ADR 0003), so users must verify
+  `SHA256SUMS` and approve via Gatekeeper Open Anyway / deliberate quarantine
+  removal, and ad-hoc upgrades may require re-granting Bluetooth/Login Items
+  permissions. Official Homebrew requires notarization; a personal tap is
+  optional only. A clean-Mac Gatekeeper/install test, website publication, and
+  notarized-build verification (future optional path) remain pending. Universal
+  DMG/ZIP reproducibility is best-effort (see `docs/VERIFYING_RELEASES.md`).

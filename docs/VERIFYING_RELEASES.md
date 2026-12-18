@@ -3,8 +3,8 @@
 This guide explains how to verify a QuietControl release artifact (DMG, ZIP,
 checksums, universal architectures, Info.plist, code signature, Gatekeeper/
 notarization, and clean-Mac install). It does not claim that v1.0.0 has been
-published; see [`RELEASING.md`](RELEASING.md) and [`../CHANGELOG.md`](../CHANGELOG.md)
-for the current pre-release state.
+published; see [`RELEASING.md`](RELEASING.md), [ADR 0003](adr/0003-adhoc-github-website-distribution.md),
+and [`../CHANGELOG.md`](../CHANGELOG.md) for the current pre-release state.
 
 QuietControl is local-only and has no network calls in the app. Verification
 commands below are run by you in Terminal; only `notarytool` (when verifying a
@@ -14,15 +14,17 @@ notarized build) or browser downloads use the network.
 
 QuietControl release artifacts may be one of:
 
-- **Developer ID signed + notarized + stapled** (preferred when credentials are
-  available): `codesign` shows a Developer ID Application authority,
-  `stapler validate` succeeds, `spctl -a -vv` accepts the app/DMG, and Gatekeeper
-  launches it without Open Anyway.
-- **Ad-hoc signed** (the current no-credentials path): `codesign --verify`
-  succeeds locally, but it is **not notarized**; `spctl` will reject it, macOS
-  will quarantine browser downloads, and `stapler validate` will fail because no
-  ticket exists. Verify the SHA-256 and use Open Anyway only if you trust the
-  release/source. Never let an ad-hoc artifact be described as notarized.
+- **Ad-hoc signed** (**the primary v1 release path**, ADR 0003, because no paid
+  Apple Developer account is assumed): `codesign --verify` succeeds locally, but
+  it is **not notarized**; `spctl` will reject it, macOS will quarantine browser/
+  website downloads, and `stapler validate` will fail because no ticket exists.
+  Verify the SHA-256 and use Open Anyway (or deliberate quarantine removal) only
+  if you trust the release/source. Never let an ad-hoc artifact be described as
+  notarized.
+- **Developer ID signed + notarized + stapled** (optional future upgrade when
+  Developer ID/notary secrets are configured): `codesign` shows a Developer ID
+  Application authority, `stapler validate` succeeds, `spctl -a -vv` accepts the
+  app/DMG, and Gatekeeper launches it without Open Anyway.
 - **Unsigned** (local `--unsigned` test builds only): `codesign --verify` fails;
   do not distribute or claim these as release artifacts.
 
@@ -148,11 +150,14 @@ unless both `stapler validate` and `spctl` pass on the artifact.
   `xattr -l /Applications/QuietControl.app`; removing it deliberately is
   `xattr -dr com.apple.quarantine /Applications/QuietControl.app`. Only do this
   for an artifact whose checksum and source you trust.
-- Homebrew Cask: a notarized release needs no workaround. If a cask ships an
-  ad-hoc/unsigned build, Homebrew behavior depends on whether quarantine is
-  applied; `brew install --cask --no-quarantine quietcontrol` is an explicit
-  opt-in only after verifying the checksum. See the cask caveats template in
-  `packaging/homebrew/quietcontrol.rb` and `docs/RELEASING.md`.
+- Homebrew: official `homebrew/cask` requires Developer ID signing and
+  notarization under Homebrew 5 policy, so QuietControl v1 ad-hoc builds are not
+  eligible there. An optional personal tap is possible later, but it does not
+  bypass Gatekeeper: verify `SHA256SUMS`, confirm/trust the tap as required by
+  your Homebrew version, then approve the app via Open Anyway or deliberate
+  `xattr -dr com.apple.quarantine` removal. Do not rely on `--no-quarantine`
+  (deprecated in Homebrew 5) or disable Gatekeeper/SIP. See
+  `packaging/homebrew/README.md` and `docs/RELEASING.md`.
 
 ## 6. Verify and mount the DMG read-only
 
@@ -180,8 +185,9 @@ prior QuietControl install/TCC/login-item state:
 1. Download DMG + ZIP + SHA256SUMS; verify checksums.
 2. Mount DMG, drag `QuietControl.app` to `/Applications`, eject.
 3. Launch from `/Applications`: menu-bar item appears, no Dock icon/panel at
-   launch. On an ad-hoc build, confirm the documented Open Anyway/quarantine
-   behavior; on a notarized build, confirm Gatekeeper opens it normally.
+   launch. For v1 ad-hoc builds, confirm the documented Open Anyway/quarantine
+   behavior (and verify `SHA256SUMS` first); only a future notarized build should
+   launch without that prompt.
 4. Grant Bluetooth when prompted; verify connection and header/battery/mode on
    supported hardware. **Only Gen 1 QC Ultra Headphones (`0x4066`, variant
    `0x01`, firmware `1.6.7+g6ebabd2`) is live-verified**; do not present Gen 2

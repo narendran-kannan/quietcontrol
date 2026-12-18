@@ -1,24 +1,41 @@
 # Releasing QuietControl
 
-This checklist covers versioning, verification, universal packaging, optional
-Developer ID signing/notarization, GitHub Release publication, Homebrew Cask
-updates, and rollback. It describes the release-engineering tooling in this
-repository; it is **not** a claim that v1.0.0 has been tagged or published.
+This checklist covers versioning, verification, universal packaging, GitHub
+Releases + personal-website publication, optional future Developer ID
+signing/notarization, personal-tap Homebrew notes, and rollback. It describes
+the release-engineering tooling in this repository; it is **not** a claim that
+v1.0.0 has been tagged or published.
+
+## Distribution decision for v1 (ADR 0003)
+
+v1 is distributed **ad-hoc signed** through GitHub Releases and the maintainer's
+personal website; **no paid Apple Developer account is required**. Universal
+`arm64` + `x86_64` DMG/ZIP plus `SHA256SUMS` are built and packaged ad-hoc by
+the release workflow (no signing secrets needed) and verified before a manual
+approval gate publishes the GitHub Release. The personal website links to the
+release and repeats the download/checksum/Gatekeeper instructions
+(`docs/WEBSITE.md`).
+
+Official `homebrew/cask` requires Developer ID signing and notarization under
+Homebrew 5 policy (and deprecates `--no-quarantine`), so QuietControl v1 is not
+eligible there without a paid Apple Developer membership. The cask template in
+`packaging/homebrew/` is for an optional future **personal tap** only and does
+not bypass Gatekeeper.
 
 ## Current v1.0.0 blockers (as of the #26 release-engineering preparation)
 
 Do not push a `v1.0.0` tag or publish a release until the maintainer/orchestrator
 has resolved these prerequisites honestly:
 
-- **No public distribution/hosting decision yet.** The repository is private and
-  no Homebrew tap or public release hosting has been configured; publishing a
-  release or cask requires the visibility/artifact-hosting decision.
-- **No paid Apple Developer credentials are assumed.** Developer ID signing and
-  notarization secrets are not present. Artifacts built without them are ad-hoc
-  signed and explicitly NOT notarized.
+- **Repository/artifact visibility:** the repository is currently private and
+  GitHub Releases/website downloads are not public yet. Make the repository
+  public (or otherwise publish the verified artifacts at public URLs) before
+  publishing; the release workflow's publish job refuses to publish from a
+  private repository.
 - **No clean-Mac / clean-user-account install test** has been performed for the
-  packaged DMG/ZIP (and #22 Shortcuts/widget-gallery verification still needs
-  full Xcode/GUI).
+  packaged DMG/ZIP, including Gatekeeper **Open Anyway**/quarantine checks and
+  Bluetooth TCC/Launch at Login behavior on a fresh account (#22 Shortcuts/
+  widget-gallery verification still needs full Xcode/GUI too).
 - **Release hardware gate not met:** only QC Ultra Headphones Gen 1 (`0x4066`,
   variant `0x01`, firmware `1.6.7+g6ebabd2`) is live hardware-verified. Gen 2
   (`0x4082`) and Earbuds 2 (`0x4062`) remain hardware-unverified, and #22/#23
@@ -28,12 +45,16 @@ has resolved these prerequisites honestly:
   documented/`hardware-needed` or defer explicitly.
 - **GitHub `release` environment protection** must be configured with required
   reviewers (and tag restrictions) before tags rely on the manual approval gate.
+- **Personal website update:** copy the released links/checksum/instructions
+  from `docs/WEBSITE.md` to the personal website after publication.
 - **Sparkle is omitted for v1** by decision (`docs/adr/0002-omit-sparkle-for-v1.md`);
   no appcast/EdDSA feed exists.
 
-Universal arm64 + x86_64 ad-hoc builds, DMG/ZIP/SHA256SUMS packaging, and
-checksum/DMG verification work locally with Command Line Tools only. Signed or
-notarized paths are implemented but unverified without credentials.
+Apple Developer ID signing/notarization is **optional future tooling**, not a v1
+gate: the workflow supports it when secrets are configured, but v1 artifacts are
+ad-hoc signed and explicitly NOT notarized. Universal ad-hoc builds,
+DMG/ZIP/SHA256SUMS packaging, and checksum/DMG verification work locally with
+Command Line Tools only.
 
 ## Versioning and metadata
 
@@ -58,12 +79,26 @@ notarized paths are implemented but unverified without credentials.
   bundle timestamps in `bundle.sh`. This improves determinism but does not make
   DMG/ZIP artifacts byte-for-byte reproducible (see limitations below).
 
-## One-time maintainer/CI setup (only if signing/notarization is desired)
+## One-time maintainer/CI setup
 
-Store secrets only in GitHub encrypted secrets or the local environment; never
-commit `.p12`, `.p8`, passwords, keychains, or tokens. The release workflow
-never prints secret values and removes temporary keychain/key files in an
-`always()` cleanup step.
+### Ad-hoc GitHub Releases + personal website (current v1 path)
+
+1. Make the repository public before publishing a release.
+2. Configure the repository's `release` GitHub Environment with required
+   reviewers (and restrict deployment branches/tags to `v*`). The publish job
+   uses `environment: release`; this is the manual approval gate before
+   `gh release create`.
+3. No signing secrets are required. The workflow packages ad-hoc signed
+   universal artifacts when the signing secrets below are absent and explicitly
+   labels them NOT notarized.
+
+### Optional future Developer ID signing/notarization
+
+Only set these up if a paid Apple Developer membership becomes available (see
+ADR 0003). Store secrets only in GitHub encrypted secrets or the local
+environment; never commit `.p12`, `.p8`, passwords, keychains, or tokens. The
+release workflow never prints secret values and removes temporary keychain/key
+files in an `always()` cleanup step.
 
 Required GitHub Secrets for Developer ID signed releases:
 
@@ -90,11 +125,6 @@ Notary credentials (configure exactly one complete scheme; the workflow and
 Without the `.p12` trio the workflow packages ad-hoc signed artifacts
 (`--no-sign`) and reports them as NOT notarized. Setting only some credential
 variables is a hard error rather than a silent fallback.
-
-Also configure the repository's `release` GitHub Environment with required
-reviewers (and restrict deployment branches/tags to `v*`). The publish job uses
-`environment: release`; this is the manual approval gate before `gh release
-create`.
 
 ## Release checklist
 
@@ -215,32 +245,37 @@ do not fabricate screenshots or hardware results.
    commit. Do not bypass the approval gate or publish from an unreviewed branch.
 5. Check the GitHub Release: assets attached, SHA256SUMS matches local
    artifacts, release notes list verified/unverified hardware and known
-   limitations, and the notarization status is stated accurately.
+   limitations, and the signing/notarization status is stated accurately.
+6. Update the personal website download/install section from
+   `docs/WEBSITE.md` with the published version/tag links and `SHA256SUMS`
+   link; verify the links resolve while logged out/incognito and confirm the
+   website makes no analytics/network additions beyond static links.
 
-### 5. Homebrew Cask (only after a published release/decision)
+### 5. Homebrew (optional personal tap; NOT official homebrew/cask)
 
-Do not create or push a public tap without the maintainer decision and
-credentials. The prepared template is `packaging/homebrew/quietcontrol.rb`
-(with `packaging/homebrew/README.md`).
+QuietControl v1 is ad-hoc signed without a Developer ID, so it is **not
+eligible for official `homebrew/cask`** under Homebrew 5 policy (which requires
+Gatekeeper-accepted, Developer ID signed and notarized apps and deprecates
+`--no-quarantine`). Do not open a `homebrew/cask` PR unless a later release is
+properly signed and notarized.
 
-1. Copy the template to the chosen `homebrew-quietcontrol` tap (or open a
-   `homebrew/cask` PR only after the project is public/eligible).
-2. Set `version` to `X.Y.Z` and `sha256` to the `.dmg` hash from the published
+A personal tap is an optional later convenience only, after a public release:
+`packaging/homebrew/quietcontrol.rb` and `packaging/homebrew/README.md`.
+
+1. If you choose to publish a personal tap, copy the template there and set
+   `version` to `X.Y.Z` and `sha256` to the `.dmg` hash from the published
    `SHA256SUMS` (never commit placeholder checksums as if final).
-3. Validate against the real release:
-   ```sh
-   brew audit --cask --strict ./quietcontrol.rb
-   brew style ./quietcontrol.rb
-   brew install --cask ./quietcontrol.rb
-   ```
-4. Document `brew install --cask quietcontrol`, uninstall `brew uninstall --cask
-   quietcontrol`, and `brew uninstall --zap --cask quietcontrol` (removes
-   `~/Library/Application Support/QuietControl`; Launch at Login must be turned
-   off before uninstall). Note the Gatekeeper/quarantine caveats accurately for
-   ad-hoc vs notarized builds; use `--no-quarantine` only as a documented
-   opt-in after checksum verification, never as a silent default claim.
-5. On each future release update the tap version/sha256 (and livecheck), and
-   open a PR rather than force-pushing if the tap is shared.
+2. Validate against the real release with `brew style ./quietcontrol.rb` and a
+   functional `brew install --cask ./quietcontrol.rb` / uninstall test. Do not
+   misrepresent `brew audit` results: an ad-hoc unsigned app may be flagged by
+   design.
+3. Document tap trust requirements (newer Homebrew versions may require
+   trusting a third-party tap), uninstall/zap, and the Gatekeeper **Open
+   Anyway** / deliberate `xattr -dr com.apple.quarantine` path after checksum
+   verification. Do not recommend `--no-quarantine` (deprecated in Homebrew 5)
+   or disabling Gatekeeper/SIP, and never claim the app is notarized.
+4. On each future release update the tap version/sha256 (and livecheck) if you
+   keep it; otherwise point users to GitHub Releases/website.
 
 ### 6. Sparkle/appcast (not part of v1)
 
@@ -280,7 +315,11 @@ review/guard updates, and an end-to-end update test from a prior notarized build
 - [`release-notes/v1.0.0.md`](release-notes/v1.0.0.md) — draft release notes.
 - [`adr/0002-omit-sparkle-for-v1.md`](adr/0002-omit-sparkle-for-v1.md) —
   Sparkle omission decision.
-- [`../packaging/homebrew/README.md`](../packaging/homebrew/README.md) — Cask
-  template instructions.
+- [`adr/0003-adhoc-github-website-distribution.md`](adr/0003-adhoc-github-website-distribution.md)
+  — ad-hoc GitHub Releases + personal-website distribution decision.
+- [`WEBSITE.md`](WEBSITE.md) — personal-website download/install/verification
+  snippet.
+- [`../packaging/homebrew/README.md`](../packaging/homebrew/README.md) — personal-tap-only
+  Cask template instructions.
 - [`../README.md`](../README.md) — user installation/upgrade/uninstall and
   troubleshooting.

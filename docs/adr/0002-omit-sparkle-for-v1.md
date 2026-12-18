@@ -32,8 +32,9 @@ key material is added in this release line.
 
 For v1.0, updates are manual and explicit:
 
-- Users download new versions from GitHub Releases (DMG/ZIP plus
-  `SHA256SUMS`) and/or upgrade through the Homebrew Cask once published.
+- Users download new versions from GitHub Releases / the personal website
+  (DMG/ZIP plus `SHA256SUMS`); an optional future personal-tap Homebrew Cask
+  is not an official install path (see ADR 0003).
 - The app contains no background update check and makes no network requests;
   it displays its version/build in About and `quietcontrol --version`.
 - Release notes, the changelog, and `docs/VERIFYING_RELEASES.md` explain how to
