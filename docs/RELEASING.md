@@ -4,7 +4,9 @@ This checklist covers versioning, verification, universal packaging, GitHub
 Releases + personal-website publication, optional future Developer ID
 signing/notarization, personal-tap Homebrew notes, and rollback. `v1.0.0-rc.1`
 is published as a pre-release, while final `v1.0.0` stable is not yet tagged or
-published.
+published. An optional personal Homebrew tap
+(`narendran-kannan/homebrew-quietcontrol`) serves rc.1 in addition to the
+primary GitHub Release and website downloads.
 
 ## Distribution decision for v1 (ADR 0003)
 
@@ -17,10 +19,14 @@ release and repeats the download/checksum/Gatekeeper instructions
 (`docs/WEBSITE.md`).
 
 Official `homebrew/cask` requires Developer ID signing and notarization under
-Homebrew 5 policy (and deprecates `--no-quarantine`), so QuietControl v1 is not
-eligible there without a paid Apple Developer membership. The cask template in
-`packaging/homebrew/` is for an optional future **personal tap** only and does
-not bypass Gatekeeper.
+Homebrew 5 policy (and deprecates/removes `--no-quarantine`), so QuietControl v1
+is not eligible there without a paid Apple Developer membership. An optional
+**personal tap** is published at
+`https://github.com/narendran-kannan/homebrew-quietcontrol`
+(`Casks/quietcontrol.rb`, installed as
+`brew install --cask narendran-kannan/quietcontrol/quietcontrol`); it does not
+bypass Gatekeeper, and `packaging/homebrew/` holds the update instructions and
+placeholder template.
 
 ## Current status and remaining final-v1 blockers
 
@@ -286,31 +292,54 @@ do not fabricate screenshots or hardware results.
    link; verify the links resolve while logged out/incognito and confirm the
    website makes no analytics/network additions beyond static links.
 
-### 5. Homebrew (optional personal tap; NOT official homebrew/cask)
+### 5. Homebrew (personal tap; NOT official homebrew/cask)
 
 QuietControl v1 is ad-hoc signed without a Developer ID, so it is **not
-eligible for official `homebrew/cask`** under Homebrew 5 policy (which requires
-Gatekeeper-accepted, Developer ID signed and notarized apps and deprecates
-`--no-quarantine`). Do not open a `homebrew/cask` PR unless a later release is
-properly signed and notarized.
+eligible for official `homebrew/cask`** under Homebrew 5+ policy (which requires
+Gatekeeper-accepted, Developer ID signed and notarized apps and deprecates/
+removes `--no-quarantine`). Do not open a `homebrew/cask` PR unless a later
+release is properly signed and notarized.
 
-A personal tap is an optional later convenience only, after a public release:
-`packaging/homebrew/quietcontrol.rb` and `packaging/homebrew/README.md`.
+The optional personal tap is published at
+`https://github.com/narendran-kannan/homebrew-quietcontrol`, with the cask at
+`Casks/quietcontrol.rb`. For `v1.0.0-rc.1` it pins `version "1.0.0-rc.1"` and
+`sha256 "23bfc218e443f5256f6d9392a380133129825d4182d53ca341d58343c40fa8ae"`
+(the published `.dmg` checksum). Install with
+`brew install --cask narendran-kannan/quietcontrol/quietcontrol` (Homebrew 6+
+trusts the fully qualified cask) or tap + `brew trust --cask
+narendran-kannan/quietcontrol/quietcontrol` before a short-name install. The
+cask does not bypass Gatekeeper: Homebrew verifies the pinned checksum and
+still applies quarantine, so users approve the app via **System Settings →
+Privacy & Security → Open Anyway** or deliberate `xattr -dr
+com.apple.quarantine /Applications/QuietControl.app` after trusting the
+release. Do not recommend `--no-quarantine` or disabling Gatekeeper/SIP, and
+never claim the app is notarized.
 
-1. If you choose to publish a personal tap, copy the template there and set
-   `version` to `X.Y.Z` and `sha256` to the `.dmg` hash from the published
-   `SHA256SUMS` (never commit placeholder checksums as if final).
-2. Validate against the real release with `brew style ./quietcontrol.rb` and a
-   functional `brew install --cask ./quietcontrol.rb` / uninstall test. Do not
-   misrepresent `brew audit` results: an ad-hoc unsigned app may be flagged by
-   design.
-3. Document tap trust requirements (newer Homebrew versions may require
-   trusting a third-party tap), uninstall/zap, and the Gatekeeper **Open
-   Anyway** / deliberate `xattr -dr com.apple.quarantine` path after checksum
-   verification. Do not recommend `--no-quarantine` (deprecated in Homebrew 5)
-   or disabling Gatekeeper/SIP, and never claim the app is notarized.
-4. On each future release update the tap version/sha256 (and livecheck) if you
-   keep it; otherwise point users to GitHub Releases/website.
+The tap cask for rc.1 passed `ruby -c Casks/quietcontrol.rb`, and its URL and
+checksum match the published release. Homebrew was not installed on the build
+Mac, so `brew style`, `brew audit`, and functional `brew install --cask` /
+launch / `brew uninstall --cask` checks remain manual on a Mac with Homebrew;
+`brew audit` may flag the unsigned ad-hoc build by design. `livecheck` is
+intentionally omitted for rc.1 because `:github_latest` ignores GitHub
+pre-releases.
+
+On each future release:
+
+1. Publish the public tagged GitHub Release with `QuietControl-<version>.dmg`,
+   `.zip`, and `SHA256SUMS`.
+2. Update the tap's `Casks/quietcontrol.rb` `version` (no leading `v`) and
+   `sha256` from the published `.dmg` checksum (never commit placeholder
+   checksums). Keep `packaging/homebrew/quietcontrol.rb` as the placeholder
+   template and sync its caveats if wording changes, per
+   `packaging/homebrew/README.md`.
+3. Validate with `ruby -c Casks/quietcontrol.rb`, `brew style` where available,
+   and a functional `brew install --cask narendran-kannan/quietcontrol/quietcontrol`
+   / uninstall test. Do not misrepresent `brew audit` results: an ad-hoc
+   unsigned app may be flagged by design.
+4. Add/restore `livecheck` once a stable release exists (or keep updating
+   version/sha256 manually), and document any Homebrew tap-trust changes.
+5. If you later distribute a Developer ID signed and notarized release, revisit
+   eligibility for the official `homebrew/cask` tap.
 
 ### 6. Sparkle/appcast (not part of v1)
 
@@ -354,7 +383,7 @@ review/guard updates, and an end-to-end update test from a prior notarized build
   — ad-hoc GitHub Releases + personal-website distribution decision.
 - [`WEBSITE.md`](WEBSITE.md) — personal-website download/install/verification
   snippet.
-- [`../packaging/homebrew/README.md`](../packaging/homebrew/README.md) — personal-tap-only
-  Cask template instructions.
+- [`../packaging/homebrew/README.md`](../packaging/homebrew/README.md) — published
+  personal-tap cask, template, validation status, and update instructions.
 - [`../README.md`](../README.md) — user installation/upgrade/uninstall and
   troubleshooting.

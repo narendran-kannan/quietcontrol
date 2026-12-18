@@ -1,21 +1,30 @@
-# TEMPLATE ONLY — not a final/submittable cask yet.
+# TEMPLATE ONLY — not the published cask.
 #
-# QuietControl v1.0.0 has not been tagged or published. This template is for a
-# FUTURE PERSONAL TAP only. Homebrew 5+ requires Developer ID signing and
-# notarization for the official homebrew/cask tap; an ad-hoc/unnotarized
-# QuietControl build is not eligible there (and --no-quarantine is deprecated).
-# See docs/adr/0003-adhoc-github-website-distribution.md and
+# The published personal tap is
+# https://github.com/narendran-kannan/homebrew-quietcontrol (Casks/quietcontrol.rb)
+# and currently serves v1.0.0-rc.1. This file keeps placeholder version/sha256
+# values as a starting point for future releases. It is for a PERSONAL TAP
+# only: Homebrew 5+ requires Developer ID signing and notarization for the
+# official homebrew/cask tap; an ad-hoc/unnotarized QuietControl build is not
+# eligible there (and --no-quarantine is deprecated). See
+# docs/adr/0003-adhoc-github-website-distribution.md and
 # packaging/homebrew/README.md.
 #
-# Before copying this file into a personal Homebrew tap:
+# To update the personal tap for a future release:
 #   1. Publish the public vX.Y.Z GitHub Release with QuietControl-X.Y.Z.dmg and
 #      SHA256SUMS (see docs/RELEASING.md and docs/WEBSITE.md).
-#   2. Replace `version` with the released version (no leading "v").
+#   2. Set `version` in the tap's Casks/quietcontrol.rb to the released version
+#      (no leading "v").
 #   3. Replace `sha256` with the SHA-256 of QuietControl-X.Y.Z.dmg from
 #      SHA256SUMS. Do NOT commit or submit placeholder checksums.
-#   4. Validate against the real release with `brew style ./quietcontrol.rb`
-#      and a functional `brew install --cask ./quietcontrol.rb`; note that
-#      `brew audit` may flag the unsigned ad-hoc build by design.
+#   4. Validate the tap cask with `ruby -c Casks/quietcontrol.rb`, `brew style`
+#      where available, and a functional
+#      `brew install --cask narendran-kannan/quietcontrol/quietcontrol` /
+#      `brew uninstall --cask quietcontrol` test; note that `brew audit` may
+#      flag the unsigned ad-hoc build by design.
+#   5. `livecheck` with `:github_latest` ignores GitHub pre-releases (like
+#      rc.1); omit it for pre-releases and re-add it once a stable release
+#      exists.
 #
 # An ad-hoc/unsigned build is NOT notarized. Keep the Gatekeeper caveats
 # accurate; personal taps do not bypass macOS security checks.

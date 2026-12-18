@@ -151,13 +151,18 @@ unless both `stapler validate` and `spctl` pass on the artifact.
   `xattr -dr com.apple.quarantine /Applications/QuietControl.app`. Only do this
   for an artifact whose checksum and source you trust.
 - Homebrew: official `homebrew/cask` requires Developer ID signing and
-  notarization under Homebrew 5 policy, so QuietControl v1 ad-hoc builds are not
-  eligible there. An optional personal tap is possible later, but it does not
-  bypass Gatekeeper: verify `SHA256SUMS`, confirm/trust the tap as required by
-  your Homebrew version, then approve the app via Open Anyway or deliberate
-  `xattr -dr com.apple.quarantine` removal. Do not rely on `--no-quarantine`
-  (deprecated in Homebrew 5) or disable Gatekeeper/SIP. See
-  `packaging/homebrew/README.md` and `docs/RELEASING.md`.
+  notarization under Homebrew 5+ policy, so QuietControl v1 ad-hoc builds are not
+  eligible there. An optional personal tap is published at
+  `narendran-kannan/homebrew-quietcontrol`:
+  `brew install --cask narendran-kannan/quietcontrol/quietcontrol` (Homebrew 6+
+  trusts the fully qualified cask; otherwise tap and
+  `brew trust --cask narendran-kannan/quietcontrol/quietcontrol`). It verifies
+  the pinned DMG SHA-256 but does not bypass Gatekeeper: confirm/trust the tap
+  as required by your Homebrew version, then approve the app via **Open Anyway**
+  or deliberate `xattr -dr com.apple.quarantine` removal. Do not rely on
+  `--no-quarantine` (deprecated in Homebrew 5 and removed in current Homebrew)
+  or disable Gatekeeper/SIP. See `packaging/homebrew/README.md` and
+  `docs/RELEASING.md`.
 
 ## 6. Verify and mount the DMG read-only
 

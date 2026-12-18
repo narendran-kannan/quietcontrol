@@ -11,6 +11,14 @@ endorsed by, or sponsored by Bose Corporation.
 
 Post-rc.1 changes will be listed here.
 
+### Distribution
+
+- Published an optional personal Homebrew tap,
+  `narendran-kannan/homebrew-quietcontrol`, with a `quietcontrol` cask for the
+  `v1.0.0-rc.1` DMG (ad-hoc signed, not notarized; Homebrew 6+ tap trust and
+  Gatekeeper Open Anyway still apply; not eligible for official
+  `homebrew/cask`). See `packaging/homebrew/README.md`.
+
 ## [1.0.0-rc.1] - 2026-12-18
 
 **Status:** first public release candidate; ad-hoc signed and NOT notarized (no paid Apple Developer account; ADR 0003). Distributed via GitHub Releases and the personal website. See `docs/release-notes/v1.0.0-rc.1.md` for artifacts, verification, hardware matrix, and known limitations.

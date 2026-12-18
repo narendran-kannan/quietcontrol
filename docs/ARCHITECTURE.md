@@ -1655,8 +1655,10 @@ app, or Sparkle:
   and `scripts/lint-no-proprietary.sh`.
 - Source-guard tests in `DocsAndNetworkGuardTests` also check that the release
   docs/scripts/workflow exist and retain the no-secret/no-network guardrails.
-  The Homebrew Cask template lives under `packaging/homebrew/` and is
-  placeholder-only until a real release is published.
+  The Homebrew Cask template lives under `packaging/homebrew/`; the optional
+  personal tap (`narendran-kannan/homebrew-quietcontrol`) serves the published
+  v1.0.0-rc.1 cask and the template remains placeholder-only for future
+  releases.
 
 ## Adding a scenario or test
 

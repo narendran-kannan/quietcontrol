@@ -95,11 +95,19 @@ Suggested stable links:
    deleting the app.
 6. Uninstall: quit, disable Launch at Login, remove the widget, delete
    `/Applications/QuietControl.app`, and optionally delete
-   `~/Library/Application Support/QuietControl/`.
+   `~/Library/Application Support/QuietControl/`. If installed from the personal
+   tap: `brew uninstall --cask quietcontrol` (add `--zap` to remove local
+   settings).
 
 Homebrew is not an official v1 installation path: `homebrew/cask` requires
-Developer ID signing and notarization under Homebrew 5 policy. A personal tap is
-optional later; see `packaging/homebrew/README.md`.
+Developer ID signing and notarization under Homebrew 5 policy. An optional
+personal tap is published at
+[`narendran-kannan/homebrew-quietcontrol`](https://github.com/narendran-kannan/homebrew-quietcontrol):
+`brew install --cask narendran-kannan/quietcontrol/quietcontrol` (Homebrew 6+
+requires trusting the non-official cask/tap). It installs the same ad-hoc rc.1
+DMG and does **not** bypass Gatekeeper: approve the app via **Open Anyway** or
+deliberate quarantine removal after verifying trust. Do not recommend
+`--no-quarantine`; see `packaging/homebrew/README.md`.
 
 Do not add analytics, remote fonts, or other network calls to the download
 section of the personal website; keep downloads/checksums static or linked
