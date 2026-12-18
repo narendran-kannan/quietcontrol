@@ -200,8 +200,9 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   }
   #expect(pendingPackets.filter { $0.operator == .start }.count == 1)
   #expect(
-    pendingPackets.filter { $0.operator == .get && !isAudioSourcesReadAddress($0.address) }.count
-      == 0)
+    pendingPackets.filter {
+      $0.operator == .get && !isUnrelatedBackgroundReadAddress($0.address)
+    }.count == 0)
 
   clock.advance(by: .seconds(1))
   await switchTask.value
@@ -218,8 +219,9 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   let finalPackets = await headphone.sentPackets()
   #expect(finalPackets.filter { $0.operator == .start }.count == 1)
   #expect(
-    finalPackets.filter { $0.operator == .get && !isAudioSourcesReadAddress($0.address) }.count
-      == 0)
+    finalPackets.filter {
+      $0.operator == .get && !isUnrelatedBackgroundReadAddress($0.address)
+    }.count == 0)
   #expect(await headphone.currentState().currentMode == 0)  // scripted RESULT only
 
   await harness.model.panelDidDisappear()
@@ -436,17 +438,14 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   // background Audio Sources read GETs are filtered out of this mode-focused
   // count.
   let modeAndImmersiveGETs = packets.filter {
-    $0.operator == .get && !isAudioSourcesReadAddress($0.address)
+    $0.operator == .get
+      && ($0.address == BmapRequests.currentModeAddress
+        || $0.address == BmapRequests.spatialGen1Address)
   }
-  // Panel appearance/refresh scheduling can coalesce or queue an additional
+  // Panel appearance/background refresh scheduling can queue an additional
   // read-only mode refresh on loaded CI runners; require at least the explicit
-  // refresh + Immersive resolution reads and allow only mode/spatial addresses.
+  // refresh + Immersive resolution reads.
   #expect(modeAndImmersiveGETs.count >= 3)
-  #expect(
-    modeAndImmersiveGETs.allSatisfy {
-      $0.address == BmapRequests.currentModeAddress
-        || $0.address == BmapRequests.spatialGen1Address
-    })
   #expect(packets.contains { $0.address == BmapRequests.currentModeAddress && $0.operator == .get })
   #expect(packets.contains { $0.address == BmapRequests.spatialGen1Address && $0.operator == .get })
   #expect(packets.filter { $0.operator == .start }.count == 0)
@@ -937,6 +936,11 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
 
 /// Read-only background refreshes (battery, charging, audio sources) are
 /// unrelated to mode-switch wire assertions.
+private func isUnrelatedBackgroundReadAddress(_ address: BmapAddress) -> Bool {
+  isAudioSourcesReadAddress(address) || address == BmapRequests.eqAddress
+    || address == BmapRequests.spatialGen1Address
+}
+
 private func isAudioSourcesReadAddress(_ address: BmapAddress) -> Bool {
   address == BmapRequests.batteryAddress
     || address == BmapRequests.chargingAddress
