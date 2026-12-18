@@ -25,9 +25,12 @@ An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfo
 > ID release is available. See [`docs/hardware-notes.md`](docs/hardware-notes.md)
 > for the sanitized live evidence log, [`docs/BMAP.md`](docs/BMAP.md) for
 > protocol verification status, [`docs/RELEASING.md`](docs/RELEASING.md) for the
-> release gates, and [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website
-> download/install snippet. No screenshots are included yet; release
-> screenshots must be captured from the real app and must not be fabricated.
+> release gates, [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website
+> download/install snippet, and [`docs/APP_STORE.md`](docs/APP_STORE.md) for
+> Mac App Store audit follow-up (what is fixed now vs what remains blocked on
+> full Xcode and the paid Apple Developer Program). No screenshots are included
+> yet; release screenshots must be captured from the real app and must not be
+> fabricated.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -120,11 +123,12 @@ open build/QuietControl.app            # menu-bar item appears; no Dock icon, no
 ### Bundle layout
 
 - `build/QuietControl.app/Contents/MacOS/QuietControl` — app executable (SwiftPM product `QuietControlApp`; target/module remains `QuietControl`).
-- `Contents/Helpers/quietcontrol` — CLI (kept in a separate directory because APFS is case-insensitive: `quietcontrol` and `QuietControl` cannot coexist as files in `Contents/MacOS`).
+- `Contents/Helpers/quietcontrol` — CLI (kept in a separate directory because APFS is case-insensitive: `quietcontrol` and `QuietControl` cannot coexist as files in `Contents/MacOS`); omitted from `--app-store` builds.
 - `Contents/Resources/en.lproj/Localizable.strings` — localized string catalog (plus SwiftPM resource bundle).
+- `Contents/Resources/AppIcon.icns` and `Contents/Resources/PrivacyInfo.xcprivacy` — app icon and minimal privacy manifest (also included in the widget extension).
 - `Contents/PlugIns/QuietControlWidget.appex` — WidgetKit extension (bundle id `io.github.narendran-kannan.quietcontrol.widget`), built/embedded/signed by `bundle.sh` when the toolchain supports it.
-- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, Bluetooth usage strings only (no unused capability/entitlement keys), `quietcontrol://` URL scheme, version/build, copyright/non-affiliation note, category/signature metadata. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)).
-- `bundle.sh` flags: `--arch native|arm64|x86_64|universal` (or `QUIETCONTROL_ARCH`; native default is fast for local/CI, universal is release-oriented), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp; default is ad-hoc or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions; otherwise a `vX.Y.Z` GitHub tag/exact git tag derives the version and `GITHUB_RUN_NUMBER` the build number. `SOURCE_DATE_EPOCH` normalizes bundled timestamps (default 2024-01-01Z) and `.DS_Store`/AppleDouble/xattrs are stripped best-effort.
+- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, `CFBundleIconFile=AppIcon`, `ITSAppUsesNonExemptEncryption=false`, `NSBluetoothAlwaysUsageDescription` only (the obsolete `NSBluetoothPeripheralUsageDescription` is not emitted), `quietcontrol://` URL scheme, version/build, copyright/non-affiliation note, category/signature metadata. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)). App Store builds add `QuietControlAppGroup` to both app and widget plists; GitHub/Homebrew builds omit it and never query an App Group container.
+- `bundle.sh` flags: `--arch native|arm64|x86_64|universal` (or `QUIETCONTROL_ARCH`; native default is fast for local/CI, universal is release-oriented), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp, `--app-store` sandboxed layout (requires numeric `X.Y.Z` version, adds sandbox + Bluetooth + App Group entitlements and `QUIETCONTROL_APP_GROUP`, omits the CLI; ad-hoc `--app-store` is a smoke build only, not a submittable archive); default is ad-hoc or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions; otherwise a `vX.Y.Z` GitHub tag/exact git tag derives the version and `GITHUB_RUN_NUMBER` the build number. `SOURCE_DATE_EPOCH` normalizes bundled timestamps (default 2024-01-01Z) and `.DS_Store`/AppleDouble/xattrs are stripped best-effort.
 - `package-release.sh` supports ad-hoc (`--no-sign`), unsigned (`--unsigned`), and optional Developer ID signing/notarization when a complete notary credential scheme is configured; without credentials it skips notarization explicitly and never labels the artifact notarized. `verify-release.sh` automates checksum/ZIP/DMG/codesign/lipo/plist checks and `--expect-notarized` stapler/spctl checks.
 
 ### Installation, upgrade, and uninstall
@@ -221,10 +225,10 @@ available for this ad-hoc build.
 5. Optional full data removal: quit the app and delete
    `~/Library/Application Support/QuietControl/`, which contains
    `rules.json`, `smart-eq.json`, `hotkeys.json`, `connection.json`,
-   `custom-eq-presets.json`, and `widget-snapshot.json`. If the App Group
-   container `~/Library/Group Containers/group.io.github.narendran-kannan.quietcontrol`
-   exists, delete it too (widget snapshot fallback). A personal-tap `--zap`
-   removes these if you installed that way.
+   `custom-eq-presets.json`, and `widget-snapshot.json`. App Store/sandboxed
+   builds keep settings and the widget snapshot in their sandbox/App Group
+   containers instead; remove the app to remove its container. A personal-tap
+   `--zap` removes these if you installed that way.
 6. Remove any CLI symlink such as `/usr/local/bin/quietcontrol`, and optionally
    remove QuietControl from **System Settings → Privacy & Security → Bluetooth**.
    The app creates no log files and stores no `UserDefaults`/Preferences plist

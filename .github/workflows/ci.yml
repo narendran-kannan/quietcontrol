@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Toolchain
         run: |
@@ -75,6 +75,54 @@ jobs:
           plutil -extract NSExtension.NSExtensionPointIdentifier raw \
             build/QuietControl.app/Contents/PlugIns/QuietControlWidget.appex/Contents/Info.plist \
             | grep -qx 'com.apple.widgetkit-extension'
+          test -f build/QuietControl.app/Contents/Resources/AppIcon.icns
+          test -f build/QuietControl.app/Contents/Resources/PrivacyInfo.xcprivacy
+          plutil -lint build/QuietControl.app/Contents/Resources/PrivacyInfo.xcprivacy
+          plutil -extract CFBundleIconFile raw build/QuietControl.app/Contents/Info.plist \
+            | grep -qx 'AppIcon'
+          plutil -extract ITSAppUsesNonExemptEncryption raw \
+            build/QuietControl.app/Contents/Info.plist | grep -qx 'false'
+          ! plutil -extract NSBluetoothPeripheralUsageDescription raw \
+            build/QuietControl.app/Contents/Info.plist >/dev/null 2>&1
+          # Non-App-Store builds must not configure an App Group (avoids the
+          # macOS 15+ unentitled containerURL prompt).
+          ! plutil -extract QuietControlAppGroup raw build/QuietControl.app/Contents/Info.plist \
+            >/dev/null 2>&1
+
+      - name: App Store layout smoke build (ad-hoc, not submittable)
+        run: |
+          set -euo pipefail
+          QUIETCONTROL_VERSION=1.0.0 QUIETCONTROL_BUILD_NUMBER=1 \
+            ./scripts/bundle.sh --app-store --no-sign --arch native
+          APP=build/QuietControl.app
+          WIDGET="$APP/Contents/PlugIns/QuietControlWidget.appex"
+          test ! -e "$APP/Contents/Helpers/quietcontrol"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          test -f "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$WIDGET/Contents/Resources/PrivacyInfo.xcprivacy"
+          plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" | grep -qx '1.0.0'
+          plutil -extract QuietControlAppGroup raw "$APP/Contents/Info.plist" \
+            | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
+          plutil -extract QuietControlAppGroup raw "$WIDGET/Contents/Info.plist" \
+            | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
+          APP_ENT="$(codesign -d --entitlements :- "$APP" 2>/dev/null)"
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.app-sandbox'
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.device.bluetooth'
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.application-groups'
+          WIDGET_ENT="$(codesign -d --entitlements :- "$WIDGET" 2>/dev/null)"
+          printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.app-sandbox'
+          printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.application-groups'
+          ! printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.device.bluetooth'
+          # Custom App Group ID substitution and prerelease-version rejection.
+          QUIETCONTROL_VERSION=1.0.0 QUIETCONTROL_BUILD_NUMBER=1 \
+            QUIETCONTROL_APP_GROUP=TEAMID1234.io.github.narendran-kannan.quietcontrol \
+            ./scripts/bundle.sh --app-store --no-sign --arch native >/dev/null
+          plutil -extract QuietControlAppGroup raw build/QuietControl.app/Contents/Info.plist \
+            | grep -qx 'TEAMID1234.io.github.narendran-kannan.quietcontrol'
+          if ./scripts/bundle.sh --app-store --no-sign --arch native >/dev/null 2>&1; then
+            echo "error: --app-store accepted the prerelease default version" >&2
+            exit 1
+          fi
 
       - name: Enforce module import boundaries
         run: ./scripts/check-imports.sh
@@ -93,3 +141,4 @@ jobs:
           bash -n scripts/check-imports.sh
           bash -n scripts/lint-no-proprietary.sh
           bash -n scripts/check-no-network.sh
+          bash -n scripts/make-app-icon.sh

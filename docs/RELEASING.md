@@ -55,6 +55,10 @@ certificate or misrepresent an organization's status. When membership is
 available, enable the existing signing/notarization path (`package-release.sh`
 and the release workflow secrets) so new releases are Developer ID signed,
 notarized, and stapled; then update the public Homebrew/website guidance.
+Mac App Store distribution uses the same paid membership but adds App Sandbox,
+App Review, an Xcode archive, provisioning profiles, and App Store Connect
+metadata; see [`APP_STORE.md`](APP_STORE.md) for the audit mapping, what
+`bundle.sh --app-store` prepares, and what remains blocked on Xcode/account.
 
 ## Current status and remaining final-v1 blockers
 
@@ -132,6 +136,10 @@ Command Line Tools only.
 - `CHANGELOG.md` follows Keep a Changelog. Move `[Unreleased]` entries into
   `[X.Y.Z] - YYYY-MM-DD` when the release date is real (do not fabricate dates
   for draft/unreleased versions).
+- Mac App Store builds require a numeric `X.Y.Z` version (no `-rc`/`+build`
+  suffix): `bundle.sh --app-store` rejects prerelease version strings because
+  App Store Connect refuses them. GitHub pre-releases keep SemVer prerelease
+  versions.
 - `scripts/bundle.sh` resolves `CFBundleShortVersionString` in this order:
   1. `QUIETCONTROL_VERSION`
   2. `GITHUB_REF_NAME` stripped of `v` when `GITHUB_REF_TYPE=tag` and it is SemVer
@@ -154,12 +162,17 @@ Command Line Tools only.
 
 1. Make the repository public before publishing a release.
 2. Configure the repository's `release` GitHub Environment with required
-   reviewers (and restrict deployment branches/tags to `v*`). The publish job
-   uses `environment: release`; this is the manual approval gate before
-   `gh release create`.
+   reviewers (and restrict deployment branches/tags to `v*`). Both
+   `build-package` (which receives signing/notarization secrets) and
+   `publish-release` use `environment: release`, so tag pushes and dry runs wait
+   for approval before any signing credential is available or a release is
+   published. Prefer storing the signing/notary secrets in that environment.
+   The unprivileged `build-verify` job runs tests/guards and an ad-hoc
+   `--app-store` layout smoke build without secrets.
 3. No signing secrets are required. The workflow packages ad-hoc signed
    universal artifacts when the signing secrets below are absent and explicitly
-   labels them NOT notarized.
+   labels them NOT notarized. All `uses:` actions in `release.yml`/`ci.yml` are
+   pinned to full commit SHAs.
 
 ### Optional future Developer ID signing/notarization
 
@@ -291,17 +304,20 @@ do not fabricate screenshots or hardware results.
 1. Push the release commit to `main` and confirm CI is green.
 2. Dry-run the release workflow without publishing: Actions → **Release** →
    **Run workflow** on `main`, set `version` to `X.Y.Z` (or leave blank for
-   `0.0.0-dev`), leave `publish` **false**. It runs debug/release builds, tests,
-   import/network/proprietary/shell guards, optional signing preflight, universal
-   packaging, and artifact verification, then uploads workflow artifacts.
+   `0.0.0-dev`), leave `publish` **false**. `build-verify` runs debug/release
+   builds, tests, import/network/proprietary/shell guards, and the App Store
+   layout smoke build; `build-package` (after `release` environment approval)
+   runs optional signing preflight, universal packaging, and artifact
+   verification, then uploads workflow artifacts.
 3. Create and push the tag only after review:
    ```sh
    git tag -a vX.Y.Z -m "QuietControl X.Y.Z"
    git push origin vX.Y.Z
    ```
    The tag push triggers `.github/workflows/release.yml`. The
-   `build-package` job runs tests/guards, builds/signs/notarizes when secrets
-   are configured (otherwise ad-hoc and clearly not notarized), packages
+   `build-verify` job runs tests/guards; the `build-package` job waits on the
+   `release` environment, builds/signs/notarizes when secrets are configured
+   (otherwise ad-hoc and clearly not notarized), packages
    `QuietControl-X.Y.Z.dmg`, `QuietControl-X.Y.Z.zip`, and `SHA256SUMS`,
    verifies them, and uploads the workflow artifact.
 4. The `publish-release` job (permissions `contents: write`, the only job with

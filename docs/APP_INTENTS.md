@@ -99,9 +99,13 @@ To build an Xcode app with metadata once full Xcode is available:
    (bundle id `io.github.narendran-kannan.quietcontrol.widget`, extension point
    `com.apple.widgetkit-extension`, embeds into the app's `Contents/PlugIns`;
    `NSExtension` dict matches the one written by `bundle.sh`). For App Group
-   snapshot sharing, add the App Groups capability with
-   `group.io.github.narendran-kannan.quietcontrol` to both targets and sign both
-   with the same development team.
+   snapshot sharing, register an App Group (for example
+   `group.io.github.narendran-kannan.quietcontrol`, or a team-prefixed ID such as
+   `TEAMID1234.io.github.narendran-kannan.quietcontrol`), add the App Groups
+   capability to both targets, set `QUIETCONTROL_APP_GROUP` to the same value,
+   and sign both with the same team. `bundle.sh --app-store` does this from
+   `packaging/appstore/entitlements/` and writes `QuietControlAppGroup` into both
+   Info.plists; unentitled/GitHub builds omit that key.
 4. Build/archive with Xcode or:
    ```sh
    xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
@@ -171,16 +175,18 @@ tool is absent from CLT.
   not-connected snapshot with unavailable mode/battery. Explicit test
   initializers default to a no-op store/reloader; tests verify writes/reloads
   with fakes.
-- **Shared path / entitlements:** Without an App Group entitlement, both app and
-  widget use `~/Library/Application Support/QuietControl/widget-snapshot.json`.
-  If the process has the `group.io.github.narendran-kannan.quietcontrol` App
-  Group container, `FileWidgetSnapshotStore.defaultURL` prefers that container.
-  A system-sandboxed widget extension may not be able to read/write the app's
-  Application Support path without a signed App Group entitlement; for
-  distributed/non-ad-hoc builds add the App Group capability to both targets
-  and sign with a team, or use the Xcode widget target. The CLT/ad-hoc bundle
-  builds and signs the extension, but live widget-gallery registration and
-  sandbox behavior remain orchestrator smoke items.
+- **Shared path / entitlements:** Without a build-configured App Group key
+  (`QuietControlAppGroup` in Info.plist), both app and widget use
+  `~/Library/Application Support/QuietControl/widget-snapshot.json` and never
+  call `containerURL` (avoiding the macOS 15+ "access data from other apps"
+  prompt on ad-hoc builds). When the key is present (App Store/sandboxed builds
+  from `bundle.sh --app-store` or the Xcode targets), `FileWidgetSnapshotStore`
+  uses the container for that registered App Group ID; both the app and widget
+  must carry the matching App Group entitlement. The snapshot file is written
+  with `0600` permissions. A system-sandboxed widget extension cannot read the
+  app's private container, so App Store builds must configure the group in both
+  targets. Live widget-gallery registration and sandbox behavior remain
+  orchestrator smoke items (see [`APP_STORE.md`](APP_STORE.md)).
 - **Extension:** `Sources/QuietControlWidget/QuietControlWidget.swift` is a
   SwiftPM executable target using `WidgetKit` + `SwiftUI` with `@main
   WidgetBundle`, `StaticConfiguration`, small/medium layouts (device, battery,

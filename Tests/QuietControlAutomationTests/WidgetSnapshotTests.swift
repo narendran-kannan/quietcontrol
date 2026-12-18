@@ -104,6 +104,10 @@ import Testing
   )
   try store.save(snapshot)
   #expect(store.load() == snapshot)
+  let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
+    as? NSNumber
+  #expect(permissions != nil)
+  #expect((permissions?.intValue ?? 0) & 0o777 == 0o600)
 
   try Data("corrupt json".utf8).write(to: url)
   #expect(store.load() == nil)
@@ -259,16 +263,44 @@ import Testing
   try Data("x".utf8).write(to: fileURL)
   #expect(FileWidgetSnapshotStore.usableGroupBaseURL(fileURL, fileManager: fm) == nil)
 
-  let resolved = FileWidgetSnapshotStore.defaultURL(fileManager: fm)
-  #expect(resolved.lastPathComponent == "widget-snapshot.json")
-  #expect(resolved.path.contains("QuietControl") || resolved.path.contains("group."))
+  // Without the build-configured key, defaultURL must not call containerURL
+  // (avoids the macOS 15+ "access data from other apps" prompt on ad-hoc builds).
   let supportBase = FileWidgetSnapshotStore.applicationSupportBase(fileManager: fm)
   let expectedFallback = supportBase
     .appending(path: "QuietControl", directoryHint: .isDirectory)
     .appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
-  let groupBase = fm.containerURL(
-    forSecurityApplicationGroupIdentifier: FileWidgetSnapshotStore.appGroupIdentifier)
-  if FileWidgetSnapshotStore.usableGroupBaseURL(groupBase, fileManager: fm) == nil {
-    #expect(resolved == expectedFallback)
-  }
+  let resolvedWithoutKey = FileWidgetSnapshotStore.defaultURL(
+    fileManager: fm, infoDictionary: [:])
+  #expect(resolvedWithoutKey == expectedFallback)
+
+  // Key parsing: trimmed non-empty string wins; missing/empty/non-string are nil.
+  #expect(FileWidgetSnapshotStore.configuredAppGroupIdentifier(infoDictionary: nil) == nil)
+  #expect(FileWidgetSnapshotStore.configuredAppGroupIdentifier(infoDictionary: [:]) == nil)
+  #expect(
+    FileWidgetSnapshotStore.configuredAppGroupIdentifier(
+      infoDictionary: [FileWidgetSnapshotStore.appGroupInfoPlistKey: "   "]) == nil)
+  #expect(
+    FileWidgetSnapshotStore.configuredAppGroupIdentifier(
+      infoDictionary: [FileWidgetSnapshotStore.appGroupInfoPlistKey: 42]) == nil)
+  #expect(
+    FileWidgetSnapshotStore.configuredAppGroupIdentifier(
+      infoDictionary: [
+        FileWidgetSnapshotStore.appGroupInfoPlistKey:
+          "  group.io.github.narendran-kannan.quietcontrol  "
+      ]) == "group.io.github.narendran-kannan.quietcontrol")
+  #expect(
+    FileWidgetSnapshotStore.defaultAppGroupIdentifier
+      == "group.io.github.narendran-kannan.quietcontrol")
+
+  // A configured group container is used when the resolver returns a usable
+  // directory, and falls back to Application Support when it does not.
+  let groupInfo = [
+    FileWidgetSnapshotStore.appGroupInfoPlistKey: "group.io.github.narendran-kannan.quietcontrol"
+  ]
+  let resolvedConfigured = FileWidgetSnapshotStore.defaultURL(
+    fileManager: fm, infoDictionary: groupInfo, containerURL: { _ in temp })
+  #expect(resolvedConfigured == temp.appending(path: "widget-snapshot.json"))
+  let resolvedUnusable = FileWidgetSnapshotStore.defaultURL(
+    fileManager: fm, infoDictionary: groupInfo, containerURL: { _ in nil })
+  #expect(resolvedUnusable == expectedFallback)
 }

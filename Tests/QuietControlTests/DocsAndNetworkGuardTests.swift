@@ -116,6 +116,7 @@ import Testing
     "docs/COOKBOOK.md",
     "docs/ARCHITECTURE.md",
     "docs/WEBSITE.md",
+    "docs/APP_STORE.md",
     "docs/adr/0003-adhoc-github-website-distribution.md",
     "docs/hardware-notes.md",
     "docs/RELEASING.md",
@@ -125,11 +126,17 @@ import Testing
     "docs/release-notes/v1.0.0-rc.1.md",
     "packaging/homebrew/quietcontrol.rb",
     "packaging/homebrew/README.md",
+    "packaging/appstore/PrivacyInfo.xcprivacy",
+    "packaging/appstore/entitlements/QuietControl.appstore.entitlements",
+    "packaging/appstore/entitlements/QuietControlWidget.appstore.entitlements",
+    "packaging/appstore/AppIcon.appiconset/Contents.json",
     "scripts/bundle.sh",
     "scripts/check-imports.sh",
     "scripts/check-no-network.sh",
     "scripts/package-release.sh",
     "scripts/verify-release.sh",
+    "scripts/make-app-icon.sh",
+    "scripts/render-app-icon.swift",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
     ".github/ISSUE_TEMPLATE/bug-report.md",
@@ -146,6 +153,15 @@ import Testing
     contentsByPath[relativePath] = contents
   }
 
+  // Binary/asset app-icon artifacts (not UTF-8 text).
+  let iconICNS = repositoryRoot.appending(path: "packaging/appstore/AppIcon.icns")
+  let iconAttributes = try FileManager.default.attributesOfItem(atPath: iconICNS.path)
+  #expect((iconAttributes[.size] as? NSNumber)?.intValue ?? 0 > 1024)
+  let appIconSet = repositoryRoot.appending(path: "packaging/appstore/AppIcon.appiconset")
+  let iconPNGs = try FileManager.default.contentsOfDirectory(atPath: appIconSet.path)
+    .filter { $0.hasSuffix(".png") }
+  #expect(iconPNGs.count == 10, "AppIcon.appiconset should contain all 10 macOS icon PNGs")
+
   let readme = try #require(contentsByPath["README.md"])
   for link in [
     "docs/BMAP.md", "docs/HARDWARE_TESTING.md", "PRIVACY.md", "SECURITY.md",
@@ -153,7 +169,7 @@ import Testing
     "CHANGELOG.md", "docs/RELEASING.md", "docs/VERIFYING_RELEASES.md",
     "docs/adr/0002-omit-sparkle-for-v1.md",
     "docs/adr/0003-adhoc-github-website-distribution.md",
-    "docs/WEBSITE.md", "packaging/homebrew/README.md",
+    "docs/WEBSITE.md", "docs/APP_STORE.md", "packaging/homebrew/README.md",
   ] {
     #expect(readme.contains(link), "README.md should link \(link)")
   }
@@ -212,8 +228,51 @@ import Testing
     "--arch", "universal", "lipo -create", "lipo -archs", "COPYFILE_DISABLE=1",
     "SOURCE_DATE_EPOCH", "NSHumanReadableCopyright", "CFBundleShortVersionString",
     "quietcontrol", "http://www.apple.com/DTDs/PropertyList-1.0.dtd",
+    "--app-store", "ITSAppUsesNonExemptEncryption", "NSBluetoothAlwaysUsageDescription",
+    "QuietControlAppGroup", "QUIETCONTROL_APP_GROUP", "AppIcon.icns",
+    "PrivacyInfo.xcprivacy", "QuietControlWidget.appstore.entitlements",
+    "QuietControl.appstore.entitlements", "CFBundleIconFile",
   ] {
     #expect(bundleScript.contains(token), "bundle.sh should contain \(token)")
+  }
+  #expect(
+    !bundleScript.contains("NSBluetoothPeripheralUsageDescription"),
+    "bundle.sh must not emit the obsolete NSBluetoothPeripheralUsageDescription key")
+
+  let appEntitlements = try #require(
+    contentsByPath["packaging/appstore/entitlements/QuietControl.appstore.entitlements"])
+  for token in [
+    "com.apple.security.app-sandbox", "com.apple.security.device.bluetooth",
+    "com.apple.security.application-groups", "$(QUIETCONTROL_APP_GROUP)",
+  ] {
+    #expect(appEntitlements.contains(token), "App Store app entitlements should contain \(token)")
+  }
+  for forbidden in [
+    "com.apple.security.network.client", "com.apple.security.network.server",
+    "com.apple.security.device.audio-input", "com.apple.security.device.microphone",
+    "com.apple.security.automation.apple-events", "com.apple.security.files.",
+  ] {
+    #expect(
+      !appEntitlements.contains(forbidden),
+      "App Store app entitlements must not grant \(forbidden)")
+  }
+  let widgetEntitlements = try #require(
+    contentsByPath["packaging/appstore/entitlements/QuietControlWidget.appstore.entitlements"])
+  for token in [
+    "com.apple.security.app-sandbox", "com.apple.security.application-groups",
+    "$(QUIETCONTROL_APP_GROUP)",
+  ] {
+    #expect(widgetEntitlements.contains(token), "widget entitlements should contain \(token)")
+  }
+  #expect(!widgetEntitlements.contains("com.apple.security.device.bluetooth"))
+  #expect(!widgetEntitlements.contains("com.apple.security.network.client"))
+
+  let privacyManifest = try #require(contentsByPath["packaging/appstore/PrivacyInfo.xcprivacy"])
+  for token in [
+    "NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyCollectedDataTypes",
+    "NSPrivacyAccessedAPITypes",
+  ] {
+    #expect(privacyManifest.contains(token), "privacy manifest should contain \(token)")
   }
 
   let packageScript = try #require(contentsByPath["scripts/package-release.sh"])
@@ -252,6 +311,51 @@ import Testing
     #expect(!releaseWorkflow.contains(token), "release.yml must not contain hardcoded secret material (\(token))")
   }
   #expect(releaseWorkflow.contains("secrets."), "release.yml should source optional credentials from GitHub secrets")
+  // Every action must be pinned to a full commit SHA (no floating tags).
+  for line in releaseWorkflow.split(separator: "\n") {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    if trimmed.hasPrefix("uses:") {
+      #expect(
+        line.range(of: #"@[0-9a-f]{40}(\s|$)"#, options: .regularExpression) != nil,
+        "release.yml action must be pinned to a full commit SHA: \(line)")
+    }
+  }
+  // Signing/notary secrets must only be available to the protected job.
+  let releaseParts = releaseWorkflow.components(separatedBy: "\n  build-package:")
+  #expect(releaseParts.count == 2, "release.yml should have a build-package job")
+  if releaseParts.count == 2 {
+    #expect(
+      !releaseParts[0].contains("secrets."),
+      "build-verify must not receive repository/environment secrets")
+    let packageJob = releaseParts[1].components(separatedBy: "\n  publish-release:")[0]
+    #expect(packageJob.contains("environment: release"), "build-package must use the protected release environment")
+    #expect(packageJob.contains("secrets.MACOS_CERTIFICATE_P12_BASE64"))
+    #expect(packageJob.contains("secrets.NOTARYTOOL_KEY_P8_BASE64"))
+    #expect(releaseParts[0].contains("--app-store"), "build-verify should smoke-test the App Store layout")
+  }
+  let ciWorkflow = try #require(contentsByPath[".github/workflows/ci.yml"])
+  for line in ciWorkflow.split(separator: "\n") {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    if trimmed.hasPrefix("uses:") {
+      #expect(
+        line.range(of: #"@[0-9a-f]{40}(\s|$)"#, options: .regularExpression) != nil,
+        "ci.yml action must be pinned to a full commit SHA: \(line)")
+    }
+  }
+  for token in ["--app-store", "QuietControlAppGroup", "PrivacyInfo.xcprivacy"] {
+    #expect(ciWorkflow.contains(token), "CI should smoke-test App Store layout token \(token)")
+  }
+
+  let appStoreDoc = try #require(contentsByPath["docs/APP_STORE.md"])
+  for token in [
+    "Mac App Store", "Apple Developer Program", "Developer ID", "App Review",
+    "5.2.1", "5.2.2", "Data Not Collected", "privacy policy", "Xcode",
+    "Apple Distribution", "Mac Installer Distribution", "VirtualHeadphone",
+    "Bose", "QuietComfort", "--app-store", "QUIETCONTROL_APP_GROUP", "0600",
+    "environment", "Blocked", "Fixed", "Review preparation",
+  ] {
+    #expect(appStoreDoc.contains(token), "docs/APP_STORE.md should cover \(token)")
+  }
 
   let changelog = try #require(contentsByPath["CHANGELOG.md"])
   for token in [

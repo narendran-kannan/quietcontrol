@@ -1,17 +1,24 @@
 name: Release
 
-# Tag pushes (v*) run tests, build/package universal artifacts, and then wait on
-# the protected GitHub environment named `release` (configure required reviewers
-# in repository Settings -> Environments before pushing a release tag).
-# workflow_dispatch is a dry-run by default: it builds, tests, packages, verifies
-# and uploads workflow artifacts without creating a GitHub Release unless
-# `publish` is explicitly set to true (still gated by the `release` environment).
+# Tag pushes (v*) and manual workflow_dispatch runs:
+#   1. build-verify (no secrets, no environment): tests, guards, release build
+#      and an ad-hoc App Store-layout smoke bundle.
+#   2. build-package (protected `release` environment, REQUIRED REVIEWERS):
+#      the only job that receives signing/notarization secrets; it signs,
+#      packages, verifies and uploads universal artifacts.
+#   3. publish-release (protected `release` environment): publishes the GitHub
+#      Release when publish is requested.
+# A tag push (or a dry run) therefore waits for approval before any signing
+# credential is made available. Configure required reviewers on the `release`
+# environment (repository Settings -> Environments) and prefer storing the
+# signing/notary secrets in that environment rather than repository-wide.
+#
 # Primary v1 path (ADR 0003): ad-hoc signed universal artifacts published on
 # GitHub Releases and linked from the personal website. Optional Developer ID
-# signing/notarization secrets are documented in docs/RELEASING.md for a future
-# upgrade; without them artifacts are ad-hoc signed and explicitly NOT
-# notarized. The publish job refuses to publish from a private repository so
-# GitHub Release/website downloads are actually public.
+# signing/notarization secrets are documented in docs/RELEASING.md; without
+# them artifacts are ad-hoc signed and explicitly NOT notarized. The publish
+# job refuses to publish from a private repository so GitHub Release/website
+# downloads are actually public. Actions are pinned to full commit SHAs.
 
 on:
   push:
@@ -38,10 +45,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-package:
-    name: Test, package, and verify universal artifacts
+  build-verify:
+    name: Build and test (unsigned, no secrets)
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:
@@ -50,7 +57,7 @@ jobs:
       publish: ${{ steps.meta.outputs.publish }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: 0
 
@@ -101,7 +108,6 @@ jobs:
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
           echo "Release metadata: version=${version}, tag=${tag}, publish=${publish}"
-
       - name: Debug build
         run: swift build
 
@@ -124,6 +130,54 @@ jobs:
         run: |
           bash -n scripts/bundle.sh scripts/package-release.sh scripts/verify-release.sh \
             scripts/check-imports.sh scripts/lint-no-proprietary.sh scripts/check-no-network.sh
+
+      - name: App Store layout smoke build (ad-hoc, not submittable)
+        run: |
+          set -euo pipefail
+          QUIETCONTROL_VERSION=1.0.0 QUIETCONTROL_BUILD_NUMBER=1 \
+            ./scripts/bundle.sh --app-store --no-sign --arch native
+          APP=build/QuietControl.app
+          WIDGET="$APP/Contents/PlugIns/QuietControlWidget.appex"
+          test ! -e "$APP/Contents/Helpers/quietcontrol"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          test -f "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$WIDGET/Contents/Resources/PrivacyInfo.xcprivacy"
+          plutil -lint "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+          plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" | grep -qx '1.0.0'
+          plutil -extract ITSAppUsesNonExemptEncryption raw "$APP/Contents/Info.plist" | grep -qx 'false'
+          ! plutil -extract NSBluetoothPeripheralUsageDescription raw "$APP/Contents/Info.plist" >/dev/null 2>&1
+          plutil -extract QuietControlAppGroup raw "$APP/Contents/Info.plist" \
+            | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
+          plutil -extract QuietControlAppGroup raw "$WIDGET/Contents/Info.plist" \
+            | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
+          APP_ENT="$(codesign -d --entitlements :- "$APP" 2>/dev/null)"
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.app-sandbox'
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.device.bluetooth'
+          printf '%s\n' "$APP_ENT" | grep -q 'com.apple.security.application-groups'
+          WIDGET_ENT="$(codesign -d --entitlements :- "$WIDGET" 2>/dev/null)"
+          printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.app-sandbox'
+          printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.application-groups'
+          ! printf '%s\n' "$WIDGET_ENT" | grep -q 'com.apple.security.device.bluetooth'
+
+  build-package:
+    name: Sign, package, and verify universal artifacts
+    needs: build-verify
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    # Protected environment: signing and notarization secrets are only available
+    # to this job after a required reviewer approves the deployment.
+    environment: release
+    outputs:
+      version: ${{ needs.build-verify.outputs.version }}
+      tag: ${{ needs.build-verify.outputs.tag }}
+      publish: ${{ needs.build-verify.outputs.publish }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Configure optional signing and notary credentials
         id: signing
@@ -251,7 +305,7 @@ jobs:
 
       - name: Build and package release artifacts
         env:
-          QUIETCONTROL_VERSION: ${{ steps.meta.outputs.version }}
+          QUIETCONTROL_VERSION: ${{ needs.build-verify.outputs.version }}
           QUIETCONTROL_BUILD_NUMBER: ${{ github.run_number }}
           SIGNING_IDENTITY: ${{ steps.signing.outputs.signing_identity }}
           NOTARYTOOL_KEYCHAIN_PROFILE: ${{ secrets.NOTARYTOOL_KEYCHAIN_PROFILE }}
@@ -281,12 +335,12 @@ jobs:
           ./scripts/verify-release.sh "${args[@]}"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: QuietControl-${{ steps.meta.outputs.version }}
+          name: QuietControl-${{ needs.build-verify.outputs.version }}
           path: |
-            build/release/QuietControl-${{ steps.meta.outputs.version }}.dmg
-            build/release/QuietControl-${{ steps.meta.outputs.version }}.zip
+            build/release/QuietControl-${{ needs.build-verify.outputs.version }}.dmg
+            build/release/QuietControl-${{ needs.build-verify.outputs.version }}.zip
             build/release/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -303,7 +357,7 @@ jobs:
           rm -rf "${RUNNER_TEMP}/qc-signing"
 
   publish-release:
-    name: Publish GitHub Release (manual approval gate)
+    name: Publish GitHub Release (protected release environment)
     needs: build-package
     if: needs.build-package.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -323,10 +377,10 @@ jobs:
           fi
 
       - name: Checkout release notes
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Download packaged artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: QuietControl-${{ needs.build-package.outputs.version }}
           path: release-assets

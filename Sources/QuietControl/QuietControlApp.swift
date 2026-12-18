@@ -56,12 +56,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
   func showPanel() {
     guard let button = statusItem?.button else { return }
     if let popover, popover.isShown {
-      NSApp.activate(ignoringOtherApps: true)
+      // Already visible (for example a repeated quietcontrol://status URL):
+      // keep the panel up without stealing focus from the current app.
       button.highlight(true)
       return
     }
     let pop = popover ?? makePopover()
-    NSApp.activate(ignoringOtherApps: true)
+    NSApp.activate()
     pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     button.highlight(true)
   }

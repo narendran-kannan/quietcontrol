@@ -1332,8 +1332,9 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   `QuietControlAutomation` defines versioned `WidgetSnapshot` (`schemaVersion: 1`,
   device name, aggregate battery percent or nil, connected, `WidgetSnapshotMode`
   raw/token mapping including cinema/custom/liveModified/unknown/unavailable,
-  timestamp), atomic `FileWidgetSnapshotStore` (Application Support path, or App
-  Group container if entitled), `InMemoryWidgetSnapshotStore`, and pure
+  timestamp), atomic `FileWidgetSnapshotStore` (Application Support path; App
+  Group container only when `QuietControlAppGroup` is configured in Info.plist,
+  with `0600` file permissions), `InMemoryWidgetSnapshotStore`, and pure
   `WidgetSnapshotPresentation` strings/accessibility/deep link
   (`quietcontrol://status`). `AppModel` dedupes by confirmed content (connection/
   device/fresh battery/fresh mode) and publishes on state mirroring, battery/mode
@@ -1345,8 +1346,11 @@ await hp.wireLog()            // [VirtualWireEvent] with direction, bytes, packe
   state, and `.widgetURL(quietcontrol://status)`; it has no widget buttons.
   `bundle.sh` builds/signs/embeds `Contents/PlugIns/QuietControlWidget.appex`
   (bundle id `.widget`, `NSExtensionPointIdentifier =
-  com.apple.widgetkit-extension`). Ad-hoc builds have no App Group entitlement;
-  sandbox/entitlement limits and live widget-gallery smoke remain pending.
+  com.apple.widgetkit-extension`). GitHub/ad-hoc builds omit the App Group
+  configuration and never query a group container; `--app-store` builds add the
+  App Sandbox/Bluetooth/App Group entitlements and `QuietControlAppGroup` from
+  `packaging/appstore/entitlements/`, and omit the CLI helper. Live widget-gallery
+  and sandbox smoke remain pending (see [`APP_STORE.md`](APP_STORE.md)).
 - **Deep links:** `QuietControlAutomation` adds `quietcontrol://cycle` (same
   empty/`/` path rules as status; query ignored) and `ControlURLBuilder.cycleURL()`;
   `AppModel` routes it asynchronously through the automation controller. Existing
@@ -1661,7 +1665,11 @@ app, or Sparkle:
   releases. Managed/work Macs restricted to App Store and identified
   developers disable Gatekeeper overrides and block ad-hoc builds; becoming an
   identified developer requires paid Apple Developer Program membership with
-  Developer ID signing and notarization (or App Store distribution).
+  Developer ID signing and notarization (or App Store distribution). Audit
+  follow-up and the Mac App Store preparation status live in
+  [`APP_STORE.md`](APP_STORE.md); `bundle.sh --app-store` prepares the sandboxed
+  layout, while an Xcode archive, signing certificates/profiles, and App Review
+  remain outstanding.
 
 ## Adding a scenario or test
 

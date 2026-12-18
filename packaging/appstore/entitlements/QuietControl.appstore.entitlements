@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- App Store / sandboxed build only. GitHub/Homebrew Developer ID builds
+       stay non-sandboxed so the CLI helper and existing Application Support
+       settings keep working. -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- CoreBluetooth (BLE BMAP) and IOBluetooth (optional Classic RFCOMM
+       fallback) via the owned BmapBLE/BmapRFCOMM modules. -->
+  <key>com.apple.security.device.bluetooth</key>
+  <true/>
+  <!-- Shared widget snapshot container. bundle.sh substitutes the
+       QUIETCONTROL_APP_GROUP build value (registered App Group ID, e.g.
+       group.io.github.narendran-kannan.quietcontrol or a team-prefixed ID).
+       Deliberately no network-client, microphone, Apple Events, camera,
+       location, or user-selected-file entitlements: the app needs none. -->
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>$(QUIETCONTROL_APP_GROUP)</string>
+  </array>
+</dict>
+</plist>

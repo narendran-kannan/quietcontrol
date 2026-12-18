@@ -222,21 +222,48 @@ public final class FileWidgetSnapshotStore: WidgetSnapshotStoring, @unchecked Se
     self.fileManager = fileManager
   }
 
-  /// Optional App Group identifier for signed builds with the App Groups
-  /// entitlement. Without that entitlement `containerURL` returns nil and both
-  /// the app and widget use the local Application Support file below.
-  public static let appGroupIdentifier = "group.io.github.narendran-kannan.quietcontrol"
+  /// Default App Group identifier used by App Store / sandboxed builds. The
+  /// actual identifier is build-configured through the `QuietControlAppGroup`
+  /// Info.plist key (present in both the app and the widget) so it can match
+  /// the team-prefixed or registered `group.*` identifier in the provisioning
+  /// profile. Ad-hoc/GitHub builds omit the key and never touch App Group
+  /// containers.
+  public static let defaultAppGroupIdentifier = "group.io.github.narendran-kannan.quietcontrol"
+  public static let appGroupInfoPlistKey = "QuietControlAppGroup"
 
-  public static func defaultURL(fileManager: FileManager = .default) -> URL {
-    // `containerURL(forSecurityApplicationGroupIdentifier:)` can return a
-    // non-nil path even when the process lacks the App Groups entitlement;
-    // using that nonexistent, unwritable container would silently drop every
-    // snapshot write. Only use the group container when it is actually an
-    // existing writable directory (or can be created, as in entitled builds).
-    let groupURL = fileManager.containerURL(
-      forSecurityApplicationGroupIdentifier: appGroupIdentifier)
-    if let groupBase = usableGroupBaseURL(groupURL, fileManager: fileManager) {
-      return groupBase.appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
+  /// Returns the configured App Group identifier from an Info.plist
+  /// dictionary, or `nil` when the key is absent/empty. Callers must not call
+  /// `containerURL(forSecurityApplicationGroupIdentifier:)` without it: on
+  /// macOS 15+ asking for an unentitled group container can show users a
+  /// "would like to access data from other apps" prompt on every launch.
+  public static func configuredAppGroupIdentifier(
+    infoDictionary: [String: Any]?
+  ) -> String? {
+    guard let raw = infoDictionary?[appGroupInfoPlistKey] as? String else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  public static func defaultURL(
+    fileManager: FileManager = .default,
+    infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
+    containerURL: ((String) -> URL?)? = nil
+  ) -> URL {
+    // Only consult the App Group container when the bundle was explicitly
+    // configured with one (sandboxed App Store builds). `containerURL` can
+    // return a non-nil path even when the process lacks the App Groups
+    // entitlement; using that nonexistent, unwritable container would silently
+    // drop every snapshot write, so require an existing writable directory (or
+    // one that can be created, as in entitled builds).
+    if let groupIdentifier = configuredAppGroupIdentifier(infoDictionary: infoDictionary) {
+      let resolver =
+        containerURL ?? { identifier in
+          fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+        }
+      let groupURL = resolver(groupIdentifier)
+      if let groupBase = usableGroupBaseURL(groupURL, fileManager: fileManager) {
+        return groupBase.appending(path: "widget-snapshot.json", directoryHint: .notDirectory)
+      }
     }
     let base = applicationSupportBase(fileManager: fileManager)
     return
@@ -294,6 +321,9 @@ public final class FileWidgetSnapshotStore: WidgetSnapshotStoring, @unchecked Se
     try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
     let data = try JSONEncoder().encode(snapshot)
     try data.write(to: url, options: [.atomic])
+    // The snapshot contains the headphone display name; keep it readable only
+    // by the current user (app, widget, and App Group members run as the user).
+    try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
   }
 
   public func clear() {

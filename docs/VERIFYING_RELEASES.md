@@ -92,12 +92,14 @@ plutil -lint "$APP/Contents/PlugIns/QuietControlWidget.appex/Contents/Info.plist
 
 Expected keys: bundle id `io.github.narendran-kannan.quietcontrol`, widget bundle
 id `io.github.narendran-kannan.quietcontrol.widget`, `LSMinimumSystemVersion`
-`14.0`, `LSUIElement` `true`, URL scheme `quietcontrol`, Bluetooth usage strings
-(`NSBluetoothAlwaysUsageDescription`, `NSBluetoothPeripheralUsageDescription`),
-`NSHumanReadableCopyright` with the MIT/non-affiliation note, and widget
-`NSExtensionPointIdentifier` `com.apple.widgetkit-extension`. App Intents
-metadata (`Metadata.appintents`) may be absent from CLT-only builds; see
-[`APP_INTENTS.md`](APP_INTENTS.md) and issue #22.
+`14.0`, `LSUIElement` `true`, URL scheme `quietcontrol`, `CFBundleIconFile`
+`AppIcon`, `ITSAppUsesNonExemptEncryption` `false`, Bluetooth usage string
+`NSBluetoothAlwaysUsageDescription` (the obsolete
+`NSBluetoothPeripheralUsageDescription` is not expected), `NSHumanReadableCopyright`
+with the MIT/non-affiliation note, and widget `NSExtensionPointIdentifier`
+`com.apple.widgetkit-extension`. App Intents metadata (`Metadata.appintents`)
+may be absent from CLT-only builds; see [`APP_INTENTS.md`](APP_INTENTS.md),
+[`APP_STORE.md`](APP_STORE.md), and issue #22.
 
 Bundle layout:
 
@@ -105,6 +107,9 @@ Bundle layout:
 - `Contents/Helpers/quietcontrol` — CLI (kept separate because APFS is
   case-insensitive)
 - `Contents/Resources/en.lproj/Localizable.strings` — localized strings
+- `Contents/Resources/AppIcon.icns`, `Contents/Resources/PrivacyInfo.xcprivacy`
+  — app icon and privacy manifest (App Store layout also embeds the manifest in
+  the widget and omits `Contents/Helpers/quietcontrol`)
 - `Contents/PlugIns/QuietControlWidget.appex` — widget extension
 - `Contents/PkgInfo`, `Contents/Info.plist`, `_CodeSignature/`
 
