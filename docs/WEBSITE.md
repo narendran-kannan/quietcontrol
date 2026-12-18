@@ -5,6 +5,20 @@ maintainer's personal website (ADR 0003). This file is a ready-to-adapt website
 section; replace `<version>` with the published SemVer when a release is cut,
 and keep the wording honest about ad-hoc signing and unverified hardware.
 
+## Current published release: v1.0.0-rc.1 (2026-12-18)
+
+- Release page: `https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.1`
+- DMG: `https://github.com/narendran-kannan/quietcontrol/releases/download/v1.0.0-rc.1/QuietControl-1.0.0-rc.1.dmg`
+- ZIP: `https://github.com/narendran-kannan/quietcontrol/releases/download/v1.0.0-rc.1/QuietControl-1.0.0-rc.1.zip`
+- Checksums: `https://github.com/narendran-kannan/quietcontrol/releases/download/v1.0.0-rc.1/SHA256SUMS`
+- Published DMG SHA-256:
+  `23bfc218e443f5256f6d9392a380133129825d4182d53ca341d58343c40fa8ae`
+- Published ZIP SHA-256:
+  `c5e896a2fa1ae3d89b1475fb962e192e8daaab899b25f2a89dafd0ff660c50e8`
+
+Use these concrete URLs in the website download section for rc.1, and update
+them when the next version is published.
+
 Suggested stable links:
 
 - Latest release page:

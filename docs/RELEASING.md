@@ -74,10 +74,16 @@ Remaining prerequisites before tagging final `v1.0.0` stable:
 - Quit, deleted `/Applications/QuietControl.app` and
   `~/Library/Application Support/QuietControl/`: no app bundle, app-support
   directory, Preferences plist, log directory, or Group Container remained.
+- After publication, the public GitHub Release assets
+  (`https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.1`)
+  were downloaded and re-verified: `shasum -a 256 -c SHA256SUMS` reported OK for
+  the DMG and ZIP; `scripts/verify-release.sh --arch universal` passed checksum,
+  ZIP extraction, DMG read-only mount/contents, universal `lipo`, plist, and
+  ad-hoc codesign checks. Published asset SHA-256 digests: DMG
+  `23bfc218e443f5256f6d9392a380133129825d4182d53ca341d58343c40fa8ae`, ZIP
+  `c5e896a2fa1ae3d89b1475fb962e192e8daaab899b25f2a89dafd0ff660c50e8`.
 - Limits: performed on the maintainer account with reset state, not a separate
-  fresh macOS user/second Mac, and before publishing the CI-built GitHub Release
-  artifact (identical source/bundle layout; published checksums/assets must be
-  re-verified after publication).
+  fresh macOS user/second Mac.
 
 Apple Developer ID signing/notarization is **optional future tooling**, not a v1
 gate: the workflow supports it when secrets are configured, but v1 artifacts are
