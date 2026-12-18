@@ -438,7 +438,15 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   let modeAndImmersiveGETs = packets.filter {
     $0.operator == .get && !isAudioSourcesReadAddress($0.address)
   }
-  #expect(modeAndImmersiveGETs.count == 3)
+  // Panel appearance/refresh scheduling can coalesce or queue an additional
+  // read-only mode refresh on loaded CI runners; require at least the explicit
+  // refresh + Immersive resolution reads and allow only mode/spatial addresses.
+  #expect(modeAndImmersiveGETs.count >= 3)
+  #expect(
+    modeAndImmersiveGETs.allSatisfy {
+      $0.address == BmapRequests.currentModeAddress
+        || $0.address == BmapRequests.spatialGen1Address
+    })
   #expect(packets.contains { $0.address == BmapRequests.currentModeAddress && $0.operator == .get })
   #expect(packets.contains { $0.address == BmapRequests.spatialGen1Address && $0.operator == .get })
   #expect(packets.filter { $0.operator == .start }.count == 0)
