@@ -2,9 +2,9 @@
 
 This checklist covers versioning, verification, universal packaging, GitHub
 Releases + personal-website publication, optional future Developer ID
-signing/notarization, personal-tap Homebrew notes, and rollback. It describes
-the release-engineering tooling in this repository; it is **not** a claim that
-v1.0.0 has been tagged or published.
+signing/notarization, personal-tap Homebrew notes, and rollback. `v1.0.0-rc.1`
+is published as a pre-release, while final `v1.0.0` stable is not yet tagged or
+published.
 
 ## Distribution decision for v1 (ADR 0003)
 
@@ -22,20 +22,15 @@ eligible there without a paid Apple Developer membership. The cask template in
 `packaging/homebrew/` is for an optional future **personal tap** only and does
 not bypass Gatekeeper.
 
-## Current v1.0.0 blockers (as of the #26 release-engineering preparation)
+## Current status and remaining final-v1 blockers
 
-Do not push a `v1.0.0` tag or publish a release until the maintainer/orchestrator
-has resolved these prerequisites honestly:
+**v1.0.0-rc.1 is published (2026-12-18)** after repository sanitization, making
+the repository public, configuring the `release` environment, and passing the
+clean user-state install checks recorded below. The workflow's publish job
+refuses to publish from a private repository.
 
-- **Repository/artifact visibility:** the repository is currently private and
-  GitHub Releases/website downloads are not public yet. Make the repository
-  public (or otherwise publish the verified artifacts at public URLs) before
-  publishing; the release workflow's publish job refuses to publish from a
-  private repository.
-- **No clean-Mac / clean-user-account install test** has been performed for the
-  packaged DMG/ZIP, including Gatekeeper **Open Anyway**/quarantine checks and
-  Bluetooth TCC/Launch at Login behavior on a fresh account (#22 Shortcuts/
-  widget-gallery verification still needs full Xcode/GUI too).
+Remaining prerequisites before tagging final `v1.0.0` stable:
+
 - **Release hardware gate not met:** only QC Ultra Headphones Gen 1 (`0x4066`,
   variant `0x01`, firmware `1.6.7+g6ebabd2`) is live hardware-verified. Gen 2
   (`0x4082`) and Earbuds 2 (`0x4062`) remain hardware-unverified, and #22/#23
@@ -43,12 +38,46 @@ has resolved these prerequisites honestly:
   `docs/hardware-notes.md`). The implementation plan's v1.0 gate calls for at
   least two supported models hardware-verified; leave unverified paths
   documented/`hardware-needed` or defer explicitly.
-- **GitHub `release` environment protection** must be configured with required
-  reviewers (and tag restrictions) before tags rely on the manual approval gate.
-- **Personal website update:** copy the released links/checksum/instructions
-  from `docs/WEBSITE.md` to the personal website after publication.
+- **Separate clean-Mac / clean-account install test:** the rc.1 clean user-state
+  test below was run on the maintainer account after resetting app state/TCC;
+  a fresh macOS user account or second clean Mac remains the final manual
+  confirmation (Gatekeeper Open Anyway, Bluetooth TCC, Launch at Login,
+  URL/CLI, upgrade/uninstall) before final v1.0.0.
+- **Personal website update:** copy the published `v1.0.0-rc.1` links/checksum
+  from `docs/WEBSITE.md` to the personal website and verify links work logged
+  out.
 - **Sparkle is omitted for v1** by decision (`docs/adr/0002-omit-sparkle-for-v1.md`);
   no appcast/EdDSA feed exists.
+
+### v1.0.0-rc.1 clean user-state install verification (2026-12-18, macOS 27 arm64)
+
+- Built local universal ad-hoc artifact with `package-release.sh --arch
+  universal --no-sign`; `SHA256SUMS` validated (`OK` for DMG and ZIP),
+  `verify-release.sh` passed (checksum/ZIP/DMG read-only mount/lipo/plist/
+  codesign), and `spctl -a -vv` rejected the ad-hoc app as expected.
+- Mounted DMG, copied `QuietControl.app` to `/Applications`, applied
+  `com.apple.quarantine` (`0081;…;Safari;`), reset app state/TCC, and launched:
+  Gatekeeper showed “QuietControl” Not Opened (Apple could not verify it is free
+  of malware), not an app crash. **System Settings → Privacy & Security**
+  listed “QuietControl was blocked to protect your Mac”; clicking **Open
+  Anyway**, confirming the follow-up dialog, and entering the macOS
+  administrator authentication marked the app user-approved (`syspolicyd:
+  Marked application as user approved`) and launched it.
+- Opening the panel produced a fresh Bluetooth TCC prompt with the app's
+  usage description; after **Allow**, the app connected to Gen 1 headphones
+  (battery 50%) and showed `Version 1.0.0-rc.1 (1)` in the footer/About.
+- Launch at Login toggled Off → On → Off with the UI reflecting each state;
+  `quietcontrol://status` was accepted by the app; bundled CLI `--version`
+  printed `quietcontrol 1.0.0-rc.1 (1)` and `--help` worked.
+- Quit, removed the app, installed from `QuietControl-1.0.0-rc.1.zip` via
+  `ditto`/copy: app launched, settings JSON was preserved, and it reconnected.
+- Quit, deleted `/Applications/QuietControl.app` and
+  `~/Library/Application Support/QuietControl/`: no app bundle, app-support
+  directory, Preferences plist, log directory, or Group Container remained.
+- Limits: performed on the maintainer account with reset state, not a separate
+  fresh macOS user/second Mac, and before publishing the CI-built GitHub Release
+  artifact (identical source/bundle layout; published checksums/assets must be
+  re-verified after publication).
 
 Apple Developer ID signing/notarization is **optional future tooling**, not a v1
 gate: the workflow supports it when secrets are configured, but v1 artifacts are
@@ -67,7 +96,7 @@ Command Line Tools only.
   1. `QUIETCONTROL_VERSION`
   2. `GITHUB_REF_NAME` stripped of `v` when `GITHUB_REF_TYPE=tag` and it is SemVer
   3. exact local git tag `v*` (SemVer)
-  4. fallback `0.1.0`
+  4. fallback `1.0.0-rc.1`
   `CFBundleVersion` resolves from `QUIETCONTROL_BUILD_NUMBER`, then numeric
   `GITHUB_RUN_NUMBER`, then `1`.
 - Before a real release, also update the source fallback

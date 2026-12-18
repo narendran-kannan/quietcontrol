@@ -7,7 +7,7 @@ import Testing
   #expect(QuietControlBuild.bundleIdentifier == "io.github.narendran-kannan.quietcontrol")
   #expect(QuietControlBuild.urlScheme == "quietcontrol")
   #expect(QuietControlBuild.minimumMacOSVersion == "14.0")
-  #expect(QuietControlBuild.version == "0.1.0")
+  #expect(QuietControlBuild.version == "1.0.0-rc.1")
   #expect(QuietControlBuild.buildNumber == "1")
 }
 
@@ -281,7 +281,7 @@ final class FakeOpenURLRunner: OpenURLRunning, @unchecked Sendable {
 
   let version = CLIDriver.execute(arguments: ["--version"], runner: runner)
   #expect(version.exitCode == 0)
-  #expect(version.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines) == "quietcontrol 0.1.0 (1)")
+  #expect(version.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines) == "quietcontrol 1.0.0-rc.1 (1)")
   #expect(version.standardError.isEmpty)
   #expect(runner.opened.isEmpty)
 }

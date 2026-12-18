@@ -9,11 +9,14 @@ endorsed by, or sponsored by Bose Corporation.
 
 ## [Unreleased]
 
-Release-engineering preparation for issue #26 is on `main` but **not yet
-tagged or published**; move these entries into the first tagged release once the
-release gates in `docs/RELEASING.md` are satisfied.
+Post-rc.1 changes will be listed here.
 
-### Added
+## [1.0.0-rc.1] - 2026-12-18
+
+**Status:** first public release candidate; ad-hoc signed and NOT notarized (no paid Apple Developer account; ADR 0003). Distributed via GitHub Releases and the personal website. See `docs/release-notes/v1.0.0-rc.1.md` for artifacts, verification, hardware matrix, and known limitations.
+
+### Release engineering (QC-26)
+
 
 - Universal macOS packaging support in `scripts/bundle.sh`
   (`--arch native|arm64|x86_64|universal` / `QUIETCONTROL_ARCH`): per-architecture
@@ -75,13 +78,6 @@ release gates in `docs/RELEASING.md` are satisfied.
   signing/notary credential configuration instead of producing mislabeled
   artifacts.
 
-## [1.0.0] - Draft (not yet released/tagged)
-
-**Status:** draft changelog for the planned v1.0.0; no tag, GitHub Release,
-Homebrew Cask, signed/notarized artifact, or clean-Mac verification is claimed
-yet. The release date is intentionally unset. See `docs/RELEASING.md` for the
-blockers that must be cleared before tagging.
-
 ### Added
 
 - Native macOS menu-bar app with no Dock icon or launch-time Bluetooth/audio
@@ -132,8 +128,7 @@ blockers that must be cleared before tagging.
   checks (QC-25).
 - Release-engineering tooling: universal packaging, DMG/ZIP/SHA256SUMS scripts,
   verification script, release workflow, optional signing/notarization path,
-  Homebrew Cask template, and release/verification documentation (QC-26;
-  prepared locally, not yet published with a tag).
+  Homebrew Cask template, and release/verification documentation (QC-26; published as the 1.0.0-rc.1 release candidate).
 
 ### Changed
 
@@ -204,6 +199,9 @@ limits):**
   `SHA256SUMS` and approve via Gatekeeper Open Anyway / deliberate quarantine
   removal, and ad-hoc upgrades may require re-granting Bluetooth/Login Items
   permissions. Official Homebrew requires notarization; a personal tap is
-  optional only. A clean-Mac Gatekeeper/install test, website publication, and
-  notarized-build verification (future optional path) remain pending. Universal
-  DMG/ZIP reproducibility is best-effort (see `docs/VERIFYING_RELEASES.md`).
+  optional only. The v1.0.0-rc.1 clean user-state install test
+  (checksum/DMG/Open Anyway + admin authentication/TCC/Login at Login/URL/CLI/
+  ZIP reinstall/uninstall) passed on macOS 27 arm64; a separate clean-Mac or
+  fresh-account check, website publication/link verification, and any future
+  notarized-build verification remain manual/pending. Universal DMG/ZIP
+  reproducibility is best-effort (see `docs/VERIFYING_RELEASES.md`).

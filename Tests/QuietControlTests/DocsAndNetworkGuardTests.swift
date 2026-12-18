@@ -122,6 +122,7 @@ import Testing
     "docs/VERIFYING_RELEASES.md",
     "docs/adr/0002-omit-sparkle-for-v1.md",
     "docs/release-notes/v1.0.0.md",
+    "docs/release-notes/v1.0.0-rc.1.md",
     "packaging/homebrew/quietcontrol.rb",
     "packaging/homebrew/README.md",
     "scripts/bundle.sh",
@@ -157,7 +158,7 @@ import Testing
     #expect(readme.contains(link), "README.md should link \(link)")
   }
   for token in [
-    "been tagged or published", "Open Anyway", "tccutil",
+    "v1.0.0-rc.1", "Open Anyway", "tccutil",
     "Application Support/QuietControl", "Homebrew", "notarized",
   ] {
     #expect(readme.contains(token), "README.md should document release/install detail \(token)")
@@ -254,8 +255,9 @@ import Testing
 
   let changelog = try #require(contentsByPath["CHANGELOG.md"])
   for token in [
-    "[Unreleased]", "[1.0.0]", "0x4066", "0x4082", "0x4062", "1.6.7+g6ebabd2",
-    "Draft", "not yet released", "#22", "#23", "Hardware-unverified", "Sparkle",
+    "[Unreleased]", "[1.0.0-rc.1]", "2026-12-18", "release candidate",
+    "NOT notarized", "0x4066", "0x4082", "0x4062", "1.6.7+g6ebabd2",
+    "#22", "#23", "Hardware-unverified", "Sparkle",
   ] {
     #expect(changelog.contains(token), "CHANGELOG.md should mention \(token)")
   }
@@ -324,5 +326,13 @@ import Testing
   let releaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0.md"])
   for token in ["Draft", "0x4066", "0x4082", "0x4062", "#22", "#23", "notarized"] {
     #expect(releaseNotes.contains(token), "v1.0.0 draft release notes should mention \(token)")
+  }
+
+  let rcReleaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0-rc.1.md"])
+  for token in [
+    "1.0.0-rc.1", "2026-12-18", "ad-hoc", "not notarized", "SHA256SUMS",
+    "Open Anyway", "0x4066", "0x4082", "0x4062", "#22", "#23",
+  ] {
+    #expect(rcReleaseNotes.contains(token), "v1.0.0-rc.1 release notes should mention \(token)")
   }
 }

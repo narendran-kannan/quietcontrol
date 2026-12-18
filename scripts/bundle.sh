@@ -136,7 +136,7 @@ case "$ARCH_MODE" in
 esac
 
 # Version/build resolution: explicit env wins, then a v* GitHub tag or exact git
-# tag, then the historical 0.1.0 / 1 fallback used by unbundled development.
+# tag, then the release-candidate 1.0.0-rc.1 / 1 fallback used by unbundled development.
 resolve_version() {
   if [[ -n "${QUIETCONTROL_VERSION:-}" ]]; then
     printf '%s' "${QUIETCONTROL_VERSION}"
@@ -156,7 +156,7 @@ resolve_version() {
     printf '%s' "$candidate"
     return
   fi
-  printf '%s' "0.1.0"
+  printf '%s' "1.0.0-rc.1"
 }
 
 resolve_build_number() {

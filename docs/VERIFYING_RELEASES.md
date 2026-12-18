@@ -178,9 +178,21 @@ The DMG contains `QuietControl.app`, an `Applications` symlink, `LICENSE`, and
 ## 7. Clean-Mac / clean-user-account test
 
 CI covers builds/tests/guards and packaging; it does **not** touch live
-Bluetooth, launch the GUI, or test Gatekeeper on a fresh account. Before
-publishing v1.0.0, manually test on a clean Mac or clean user account with no
-prior QuietControl install/TCC/login-item state:
+Bluetooth, launch the GUI, or test Gatekeeper on a fresh account.
+
+**v1.0.0-rc.1 check (2026-12-18, macOS 27 arm64):** performed on the maintainer
+account with app data removed and quarantined DMG copy in `/Applications`.
+Gatekeeper blocked the first launch with the “Not Opened” alert; System
+Settings → Privacy & Security → **Open Anyway** plus macOS administrator
+authentication marked the app user-approved and launched it; a fresh Bluetooth
+TCC prompt appeared; Gen 1 connected (battery 50%); Launch at Login toggled
+On/Off; `quietcontrol://status`, bundled CLI `--version`/`--help`, ZIP reinstall
+(settings preserved), and uninstall cleanup all passed. A **separate fresh
+macOS user account or second clean Mac** re-check is still recommended before
+final `v1.0.0`. See `docs/RELEASING.md` for the full record.
+
+Before publishing the final stable release, manually test on a clean Mac or
+clean user account with no prior QuietControl install/TCC/login-item state:
 
 1. Download DMG + ZIP + SHA256SUMS; verify checksums.
 2. Mount DMG, drag `QuietControl.app` to `/Applications`, eject.

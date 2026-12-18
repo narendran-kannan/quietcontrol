@@ -15,7 +15,7 @@ public enum QuietControlBuild {
   public static let minimumMacOSVersion = "14.0"
 
   /// Marketing version reported by `CFBundleShortVersionString`.
-  public static let version = "0.1.0"
+  public static let version = "1.0.0-rc.1"
 
   /// Fallback build number reported by `CFBundleVersion` when unbundled.
   public static let buildNumber = "1"

@@ -367,10 +367,15 @@ jobs:
           if [[ "$EVENT_NAME" == "push" ]]; then
             target_args=(--verify-tag)
           fi
+          prerelease_args=()
+          if [[ "$VERSION" == *-* ]]; then
+            prerelease_args=(--prerelease --latest=false)
+          fi
           gh release create "$TAG" \
             "release-assets/QuietControl-${VERSION}.dmg" \
             "release-assets/QuietControl-${VERSION}.zip" \
             "release-assets/SHA256SUMS" \
             --title "QuietControl ${VERSION}" \
             --notes-file "release-assets/RELEASE_NOTES.md" \
+            "${prerelease_args[@]}" \
             "${target_args[@]}"
