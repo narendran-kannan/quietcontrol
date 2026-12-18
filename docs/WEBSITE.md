@@ -65,6 +65,9 @@ Suggested stable links:
     <code>xattr -dr com.apple.quarantine /Applications/QuietControl.app</code>.
     See the
     <a href="https://github.com/narendran-kannan/quietcontrol/blob/main/docs/VERIFYING_RELEASES.md">verification guide</a>.
+    On managed/work Macs restricted to App Store and identified developers,
+    macOS disables Open Anyway and this ad-hoc build cannot run until a
+    notarized Developer ID release is available.
   </p>
   <p>
     Verify before installing:
@@ -90,6 +93,11 @@ Suggested stable links:
    move the app).
 4. First launch: approve the app via **System Settings → Privacy & Security →
    Open Anyway** after verifying the checksum. Do not disable Gatekeeper or SIP.
+   On a managed/work Mac whose profile allows only App Store and identified
+   ("Known") developers, Open Anyway is disabled and an ad-hoc build cannot run;
+   "Known Developer" requires paid Apple Developer Program membership with a
+   Developer ID certificate and notarization (or App Store distribution), so
+   managed-Mac users need IT/MDM approval or a future notarized release.
 5. Grant Bluetooth when prompted; grant again after upgrades if macOS treats the
    ad-hoc rebuild as a new app. Turn Launch at Login off before moving or
    deleting the app.
@@ -107,7 +115,9 @@ personal tap is published at
 requires trusting the non-official cask/tap). It installs the same ad-hoc rc.1
 DMG and does **not** bypass Gatekeeper: approve the app via **Open Anyway** or
 deliberate quarantine removal after verifying trust. Do not recommend
-`--no-quarantine`; see `packaging/homebrew/README.md`.
+`--no-quarantine`; see `packaging/homebrew/README.md`. Managed/work Macs
+restricted to App Store and identified developers cannot override Gatekeeper
+and will still block this ad-hoc tap cask.
 
 Do not add analytics, remote fonts, or other network calls to the download
 section of the personal website; keep downloads/checksums static or linked

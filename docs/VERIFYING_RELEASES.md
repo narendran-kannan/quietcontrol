@@ -150,6 +150,14 @@ unless both `stapler validate` and `spctl` pass on the artifact.
   `xattr -l /Applications/QuietControl.app`; removing it deliberately is
   `xattr -dr com.apple.quarantine /Applications/QuietControl.app`. Only do this
   for an artifact whose checksum and source you trust.
+- **Managed/work Macs:** a configuration profile (`com.apple.systempolicy.control`)
+  limiting apps to App Store and identified developers (or App Store only) can
+  disable Gatekeeper overrides/Open Anyway. An ad-hoc build (including via the
+  personal Homebrew tap) cannot be approved there; do not attempt to bypass the
+  management profile. "Identified/Known Developer" requires a Developer ID
+  Application certificate from a paid Apple Developer Program membership plus
+  Apple notarization (or App Store distribution). Ask IT/MDM for an approved
+  exception or wait for a notarized release.
 - Homebrew: official `homebrew/cask` requires Developer ID signing and
   notarization under Homebrew 5+ policy, so QuietControl v1 ad-hoc builds are not
   eligible there. An optional personal tap is published at

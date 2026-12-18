@@ -58,6 +58,11 @@ convenience; it does not make the Gatekeeper warning disappear.
   disable Gatekeeper or SIP.
 - Do not recommend `--no-quarantine` (deprecated in Homebrew 5 and removed in
   current Homebrew) and never claim the app is notarized.
+- On managed/work Macs restricted to App Store and identified ("Known")
+  developers, Gatekeeper overrides are disabled so this ad-hoc tap cask cannot
+  run; becoming an identified developer requires paid Apple Developer Program
+  membership with a Developer ID certificate and notarization (or App Store
+  distribution). Do not tell users to bypass work profiles.
 - Only QC Ultra Headphones Gen 1 (`0x4066`, firmware `1.6.7+g6ebabd2`) is
   live-verified; Gen 2 and Earbuds 2 remain unverified.
 - Ad-hoc rebuilds change the code identity, so upgrades may require re-granting

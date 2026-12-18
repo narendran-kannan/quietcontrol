@@ -28,6 +28,34 @@ is not eligible there without a paid Apple Developer membership. An optional
 bypass Gatekeeper, and `packaging/homebrew/` holds the update instructions and
 placeholder template.
 
+## Becoming an identified ("Known") developer and funding options
+
+Gatekeeper identifies a developer only through an Apple-issued **Developer ID
+Application** signature plus **Apple notarization** (outside the App Store), or
+through Mac App Store distribution. Free Apple accounts cannot create
+Developer ID certificates or notarize; there is no separate free "known
+developer" status. The Apple Developer Program costs **US$99/year** (local
+currency where available). There is no individual or student discount, and the
+fee waiver applies only to eligible legal entities that are nonprofits,
+accredited educational institutions, or government entities (not individuals or
+sole proprietors). If membership lapses, already notarized builds keep running,
+but new certificates/notarization require an active membership.
+
+Until that membership is sponsored or purchased, ad-hoc releases remain the
+only option. On **managed/work Macs** with a profile restricting apps to App
+Store and identified developers (or App Store only), macOS disables the Open
+Anyway override, so ad-hoc builds cannot be approved there; users need IT/MDM
+approval and should not bypass the profile. Possible ways to cover the fee
+without paying personally: transparent community sponsorship/donations for the
+$99/year, or a legitimate organization sponsor (company, nonprofit, school, or
+community group) enrolling as an organization (D-U-N-S required) and adding the
+maintainer to its team; an eligible nonprofit/school/government sponsor could
+request Apple's fee waiver. Do not borrow someone's personal Developer ID
+certificate or misrepresent an organization's status. When membership is
+available, enable the existing signing/notarization path (`package-release.sh`
+and the release workflow secrets) so new releases are Developer ID signed,
+notarized, and stapled; then update the public Homebrew/website guidance.
+
 ## Current status and remaining final-v1 blockers
 
 **v1.0.0-rc.1 is published (2026-12-18)** after repository sanitization, making

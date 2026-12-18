@@ -1658,7 +1658,10 @@ app, or Sparkle:
   The Homebrew Cask template lives under `packaging/homebrew/`; the optional
   personal tap (`narendran-kannan/homebrew-quietcontrol`) serves the published
   v1.0.0-rc.1 cask and the template remains placeholder-only for future
-  releases.
+  releases. Managed/work Macs restricted to App Store and identified
+  developers disable Gatekeeper overrides and block ad-hoc builds; becoming an
+  identified developer requires paid Apple Developer Program membership with
+  Developer ID signing and notarization (or App Store distribution).
 
 ## Adding a scenario or test
 

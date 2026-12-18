@@ -18,6 +18,12 @@ Post-rc.1 changes will be listed here.
   `v1.0.0-rc.1` DMG (ad-hoc signed, not notarized; Homebrew 6+ tap trust and
   Gatekeeper Open Anyway still apply; not eligible for official
   `homebrew/cask`). See `packaging/homebrew/README.md`.
+- Documented the managed/work-Mac Gatekeeper limitation: profiles allowing only
+  App Store and identified ("Known") developers disable Open Anyway and block
+  ad-hoc builds; becoming identified requires paid Apple Developer Program
+  membership (~US$99/year) with Developer ID signing and notarization (or App
+  Store distribution), with fee waivers only for eligible nonprofits, schools,
+  and government entities.
 
 ## [1.0.0-rc.1] - 2026-12-18
 

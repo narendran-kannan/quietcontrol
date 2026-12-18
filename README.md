@@ -19,8 +19,10 @@ An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfo
 > notarization under Homebrew 5 policy, so QuietControl is not available there.
 > An optional **personal tap**
 > ([`narendran-kannan/homebrew-quietcontrol`](https://github.com/narendran-kannan/homebrew-quietcontrol))
-> serves the same ad-hoc rc.1 DMG without bypassing Gatekeeper. See
-> [`docs/hardware-notes.md`](docs/hardware-notes.md)
+> serves the same ad-hoc rc.1 DMG without bypassing Gatekeeper. **Managed/work
+> Macs** restricted to App Store and identified ("Known") developers disable
+> Open Anyway, so this ad-hoc build cannot run there until a notarized Developer
+> ID release is available. See [`docs/hardware-notes.md`](docs/hardware-notes.md)
 > for the sanitized live evidence log, [`docs/BMAP.md`](docs/BMAP.md) for
 > protocol verification status, [`docs/RELEASING.md`](docs/RELEASING.md) for the
 > release gates, and [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website
@@ -163,7 +165,10 @@ available for this ad-hoc build.
   Security → Open Anyway** (requires an administrator password; macOS then
   marks the app user-approved) or deliberately run `xattr -dr
   com.apple.quarantine /Applications/QuietControl.app` after verifying the
-  checksum. See [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website snippet and
+  checksum. Managed/work Macs restricted to App Store and identified developers
+  cannot use Open Anyway and will block this ad-hoc build until a notarized
+  Developer ID release is available (see below). See
+  [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website snippet and
   [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md) for verification.
 - Homebrew (optional personal tap): official `homebrew/cask` requires Developer
   ID signing and notarization under Homebrew 5 policy, so QuietControl v1 is
@@ -177,6 +182,17 @@ available for this ad-hoc build.
   bypass Gatekeeper: after `brew install`, approve the app via **Open Anyway**
   or deliberate quarantine removal as above. Primary install/upgrade remains
   replacing the app from GitHub Releases or the personal website.
+- **Managed/work Macs ("Known Developers"):** if your Mac is managed by an MDM
+  or work profile that allows only **App Store and identified developers** (or
+  App Store only), macOS disables the Gatekeeper **Open Anyway** override, so
+  neither the DMG nor the personal tap can launch this ad-hoc build.
+  "Identified/Known Developer" means an Apple Developer Program member signing
+  with a **Developer ID Application** certificate and **Apple notarization**
+  (or App Store distribution). That requires the paid Apple Developer Program
+  (~US$99/year; there is no individual/student discount and fee waivers apply
+  only to eligible nonprofits, accredited schools, and government entities).
+  Managed-Mac users need IT/MDM approval or a future notarized release; do not
+  try to bypass the work profile.
 
 **Upgrade:**
 
