@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Regenerate the app icon artifacts under packaging/appstore/:
-#   AppIcon.icns                 (copied into QuietControl.app by bundle.sh)
-#   AppIcon.appiconset/          (macOS asset catalog for the future Xcode target)
+#   AppIcon.icns                              (copied into QuietControl.app by bundle.sh)
+#   Assets.xcassets/AppIcon.appiconset/       (asset catalog for the Xcode target)
 #
 # Requires only the Command Line Tools (swift, sips, iconutil). The vector
 # artwork is drawn by scripts/render-app-icon.swift.
@@ -20,11 +20,20 @@ ICONSET="${WORK_DIR}/${ICONSET_NAME}"
 swift "${ROOT_DIR}/scripts/render-app-icon.swift" "$ICONSET"
 iconutil --convert icns "$ICONSET" --output "${WORK_DIR}/AppIcon.icns"
 
-mkdir -p "$OUT_DIR"
-rm -rf "${OUT_DIR}/AppIcon.appiconset"
-cp -R "$ICONSET" "${OUT_DIR}/AppIcon.appiconset"
+mkdir -p "$OUT_DIR/Assets.xcassets"
+rm -rf "${OUT_DIR}/Assets.xcassets/AppIcon.appiconset"
+cp -R "$ICONSET" "${OUT_DIR}/Assets.xcassets/AppIcon.appiconset"
 
-cat > "${OUT_DIR}/AppIcon.appiconset/Contents.json" <<'JSON'
+cat > "${OUT_DIR}/Assets.xcassets/Contents.json" <<'JSON'
+{
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+JSON
+
+cat > "${OUT_DIR}/Assets.xcassets/AppIcon.appiconset/Contents.json" <<'JSON'
 {
   "images" : [
     {
@@ -96,4 +105,4 @@ cat > "${OUT_DIR}/AppIcon.appiconset/Contents.json" <<'JSON'
 JSON
 
 cp "${WORK_DIR}/AppIcon.icns" "${OUT_DIR}/AppIcon.icns"
-echo "Wrote ${OUT_DIR}/AppIcon.icns and ${OUT_DIR}/AppIcon.appiconset"
+echo "Wrote ${OUT_DIR}/AppIcon.icns and ${OUT_DIR}/Assets.xcassets/AppIcon.appiconset"

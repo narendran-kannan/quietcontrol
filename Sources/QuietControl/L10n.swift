@@ -5,9 +5,12 @@ import Foundation
 /// views and presentation models.
 ///
 /// Lookup order:
-/// 1. `Bundle.main` (the assembled `.app` bundle with `Contents/Resources/en.lproj`);
-/// 2. `Bundle.module` (SwiftPM's `QuietControl_QuietControl.bundle`, used by
-///    tests and by `swift run` without a hand-assembled app bundle).
+/// 1. `Bundle.main` (the assembled `.app` bundle or Xcode app target with
+///    `Contents/Resources/en.lproj`);
+/// 2. `Bundle.module` under SwiftPM (SwiftPM's `QuietControl_QuietControl.bundle`,
+///    used by tests and by `swift run` without a hand-assembled app bundle).
+///    Xcode app targets copy `en.lproj/Localizable.strings` into the main bundle
+///    and do not generate a `Bundle.module` accessor.
 ///
 /// Unknown keys fall back to the key itself so tests can catch missing copy.
 enum L10n {
@@ -16,10 +19,12 @@ enum L10n {
     if main != key, !main.isEmpty {
       return main
     }
-    let module = Bundle.module.localizedString(forKey: key, value: nil, table: "Localizable")
-    if module != key, !module.isEmpty {
-      return module
-    }
+    #if SWIFT_PACKAGE
+      let module = Bundle.module.localizedString(forKey: key, value: nil, table: "Localizable")
+      if module != key, !module.isEmpty {
+        return module
+      }
+    #endif
     return key
   }
 

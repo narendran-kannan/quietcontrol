@@ -131,6 +131,17 @@ jobs:
           bash -n scripts/bundle.sh scripts/package-release.sh scripts/verify-release.sh \
             scripts/check-imports.sh scripts/lint-no-proprietary.sh scripts/check-no-network.sh
 
+      - name: Xcode project build (Debug, App Intents metadata)
+        run: |
+          set -euo pipefail
+          xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
+            -configuration Debug -derivedDataPath build/xcode build
+          APP=build/xcode/Build/Products/Debug/QuietControl.app
+          test -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+          test -x "$APP/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget"
+          grep -q '"SetListeningModeIntent"' "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+          grep -q '"SetEQPresetIntent"' "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+
       - name: App Store layout smoke build (ad-hoc, not submittable)
         run: |
           set -euo pipefail

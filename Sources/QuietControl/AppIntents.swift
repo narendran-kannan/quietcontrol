@@ -357,8 +357,12 @@ struct ShowPanelIntent: AppIntent {
 
 // MARK: - App Shortcuts provider
 
-/// App Shortcuts phrases for the QuietControl actions. Action discovery in the
-/// Shortcuts app also requires App Intents metadata (`appintentsmetadataprocessor`),
+/// App Shortcuts phrases for the QuietControl actions. `SetEQPresetIntent` is
+/// intentionally not listed here: its free-form preset parameter accepts
+/// built-in and user-saved custom names, and App Shortcut phrase interpolation
+/// only allows AppEnum/AppEntity parameters. It remains available as a
+/// Shortcuts action via App Intents metadata. Action discovery in the Shortcuts
+/// app also requires App Intents metadata (`appintentsmetadataprocessor`),
 /// which full Xcode generates during an app build; see docs/APP_INTENTS.md.
 struct QuietControlShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
@@ -382,12 +386,6 @@ struct QuietControlShortcuts: AppShortcutsProvider {
       phrases: ["Set \(.applicationName) Immersive Audio to \(\.$setting)"],
       shortTitle: "Set Immersive Audio",
       systemImageName: "wave.3.right"
-    )
-    AppShortcut(
-      intent: SetEQPresetIntent(),
-      phrases: ["Set \(.applicationName) EQ preset to \(\.$preset)"],
-      shortTitle: "Set EQ Preset",
-      systemImageName: "slider.horizontal.3"
     )
     AppShortcut(
       intent: GetBatteryIntent(),

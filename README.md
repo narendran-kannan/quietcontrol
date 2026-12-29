@@ -118,6 +118,10 @@ codesign --verify --deep --strict --verbose=2 build/QuietControl.app
 ./scripts/lint-no-proprietary.sh
 ./scripts/check-no-network.sh           # no network frameworks/APIs/endpoints in Sources
 open build/QuietControl.app            # menu-bar item appears; no Dock icon, no window
+
+# Xcode project (app + widget + embedded App Intents metadata; Debug local ad-hoc)
+xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
+  -configuration Debug -derivedDataPath build/xcode build
 ```
 
 ### Bundle layout
@@ -127,7 +131,7 @@ open build/QuietControl.app            # menu-bar item appears; no Dock icon, no
 - `Contents/Resources/en.lproj/Localizable.strings` — localized string catalog (plus SwiftPM resource bundle).
 - `Contents/Resources/AppIcon.icns` and `Contents/Resources/PrivacyInfo.xcprivacy` — app icon and minimal privacy manifest (also included in the widget extension).
 - `Contents/PlugIns/QuietControlWidget.appex` — WidgetKit extension (bundle id `io.github.narendran-kannan.quietcontrol.widget`), built/embedded/signed by `bundle.sh` when the toolchain supports it.
-- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, `CFBundleIconFile=AppIcon`, `ITSAppUsesNonExemptEncryption=false`, `NSBluetoothAlwaysUsageDescription` only (the obsolete `NSBluetoothPeripheralUsageDescription` is not emitted), `quietcontrol://` URL scheme, version/build, copyright/non-affiliation note, category/signature metadata. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only builds (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)). App Store builds add `QuietControlAppGroup` to both app and widget plists; GitHub/Homebrew builds omit it and never query an App Group container.
+- `Contents/Info.plist` — `LSUIElement=true`, `LSMinimumSystemVersion=14.0`, bundle id `io.github.narendran-kannan.quietcontrol`, `CFBundleIconFile=AppIcon`, `ITSAppUsesNonExemptEncryption=false`, `NSBluetoothAlwaysUsageDescription` only (the obsolete `NSBluetoothPeripheralUsageDescription` is not emitted), `quietcontrol://` URL scheme, version/build, copyright/non-affiliation note, category/signature metadata. App Intents metadata (`Metadata.appintents`) is **not** embedded by CLT-only `bundle.sh` builds; the Xcode project (`QuietControl.xcodeproj`, verified with Xcode 27.3) embeds it with all actions/App Shortcut phrases (see [`docs/APP_INTENTS.md`](docs/APP_INTENTS.md)). App Store builds add `QuietControlAppGroup` to both app and widget plists; GitHub/Homebrew builds omit it and never query an App Group container.
 - `bundle.sh` flags: `--arch native|arm64|x86_64|universal` (or `QUIETCONTROL_ARCH`; native default is fast for local/CI, universal is release-oriented), `--no-sign` ad-hoc without credential lookup, `--unsigned` skip signing, `--identity <name>` Developer ID with hardened runtime + timestamp, `--app-store` sandboxed layout (requires numeric `X.Y.Z` version, adds sandbox + Bluetooth + App Group entitlements and `QUIETCONTROL_APP_GROUP`, omits the CLI; ad-hoc `--app-store` is a smoke build only, not a submittable archive); default is ad-hoc or uses `DEVELOPMENT_TEAM`/`SIGNING_IDENTITY` if configured. `QUIETCONTROL_VERSION`/`QUIETCONTROL_BUILD_NUMBER` override plist versions; otherwise a `vX.Y.Z` GitHub tag/exact git tag derives the version and `GITHUB_RUN_NUMBER` the build number. `SOURCE_DATE_EPOCH` normalizes bundled timestamps (default 2024-01-01Z) and `.DS_Store`/AppleDouble/xattrs are stripped best-effort.
 - `package-release.sh` supports ad-hoc (`--no-sign`), unsigned (`--unsigned`), and optional Developer ID signing/notarization when a complete notary credential scheme is configured; without credentials it skips notarization explicitly and never labels the artifact notarized. `verify-release.sh` automates checksum/ZIP/DMG/codesign/lipo/plist checks and `--expect-notarized` stapler/spctl checks.
 

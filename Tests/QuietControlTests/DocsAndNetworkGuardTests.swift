@@ -117,6 +117,7 @@ import Testing
     "docs/ARCHITECTURE.md",
     "docs/WEBSITE.md",
     "docs/APP_STORE.md",
+    "docs/APP_INTENTS.md",
     "docs/adr/0003-adhoc-github-website-distribution.md",
     "docs/hardware-notes.md",
     "docs/RELEASING.md",
@@ -129,7 +130,14 @@ import Testing
     "packaging/appstore/PrivacyInfo.xcprivacy",
     "packaging/appstore/entitlements/QuietControl.appstore.entitlements",
     "packaging/appstore/entitlements/QuietControlWidget.appstore.entitlements",
-    "packaging/appstore/AppIcon.appiconset/Contents.json",
+    "packaging/appstore/entitlements/QuietControl.debug.entitlements",
+    "packaging/appstore/entitlements/QuietControlWidget.debug.entitlements",
+    "packaging/appstore/QuietControl-Info.plist",
+    "packaging/appstore/QuietControlWidget-Info.plist",
+    "packaging/appstore/Assets.xcassets/AppIcon.appiconset/Contents.json",
+    "packaging/appstore/Assets.xcassets/Contents.json",
+    "QuietControl.xcodeproj/project.pbxproj",
+    "QuietControl.xcodeproj/xcshareddata/xcschemes/QuietControl.xcscheme",
     "scripts/bundle.sh",
     "scripts/check-imports.sh",
     "scripts/check-no-network.sh",
@@ -157,7 +165,7 @@ import Testing
   let iconICNS = repositoryRoot.appending(path: "packaging/appstore/AppIcon.icns")
   let iconAttributes = try FileManager.default.attributesOfItem(atPath: iconICNS.path)
   #expect((iconAttributes[.size] as? NSNumber)?.intValue ?? 0 > 1024)
-  let appIconSet = repositoryRoot.appending(path: "packaging/appstore/AppIcon.appiconset")
+  let appIconSet = repositoryRoot.appending(path: "packaging/appstore/Assets.xcassets/AppIcon.appiconset")
   let iconPNGs = try FileManager.default.contentsOfDirectory(atPath: appIconSet.path)
     .filter { $0.hasSuffix(".png") }
   #expect(iconPNGs.count == 10, "AppIcon.appiconset should contain all 10 macOS icon PNGs")
@@ -342,8 +350,69 @@ import Testing
         "ci.yml action must be pinned to a full commit SHA: \(line)")
     }
   }
-  for token in ["--app-store", "QuietControlAppGroup", "PrivacyInfo.xcprivacy"] {
-    #expect(ciWorkflow.contains(token), "CI should smoke-test App Store layout token \(token)")
+  for token in [
+    "--app-store", "QuietControlAppGroup", "PrivacyInfo.xcprivacy",
+    "xcodebuild", "QuietControl.xcodeproj", "Metadata.appintents",
+    "QuietControl.xcarchive",
+  ] {
+    #expect(ciWorkflow.contains(token), "CI should smoke-test Xcode/App Store token \(token)")
+  }
+
+  let pbxproj = try #require(contentsByPath["QuietControl.xcodeproj/project.pbxproj"])
+  for token in [
+    "QuietControlWidget.appex", "com.apple.product-type.app-extension",
+    "EXTRACT_APP_INTENTS_METADATA = YES", "Assets.xcassets", "PrivacyInfo.xcprivacy",
+    "QuietControlAutomation", "BmapRFCOMM", "CODE_SIGN_ENTITLEMENTS",
+    "QUIETCONTROL_APP_GROUP", "QuietControl-Info.plist",
+    "QuietControlWidget-Info.plist", "QuietControlWidget.debug.entitlements",
+    "QuietControl.appstore.entitlements", "Embed Foundation Extensions",
+    "Sources/QuietControl", "Sources/QuietControlWidget",
+  ] {
+    #expect(pbxproj.contains(token), "Xcode project should reference \(token)")
+  }
+  let xcscheme = try #require(
+    contentsByPath["QuietControl.xcodeproj/xcshareddata/xcschemes/QuietControl.xcscheme"])
+  #expect(xcscheme.contains("QuietControl.app"))
+  #expect(xcscheme.contains("QuietControl.xcodeproj"))
+  let xcodeAppInfo = try #require(contentsByPath["packaging/appstore/QuietControl-Info.plist"])
+  for token in [
+    "ITSAppUsesNonExemptEncryption", "NSBluetoothAlwaysUsageDescription",
+    "QuietControlAppGroup", "$(QUIETCONTROL_APP_GROUP)", "$(MARKETING_VERSION)",
+    "$(CURRENT_PROJECT_VERSION)", "quietcontrol", "LSUIElement",
+  ] {
+    #expect(xcodeAppInfo.contains(token), "Xcode app Info.plist should contain \(token)")
+  }
+  #expect(!xcodeAppInfo.contains("NSBluetoothPeripheralUsageDescription"))
+  let xcodeWidgetInfo = try #require(
+    contentsByPath["packaging/appstore/QuietControlWidget-Info.plist"])
+  for token in [
+    "com.apple.widgetkit-extension", "QuietControlAppGroup",
+    "$(QUIETCONTROL_APP_GROUP)", "$(MARKETING_VERSION)",
+  ] {
+    #expect(xcodeWidgetInfo.contains(token), "Xcode widget Info.plist should contain \(token)")
+  }
+  let debugAppEntitlements = try #require(
+    contentsByPath["packaging/appstore/entitlements/QuietControl.debug.entitlements"])
+  #expect(debugAppEntitlements.contains("com.apple.security.app-sandbox"))
+  #expect(debugAppEntitlements.contains("com.apple.security.device.bluetooth"))
+  #expect(!debugAppEntitlements.contains("com.apple.security.application-groups"))
+  let debugWidgetEntitlements = try #require(
+    contentsByPath["packaging/appstore/entitlements/QuietControlWidget.debug.entitlements"])
+  #expect(debugWidgetEntitlements.contains("com.apple.security.app-sandbox"))
+  #expect(!debugWidgetEntitlements.contains("com.apple.security.application-groups"))
+  #expect(!debugWidgetEntitlements.contains("com.apple.security.device.bluetooth"))
+  let l10n = try String(
+    contentsOf: repositoryRoot.appending(path: "Sources/QuietControl/L10n.swift"), encoding: .utf8)
+  #expect(l10n.contains("#if SWIFT_PACKAGE"), "L10n must gate Bundle.module for Xcode builds")
+  #expect(l10n.contains("Bundle.module"))
+
+  let appIntentsDoc = try #require(contentsByPath["docs/APP_INTENTS.md"])
+  for token in [
+    "QuietControl.xcodeproj", "Metadata.appintents", "SetEQPresetIntent",
+    "xcodebuild", "appintentsmetadataprocessor", "10 discoverable actions",
+    "nine App Shortcut phrases", "CODE_SIGNING_ALLOWED=NO",
+  ] {
+    #expect(appIntentsDoc.contains(token), "docs/APP_INTENTS.md should cover \(token)")
   }
 
   let appStoreDoc = try #require(contentsByPath["docs/APP_STORE.md"])
@@ -353,6 +422,7 @@ import Testing
     "Apple Distribution", "Mac Installer Distribution", "VirtualHeadphone",
     "Bose", "QuietComfort", "--app-store", "QUIETCONTROL_APP_GROUP", "0600",
     "environment", "Blocked", "Fixed", "Review preparation",
+    "QuietControl.xcodeproj", "Metadata.appintents",
   ] {
     #expect(appStoreDoc.contains(token), "docs/APP_STORE.md should cover \(token)")
   }

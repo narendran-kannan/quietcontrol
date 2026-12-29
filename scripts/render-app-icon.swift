@@ -2,7 +2,7 @@
 //
 // Render the clean-room QuietControl app icon as the PNG files of a macOS
 // .iconset directory. Run scripts/make-app-icon.sh to regenerate
-// packaging/appstore/AppIcon.icns and AppIcon.appiconset.
+// packaging/appstore/AppIcon.icns and Assets.xcassets/AppIcon.appiconset.
 //
 // The artwork is original vector drawing (rounded gradient tile, headphones
 // silhouette and three equalizer bars). It uses no third-party artwork or

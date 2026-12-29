@@ -7,28 +7,38 @@ and what still requires full Xcode, GUI interaction, or real hardware.
 
 ## Build and verification status on this machine
 
-- Toolchain: Swift 6.4 + Command Line Tools only (no full Xcode / `xcodebuild`).
-- `swift build`, `swift test`, `swift build -c release`, and
-  `./scripts/bundle.sh --no-sign` succeed.
-- The App Intents types and `AppShortcutsProvider` compile in the app target
-  against the macOS SDK's `AppIntents` framework.
-- The WidgetKit extension target (`QuietControlWidget`) compiles and links with
-  SwiftPM/CLT, and `bundle.sh` embeds it at
-  `QuietControl.app/Contents/PlugIns/QuietControlWidget.appex` (ad-hoc signed,
-  Info.plist `NSExtensionPointIdentifier = com.apple.widgetkit-extension`,
-  bundle id `io.github.narendran-kannan.quietcontrol.widget`).
-- **App Intents metadata is not embedded in CLT-only builds.**
-  `xcrun --find appintentsmetadataprocessor` fails because the processor is not
-  part of the Command Line Tools, and SwiftPM does not run Xcode's
-  `ExtractAppIntentsMetadata` / `APPINTENTS_METADATA` build phase. No
-  `Metadata.appintents` file is produced by `swift build`; the bundle script
-  checks for the processor and logs this limitation instead of fabricating
-  metadata. Consequently Shortcuts action discovery is **not verified** and is
-  not claimed here.
-- No live hotkeys, Shortcuts runs, widget-gallery installs, or Bluetooth
-  commands were exercised in this non-interactive session. Unit tests use fake
-  registrars/sessions/stores; no real hotkeys are registered and no real
-  Bluetooth is touched.
+- Toolchain: full **Xcode 27.3** is installed and selected
+  (`/Applications/Xcode.app/Contents/Developer`), and the Command Line Tools
+  SwiftPM path (`swift build`, `swift test`, `swift build -c release`,
+  `./scripts/bundle.sh --no-sign`) remains supported.
+- **Xcode project added:** `QuietControl.xcodeproj` (shared scheme `QuietControl`)
+  contains the macOS app target `QuietControl` (bundle id
+  `io.github.narendran-kannan.quietcontrol`) and WidgetKit extension target
+  `QuietControlWidget` (`io.github.narendran-kannan.quietcontrol.widget`). Both
+  link the local Swift package's library products; the CLI, probe, and tests
+  remain SwiftPM-only.
+- **App Intents metadata is now generated and verified with Xcode:**
+  `xcodebuild -project QuietControl.xcodeproj -scheme QuietControl -configuration Debug -derivedDataPath build/xcode build`
+  succeeds and writes `Contents/Resources/Metadata.appintents/` with
+  10 discoverable actions and nine App Shortcut phrases. `SetEQPresetIntent` is
+  present as a Shortcuts action but excluded from `AppShortcutsProvider` phrases
+  because App Shortcut phrase interpolation only accepts `AppEnum`/`AppEntity`
+  parameters and its `preset` parameter is a free-form built-in/custom name.
+- **Unsigned archive smoke verified:** a Release build and
+  `xcodebuild archive ... CODE_SIGNING_ALLOWED=NO` succeed, embedding
+  `Metadata.appintents`, `PrivacyInfo.xcprivacy`, the asset-catalog icon, and
+  `Contents/PlugIns/QuietControlWidget.appex`. A *signed* App Store/Developer ID
+  archive still needs an active paid Apple Developer Program membership and
+  provisioning profiles.
+- **CLT-only bundle path:** SwiftPM still does not run
+  `ExtractAppIntentsMetadata`, and `scripts/bundle.sh` keeps working without
+  Xcode (logging honestly that metadata is not embedded). Use the Xcode project
+  for App Intents/Shortcuts/App Store builds.
+- **Still pending GUI/hardware smoke:** live Shortcuts app discovery and
+  execution, hotkey registration/triggers, widget-gallery install and timeline
+  updates, signed sandbox/App Group behavior, and real Bluetooth hardware runs
+  were not exercised in this non-interactive session. Unit tests use fake
+  registrars/sessions/stores.
 
 ## App Intents actions (macOS 14+)
 
@@ -52,8 +62,12 @@ only returned after the confirmed backend state matches the request.
 | `RunRuleIntent` | `rule: String` | Requires a saved, enabled, valid rule and ready device, then runs its actions now through `RuleEngine.runRuleNow(id:)` using the normal confirmed mode/immersive/EQ delegate paths (no baselines captured, no overlapping evaluation); disabled/invalid/not-ready/busy/failed are typed errors. |
 | `ShowPanelIntent` | none | Sends the same panel show request used by `quietcontrol://status` (pending show is flushed once the status-item presenter exists). |
 
-`QuietControlShortcuts` (`AppShortcutsProvider`) declares phrases for all ten
-actions. Parameter enums (`IntentListeningMode`, `IntentImmersiveSetting`) map
+`QuietControlShortcuts` (`AppShortcutsProvider`) declares phrases for nine
+actions. `SetEQPresetIntent` is deliberately not listed there because App
+Shortcut phrase interpolation only supports `AppEnum`/`AppEntity` parameters and
+its `preset` parameter must accept both built-in names and user-saved custom
+presets; it remains available as a Shortcuts action through App Intents
+metadata. Parameter enums (`IntentListeningMode`, `IntentImmersiveSetting`) map
 directly onto the existing app/session values.
 
 ### Unit-test coverage vs untested runtime
@@ -69,58 +83,60 @@ rule resolution/enable/disable/run validation, and `ShowPanel`. The App Intents
 adapters and are not executed by unit tests; they need the Xcode-built app and
 Shortcuts app smoke described below.
 
-## App Intents metadata / Xcode build steps
+## App Intents metadata / Xcode build
 
 `appintentsmetadataprocessor` is shipped with full Xcode, not the Command Line
 Tools. Xcode's `ExtractAppIntentsMetadata` build phase (build setting
-`EXTRACT_APP_INTENTS_METADATA` / `APPINTENTS_METADATA`) scans the app binary's
-App Intents conformances and emits `Metadata.appintents`, which Shortcuts uses
-to index actions. SwiftPM does not run this phase.
+`EXTRACT_APP_INTENTS_METADATA = YES` on the app target) scans the app binary's
+App Intents conformances and emits `Contents/Resources/Metadata.appintents`,
+which Shortcuts uses to index actions. SwiftPM does not run this phase.
 
-To build an Xcode app with metadata once full Xcode is available:
+The repository now contains the Xcode project:
 
-1. Install Xcode (macOS 14+ SDK), select it, and verify the tool:
-   ```sh
-   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-   xcode-select -p
-   xcrun --find appintentsmetadataprocessor
-   xcrun appintentsmetadataprocessor --help   # inspect the installed tool's flags
-   ```
-2. Create an Xcode macOS App target named `QuietControl` (bundle id
-   `io.github.narendran-kannan.quietcontrol`, deployment target 14.0,
-   `LSUIElement = YES`, URL scheme `quietcontrol`, Bluetooth usage strings —
-   matching the `Info.plist` generated by `scripts/bundle.sh`). Add the repo as
-   a local Swift package and link its library products (`BmapCore`, `BmapLink`,
-   `BmapSession`, `BmapBLE`, `MacAudio`, `QuietControlAutomation`), then include
-   the `Sources/QuietControl` sources and `Resources/en.lproj/Localizable.strings`
-   in that target. Keep `EXTRACT_APP_INTENTS_METADATA = YES` (default when the
-   target links `AppIntents`).
-3. Add the widget extension target from `Sources/QuietControlWidget` if desired
-   (bundle id `io.github.narendran-kannan.quietcontrol.widget`, extension point
-   `com.apple.widgetkit-extension`, embeds into the app's `Contents/PlugIns`;
-   `NSExtension` dict matches the one written by `bundle.sh`). For App Group
-   snapshot sharing, register an App Group (for example
-   `group.io.github.narendran-kannan.quietcontrol`, or a team-prefixed ID such as
-   `TEAMID1234.io.github.narendran-kannan.quietcontrol`), add the App Groups
-   capability to both targets, set `QUIETCONTROL_APP_GROUP` to the same value,
-   and sign both with the same team. `bundle.sh --app-store` does this from
-   `packaging/appstore/entitlements/` and writes `QuietControlAppGroup` into both
-   Info.plists; unentitled/GitHub builds omit that key.
-4. Build/archive with Xcode or:
-   ```sh
-   xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
-     -configuration Release -derivedDataPath build/xcode build
-   ```
-5. Verify the metadata extraction log and the produced `Metadata.appintents`
-   inside the built `.app` bundle (conventionally `Contents/Resources/`); launch
-   the app, open Shortcuts, search for QuietControl, and run each action. Grant
-   Bluetooth permission when prompted. For signed distribution builds, embed the
-   widget extension and re-check `codesign --verify --deep --strict`.
+- App target: `QuietControl` (`Sources/QuietControl`, 40 Swift files, linked
+  package products `BmapCore`, `BmapLink`, `BmapSession`, `BmapBLE`,
+  `BmapRFCOMM`, `MacAudio`, `QuietControlAutomation`).
+- Widget extension target: `QuietControlWidget` (`Sources/QuietControlWidget`,
+  linked `QuietControlAutomation`), embedded in the app's `Contents/PlugIns`.
+- Resources: `packaging/appstore/Assets.xcassets` (`AppIcon`),
+  `packaging/appstore/PrivacyInfo.xcprivacy` (app and widget),
+  `Sources/QuietControl/Resources/en.lproj/Localizable.strings` copied into the
+  main bundle (`L10n` uses `Bundle.module` only under `#if SWIFT_PACKAGE`).
+- Info.plists: `packaging/appstore/QuietControl-Info.plist` and
+  `QuietControlWidget-Info.plist` (marketing/build versions, Bluetooth usage
+  string, `LSUIElement`, URL scheme, `ITSAppUsesNonExemptEncryption = NO`,
+  `QuietControlAppGroup = $(QUIETCONTROL_APP_GROUP)`).
+- Entitlements: Debug uses `*.debug.entitlements` (sandbox + Bluetooth for the
+  app, sandbox for the widget, **no App Group**) so local ad-hoc
+  "Sign to Run Locally" builds work without provisioning profiles; Release uses
+  the App Store entitlement templates with the App Group and requires a signed
+  team/profile. Both configurations are wired through the shared build setting
+  `QUIETCONTROL_APP_GROUP` (default
+  `group.io.github.narendran-kannan.quietcontrol`).
+
+Local build and metadata verification commands:
+
+```sh
+# Debug app + widget with ad-hoc local signing and embedded metadata
+xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
+  -configuration Debug -derivedDataPath build/xcode build
+ls build/xcode/Build/Products/Debug/QuietControl.app/Contents/Resources/Metadata.appintents
+
+# Unsigned Release archive smoke (not submittable)
+xcodebuild archive -project QuietControl.xcodeproj -scheme QuietControl \
+  -configuration Release -derivedDataPath build/xcode \
+  -archivePath build/xcode/QuietControl.xcarchive CODE_SIGNING_ALLOWED=NO
+```
+
+For a signed App Store/Developer ID archive later, select the paid team and
+provisioning profiles (register the App Group and both bundle IDs first) and
+override the local ad-hoc signing settings, e.g.
+`xcodebuild archive ... DEVELOPMENT_TEAM=<TEAMID> CODE_SIGN_STYLE=Automatic`.
+See [`APP_STORE.md`](APP_STORE.md) for the full App Store checklist.
 
 `scripts/bundle.sh` keeps working without Xcode and logs whether
 `appintentsmetadataprocessor` is available; it does not attempt a guessed manual
-processor invocation because the CLI flags are toolchain/Xcode-specific and the
-tool is absent from CLT.
+processor invocation because the CLI flags are toolchain/Xcode-specific.
 
 ## Global hotkeys
 
@@ -188,15 +204,15 @@ tool is absent from CLT.
   targets. Live widget-gallery registration and sandbox behavior remain
   orchestrator smoke items (see [`APP_STORE.md`](APP_STORE.md)).
 - **Extension:** `Sources/QuietControlWidget/QuietControlWidget.swift` is a
-  SwiftPM executable target using `WidgetKit` + `SwiftUI` with `@main
+  WidgetKit + SwiftUI extension target (`QuietControlWidget.appex`) built both
+  by the SwiftPM bundle script and by the Xcode project. It uses `@main
   WidgetBundle`, `StaticConfiguration`, small/medium layouts (device, battery,
   mode, not-connected state), `.widgetURL(quietcontrol://status)`, and a
   timeline refresh policy. It has no widget buttons (those would require App
   Intents metadata in the extension); the whole widget deep-links to the panel.
-  `scripts/bundle.sh` builds the release product and embeds/signs
-  `Contents/PlugIns/QuietControlWidget.appex`; if a future toolchain cannot
-  build it, the script warns and skips the appex rather than embedding a broken
-  extension.
+  The Xcode target embeds it in the app's `Contents/PlugIns`; `scripts/bundle.sh`
+  builds/signs the same appex for GitHub/Homebrew bundles and warns rather than
+  embedding a broken extension if a toolchain cannot build it.
 
 ## Deep links
 
@@ -245,13 +261,17 @@ QC-22 adds:
 
 ## Remaining orchestrator / Xcode smoke
 
-1. Build with full Xcode per above, confirm `Metadata.appintents`/Shortcuts
-   action discovery, run each intent in Shortcuts with the app running and
-   launched-on-demand, verify dialogs/errors and confirmed state.
-2. Launch the bundle, open the Hotkeys sheet, enable hotkeys, trigger
-   Quiet/Aware/Immersion/Cycle from another app, test conflict/error display,
-   recapture/clear/reset, persistence across relaunch, and cleanup on quit.
-3. Add the widget from the macOS widget gallery, verify small/medium layouts,
-   not-connected state, deep-link click opening the panel, and timeline
-   updates after confirmed mode/battery changes; check sandbox/App Group
-   behavior for the signed distribution build.
+1. **Shortcuts live smoke (pending):** build/launch the Xcode app, open
+   Shortcuts, confirm the ten QuietControl actions appear, and run each intent
+   with the app running and launched on demand; verify dialogs/errors and
+   confirmed state. Metadata extraction/contents are verified, but actual
+   Shortcuts UI indexing has not been exercised in this non-interactive
+   session.
+2. **Hotkeys live smoke (pending):** launch the bundle, open the Hotkeys sheet,
+   enable hotkeys, trigger Quiet/Aware/Immersion/Cycle from another app, test
+   conflict/error display, recapture/clear/reset, persistence across relaunch,
+   and cleanup on quit.
+3. **Widget live smoke (pending):** add the widget from the macOS widget gallery,
+   verify small/medium layouts, not-connected state, deep-link click opening the
+   panel, and timeline updates after confirmed mode/battery changes; check
+   sandbox/App Group behavior for the signed distribution build.

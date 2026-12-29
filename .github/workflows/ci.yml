@@ -124,6 +124,53 @@ jobs:
             exit 1
           fi
 
+      - name: Xcode project build (Debug, App Intents metadata)
+        run: |
+          set -euo pipefail
+          xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
+            -configuration Debug -derivedDataPath build/xcode build
+          APP=build/xcode/Build/Products/Debug/QuietControl.app
+          WIDGET="$APP/Contents/PlugIns/QuietControlWidget.appex"
+          test -x "$APP/Contents/MacOS/QuietControl"
+          test -x "$WIDGET/Contents/MacOS/QuietControlWidget"
+          test -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+          test -f "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$WIDGET/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$APP/Contents/Resources/en.lproj/Localizable.strings"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          plutil -lint "$APP/Contents/Info.plist"
+          plutil -lint "$WIDGET/Contents/Info.plist"
+          plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" | grep -qx '1.0.0'
+          plutil -extract CFBundleIconName raw "$APP/Contents/Info.plist" | grep -qx 'AppIcon'
+          plutil -extract QuietControlAppGroup raw "$APP/Contents/Info.plist" | grep -qx ''
+          plutil -extract QuietControlAppGroup raw "$WIDGET/Contents/Info.plist" | grep -qx ''
+          codesign --verify --deep --strict "$APP"
+          python3 - <<'PY'
+          import json
+          data = json.load(open('build/xcode/Build/Products/Debug/QuietControl.app/Contents/Resources/Metadata.appintents/extract.actionsdata'))
+          actions = data['actions']
+          assert len(actions) == 10, sorted(actions)
+          shortcuts = {item['actionIdentifier'] for item in data['autoShortcuts']}
+          assert len(shortcuts) == 9, sorted(shortcuts)
+          assert 'SetEQPresetIntent' in actions
+          assert 'SetEQPresetIntent' not in shortcuts
+          assert 'SetListeningModeIntent' in shortcuts
+          assert 'ShowPanelIntent' in actions
+          PY
+
+      - name: Xcode archive smoke (unsigned)
+        run: |
+          set -euo pipefail
+          rm -rf build/xcode/QuietControl.xcarchive
+          xcodebuild archive -project QuietControl.xcodeproj -scheme QuietControl \
+            -configuration Release -derivedDataPath build/xcode \
+            -archivePath build/xcode/QuietControl.xcarchive CODE_SIGNING_ALLOWED=NO
+          APP=build/xcode/QuietControl.xcarchive/Products/Applications/QuietControl.app
+          test -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+          test -x "$APP/Contents/PlugIns/QuietControlWidget.appex/Contents/MacOS/QuietControlWidget"
+          plutil -extract QuietControlAppGroup raw "$APP/Contents/Info.plist" \
+            | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
+
       - name: Enforce module import boundaries
         run: ./scripts/check-imports.sh
 

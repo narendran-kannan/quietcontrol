@@ -1,0 +1,703 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F0D48E8DC95B56499A540EF2 /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C0CF304374CACEA632B665 /* AppIntents.swift */; };
+		5931868A38B87BD3D60BE85B /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4555401695421F725E0A4998 /* AppLog.swift */; };
+		C11B76D7D0152CE142E963E8 /* AppModel+Automation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CB97D2693894A24517CC94 /* AppModel+Automation.swift */; };
+		90E066C14ACAC32DBF29BC12 /* AppModel+Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE211808DB6EA95B8311EB27 /* AppModel+Connection.swift */; };
+		1EBF593FF3A218819C4E6076 /* AppModel+SmartEQ.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CC155BA536F363E3017869F /* AppModel+SmartEQ.swift */; };
+		A69CBABEFCECABF99C1FB382 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A453E0A6CA24F6B6A2A7882 /* AppModel.swift */; };
+		90EE44D2A43354319318ECEA /* AppPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76C8E3F76818C0B3DFB7F04E /* AppPresentation.swift */; };
+		A210273189B91CE3B722A0E3 /* AudioSourcesPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8A1047C95670F2DFCD4408 /* AudioSourcesPresentation.swift */; };
+		C83AFE3F1F231E3A955BB4E3 /* AudioSourcesStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF95F8F9412D21D80BC046BA /* AudioSourcesStatus.swift */; };
+		59CC5E676C56167134E122DE /* AudioSourcesSwitchStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9A439903BE52ED3F17E4AFE /* AudioSourcesSwitchStatus.swift */; };
+		42DD65F2DBA542FCB77860AF /* AutomationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 507AAB40C6D3E3732B23A758 /* AutomationController.swift */; };
+		5B60E8ADB368F567E4920748 /* BLEHeadphoneConnectionFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0172CB67746EBDAC38D0AD2 /* BLEHeadphoneConnectionFactory.swift */; };
+		C880F8BFEA0F05F805911A69 /* CarbonHotkeyRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8536B04279FDC20086A8FD4 /* CarbonHotkeyRegistrar.swift */; };
+		E41A28C27E1DE1B304926BED /* ClassicHeadphoneConnectionFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38BCBAAFF6ACF8C52AD92A02 /* ClassicHeadphoneConnectionFactory.swift */; };
+		86550EB3EF34B9D4BCD9A54C /* ConnectionSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A70CDF409B04AC423D98D32 /* ConnectionSettings.swift */; };
+		4ADAC48687871F133F32EA93 /* ConnectionSettingsPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 742587C0D432B81B759C7387 /* ConnectionSettingsPresentation.swift */; };
+		EB8BDEB6A55E1EC29B6736F6 /* ConnectionSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCCD5965DC9FADCA320512B8 /* ConnectionSettingsView.swift */; };
+		BAB128FD77DB6672C3BF149C /* EQPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF30368DB8C813BCABF39F7 /* EQPresets.swift */; };
+		47F91141F16375BA3AE5F57E /* EQStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8326515455B680805C44BD3B /* EQStatus.swift */; };
+		5099C2F960F796B0DF19E332 /* Hotkeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB18EA16D82565FB2E216ED /* Hotkeys.swift */; };
+		4A39CB61CEADD9C42165CAAB /* HotkeysPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B91133F8652F394C2E5EF8F /* HotkeysPresentation.swift */; };
+		5882312BE395934E495C4187 /* HotkeysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADC7F6D8048C3C10E2713C0 /* HotkeysView.swift */; };
+		E4D723AC1D285C489A816A23 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 583D1526B68674A53B11A693 /* L10n.swift */; };
+		A8F1B0BB8C1889BF8334E48D /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85E83ECCC01CDB8CAE8FA5B9 /* LaunchAtLogin.swift */; };
+		77755A16AC3C38766EAF3E81 /* MacAudioPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62E324C59861267459EBDB15 /* MacAudioPresentation.swift */; };
+		32244A3403B72B467CCA4AEF /* MacAudioStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77CDEBD14FA058E878D3C98A /* MacAudioStatus.swift */; };
+		0B40530161A01116FC0EB2F5 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78272D58AB9F44CE3C44F5EC /* PanelView.swift */; };
+		8E0AA4D9205DED0AA1FF96E7 /* QuietControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 073E3D46696495E855B08E40 /* QuietControlApp.swift */; };
+		A693AE9E6E096910CFE00984 /* QuietControlBuildCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CB12BDFDE31303429EC30F /* QuietControlBuildCompat.swift */; };
+		3043FA683456199FA3DB924E /* RuleEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B868803FD2836D08DFC8E4 /* RuleEngine.swift */; };
+		E4B4A7B492CAD689CCCAD383 /* RuleModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5062796D1B8C84956647A08F /* RuleModel.swift */; };
+		F798357923B1E46B15EE7C50 /* RuleProviders.swift in Sources */ = {isa = PBXBuildFile; fileRef = B002FBD396E6FC9F4576F3E3 /* RuleProviders.swift */; };
+		5F8CAB129EC650C9311EC812 /* RulesPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA13DFF60E6FA8F51ADE258D /* RulesPresentation.swift */; };
+		70CD38801CB562BA6C29C741 /* RulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A2FE643E81FDC70310E900 /* RulesView.swift */; };
+		F6E650A3176BCD35C375A89F /* SmartEQController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E067D2DF501C66C048ECA6AE /* SmartEQController.swift */; };
+		2FA8419866A4F80D95BBDFB4 /* SmartEQModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 500576ECCE22937830237750 /* SmartEQModel.swift */; };
+		B157F0565B64F51FA7C2F462 /* SmartEQPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 165EE0E916FBB1D43501B48B /* SmartEQPresentation.swift */; };
+		CCA48CA229E3782BA4546C9F /* SmartEQStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E326F2E3D249FB1DD64A7EB9 /* SmartEQStatus.swift */; };
+		9237F5DB709A45D31365455E /* SoundPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1111E9460942DCE22A177D /* SoundPresentation.swift */; };
+		EE318E119F5680460756BE47 /* WidgetSnapshotPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFD7065305A0BF94D9750FA7 /* WidgetSnapshotPublisher.swift */; };
+		B7EA2D714DB581B5CBF21D5B /* QuietControlWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE8B32ED872B3686EF3A1BB /* QuietControlWidget.swift */; };
+		2798AE8F6647E29CAD3A4B36 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 64A56EB63D82794EC9359ED0 /* Localizable.strings */; };
+		6DCB8348A5BB45F246B65250 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 59DAA59D477A91E75E0468AF /* Assets.xcassets */; };
+		5AE08773609D4A6622821286 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E8A973F5AC92DEE5E654733D /* PrivacyInfo.xcprivacy */; };
+		125D0334322FCC5640E5F846 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E8A973F5AC92DEE5E654733D /* PrivacyInfo.xcprivacy */; };
+		CB62025FBA6D8CDB2D04A610 /* BmapCore in Frameworks */ = {isa = PBXBuildFile; productRef = 20305C2BDA01BF815D4EB250 /* BmapCore */; };
+		60829A36649845E7B1C11BE7 /* BmapLink in Frameworks */ = {isa = PBXBuildFile; productRef = F270AD74B803E885D92747E0 /* BmapLink */; };
+		E57FE33502BBF2F5058DCAC4 /* BmapSession in Frameworks */ = {isa = PBXBuildFile; productRef = 6DA8A105FBEC14CC3D74104F /* BmapSession */; };
+		BF82C264B1E2394A29C28361 /* BmapBLE in Frameworks */ = {isa = PBXBuildFile; productRef = 9B73107268E4C9649E44CCC6 /* BmapBLE */; };
+		1CC30D14D0DD482994664B95 /* BmapRFCOMM in Frameworks */ = {isa = PBXBuildFile; productRef = 7342540BAF3DB2A082F2979A /* BmapRFCOMM */; };
+		F7503907F190C7ECA5D9EEC2 /* MacAudio in Frameworks */ = {isa = PBXBuildFile; productRef = C6171E1A9E2E531F2A9B174E /* MacAudio */; };
+		A7EB15FA7DFAE5653B9D1A05 /* QuietControlAutomation in Frameworks */ = {isa = PBXBuildFile; productRef = 392D7B94E000E8B55C1F2A45 /* QuietControlAutomation */; };
+		944C3659B297DC15FF500FBA /* QuietControlAutomation in Frameworks */ = {isa = PBXBuildFile; productRef = 5BCC10046203B625A5031D4D /* QuietControlAutomation */; };
+		BE643F4E022B9B789C578386 /* QuietControlWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1B442E42980596EBCD246D51 /* QuietControlWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		99E6A51DA0B86FE48AEB34ED /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0661F517A86C8F5C87C0EDBA;
+			remoteInfo = QuietControlWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		496AF46EC2762DDF91F78F13 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BE643F4E022B9B789C578386 /* QuietControlWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		40C0CF304374CACEA632B665 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
+		4555401695421F725E0A4998 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
+		66CB97D2693894A24517CC94 /* AppModel+Automation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Automation.swift"; sourceTree = "<group>"; };
+		CE211808DB6EA95B8311EB27 /* AppModel+Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Connection.swift"; sourceTree = "<group>"; };
+		1CC155BA536F363E3017869F /* AppModel+SmartEQ.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+SmartEQ.swift"; sourceTree = "<group>"; };
+		2A453E0A6CA24F6B6A2A7882 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		76C8E3F76818C0B3DFB7F04E /* AppPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPresentation.swift; sourceTree = "<group>"; };
+		6A8A1047C95670F2DFCD4408 /* AudioSourcesPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSourcesPresentation.swift; sourceTree = "<group>"; };
+		BF95F8F9412D21D80BC046BA /* AudioSourcesStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSourcesStatus.swift; sourceTree = "<group>"; };
+		D9A439903BE52ED3F17E4AFE /* AudioSourcesSwitchStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSourcesSwitchStatus.swift; sourceTree = "<group>"; };
+		507AAB40C6D3E3732B23A758 /* AutomationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationController.swift; sourceTree = "<group>"; };
+		D0172CB67746EBDAC38D0AD2 /* BLEHeadphoneConnectionFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEHeadphoneConnectionFactory.swift; sourceTree = "<group>"; };
+		F8536B04279FDC20086A8FD4 /* CarbonHotkeyRegistrar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarbonHotkeyRegistrar.swift; sourceTree = "<group>"; };
+		38BCBAAFF6ACF8C52AD92A02 /* ClassicHeadphoneConnectionFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicHeadphoneConnectionFactory.swift; sourceTree = "<group>"; };
+		6A70CDF409B04AC423D98D32 /* ConnectionSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettings.swift; sourceTree = "<group>"; };
+		742587C0D432B81B759C7387 /* ConnectionSettingsPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettingsPresentation.swift; sourceTree = "<group>"; };
+		DCCD5965DC9FADCA320512B8 /* ConnectionSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettingsView.swift; sourceTree = "<group>"; };
+		1AF30368DB8C813BCABF39F7 /* EQPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQPresets.swift; sourceTree = "<group>"; };
+		8326515455B680805C44BD3B /* EQStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EQStatus.swift; sourceTree = "<group>"; };
+		FAB18EA16D82565FB2E216ED /* Hotkeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hotkeys.swift; sourceTree = "<group>"; };
+		3B91133F8652F394C2E5EF8F /* HotkeysPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeysPresentation.swift; sourceTree = "<group>"; };
+		8ADC7F6D8048C3C10E2713C0 /* HotkeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeysView.swift; sourceTree = "<group>"; };
+		583D1526B68674A53B11A693 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		85E83ECCC01CDB8CAE8FA5B9 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
+		62E324C59861267459EBDB15 /* MacAudioPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAudioPresentation.swift; sourceTree = "<group>"; };
+		77CDEBD14FA058E878D3C98A /* MacAudioStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAudioStatus.swift; sourceTree = "<group>"; };
+		78272D58AB9F44CE3C44F5EC /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
+		073E3D46696495E855B08E40 /* QuietControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietControlApp.swift; sourceTree = "<group>"; };
+		A3CB12BDFDE31303429EC30F /* QuietControlBuildCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietControlBuildCompat.swift; sourceTree = "<group>"; };
+		C2B868803FD2836D08DFC8E4 /* RuleEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleEngine.swift; sourceTree = "<group>"; };
+		5062796D1B8C84956647A08F /* RuleModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleModel.swift; sourceTree = "<group>"; };
+		B002FBD396E6FC9F4576F3E3 /* RuleProviders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleProviders.swift; sourceTree = "<group>"; };
+		DA13DFF60E6FA8F51ADE258D /* RulesPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesPresentation.swift; sourceTree = "<group>"; };
+		D0A2FE643E81FDC70310E900 /* RulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesView.swift; sourceTree = "<group>"; };
+		E067D2DF501C66C048ECA6AE /* SmartEQController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartEQController.swift; sourceTree = "<group>"; };
+		500576ECCE22937830237750 /* SmartEQModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartEQModel.swift; sourceTree = "<group>"; };
+		165EE0E916FBB1D43501B48B /* SmartEQPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartEQPresentation.swift; sourceTree = "<group>"; };
+		E326F2E3D249FB1DD64A7EB9 /* SmartEQStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartEQStatus.swift; sourceTree = "<group>"; };
+		5A1111E9460942DCE22A177D /* SoundPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPresentation.swift; sourceTree = "<group>"; };
+		BFD7065305A0BF94D9750FA7 /* WidgetSnapshotPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotPublisher.swift; sourceTree = "<group>"; };
+		9BE8B32ED872B3686EF3A1BB /* QuietControlWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietControlWidget.swift; sourceTree = "<group>"; };
+		577A0C449963657944281F4A /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		59DAA59D477A91E75E0468AF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E8A973F5AC92DEE5E654733D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E0283DF0CC1C89BA9A55C390 /* QuietControl-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "QuietControl-Info.plist"; sourceTree = "<group>"; };
+		E4D691509FF313F0E25824D4 /* QuietControlWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "QuietControlWidget-Info.plist"; sourceTree = "<group>"; };
+		17F93480E69A62767B07FBB4 /* QuietControl.appstore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "QuietControl.appstore.entitlements"; sourceTree = "<group>"; };
+		33759886F5CC732B42386A4B /* QuietControlWidget.appstore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "QuietControlWidget.appstore.entitlements"; sourceTree = "<group>"; };
+		1160BB325928362257B0EFC3 /* QuietControl.debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "QuietControl.debug.entitlements"; sourceTree = "<group>"; };
+		88EEBBC015364C653D4A059C /* QuietControlWidget.debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "QuietControlWidget.debug.entitlements"; sourceTree = "<group>"; };
+		84337AD8D27FCD69AF2C4FC2 /* QuietControl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QuietControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B442E42980596EBCD246D51 /* QuietControlWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuietControlWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6EFAB1ECC0D092E20FE51FCD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CB62025FBA6D8CDB2D04A610 /* BmapCore in Frameworks */,
+				60829A36649845E7B1C11BE7 /* BmapLink in Frameworks */,
+				E57FE33502BBF2F5058DCAC4 /* BmapSession in Frameworks */,
+				BF82C264B1E2394A29C28361 /* BmapBLE in Frameworks */,
+				1CC30D14D0DD482994664B95 /* BmapRFCOMM in Frameworks */,
+				F7503907F190C7ECA5D9EEC2 /* MacAudio in Frameworks */,
+				A7EB15FA7DFAE5653B9D1A05 /* QuietControlAutomation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11EF39465FB5B37CF41E367D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				944C3659B297DC15FF500FBA /* QuietControlAutomation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		518DA81DB9B99529C0C0AEBE = {
+			isa = PBXGroup;
+			children = (
+				E525CBF2BAA4DCA65E566759 /* QuietControl */,
+				EB91FF18AB19B703AEDCE6B4 /* QuietControlWidget */,
+				312492824B5F7692059D0B7E /* App Store packaging */,
+				547D009064F7C3F13BEF3460 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E525CBF2BAA4DCA65E566759 /* QuietControl */ = {
+			isa = PBXGroup;
+			children = (
+				40C0CF304374CACEA632B665 /* AppIntents.swift */,
+				4555401695421F725E0A4998 /* AppLog.swift */,
+				66CB97D2693894A24517CC94 /* AppModel+Automation.swift */,
+				CE211808DB6EA95B8311EB27 /* AppModel+Connection.swift */,
+				1CC155BA536F363E3017869F /* AppModel+SmartEQ.swift */,
+				2A453E0A6CA24F6B6A2A7882 /* AppModel.swift */,
+				76C8E3F76818C0B3DFB7F04E /* AppPresentation.swift */,
+				6A8A1047C95670F2DFCD4408 /* AudioSourcesPresentation.swift */,
+				BF95F8F9412D21D80BC046BA /* AudioSourcesStatus.swift */,
+				D9A439903BE52ED3F17E4AFE /* AudioSourcesSwitchStatus.swift */,
+				507AAB40C6D3E3732B23A758 /* AutomationController.swift */,
+				D0172CB67746EBDAC38D0AD2 /* BLEHeadphoneConnectionFactory.swift */,
+				F8536B04279FDC20086A8FD4 /* CarbonHotkeyRegistrar.swift */,
+				38BCBAAFF6ACF8C52AD92A02 /* ClassicHeadphoneConnectionFactory.swift */,
+				6A70CDF409B04AC423D98D32 /* ConnectionSettings.swift */,
+				742587C0D432B81B759C7387 /* ConnectionSettingsPresentation.swift */,
+				DCCD5965DC9FADCA320512B8 /* ConnectionSettingsView.swift */,
+				1AF30368DB8C813BCABF39F7 /* EQPresets.swift */,
+				8326515455B680805C44BD3B /* EQStatus.swift */,
+				FAB18EA16D82565FB2E216ED /* Hotkeys.swift */,
+				3B91133F8652F394C2E5EF8F /* HotkeysPresentation.swift */,
+				8ADC7F6D8048C3C10E2713C0 /* HotkeysView.swift */,
+				583D1526B68674A53B11A693 /* L10n.swift */,
+				85E83ECCC01CDB8CAE8FA5B9 /* LaunchAtLogin.swift */,
+				62E324C59861267459EBDB15 /* MacAudioPresentation.swift */,
+				77CDEBD14FA058E878D3C98A /* MacAudioStatus.swift */,
+				78272D58AB9F44CE3C44F5EC /* PanelView.swift */,
+				073E3D46696495E855B08E40 /* QuietControlApp.swift */,
+				A3CB12BDFDE31303429EC30F /* QuietControlBuildCompat.swift */,
+				C2B868803FD2836D08DFC8E4 /* RuleEngine.swift */,
+				5062796D1B8C84956647A08F /* RuleModel.swift */,
+				B002FBD396E6FC9F4576F3E3 /* RuleProviders.swift */,
+				DA13DFF60E6FA8F51ADE258D /* RulesPresentation.swift */,
+				D0A2FE643E81FDC70310E900 /* RulesView.swift */,
+				E067D2DF501C66C048ECA6AE /* SmartEQController.swift */,
+				500576ECCE22937830237750 /* SmartEQModel.swift */,
+				165EE0E916FBB1D43501B48B /* SmartEQPresentation.swift */,
+				E326F2E3D249FB1DD64A7EB9 /* SmartEQStatus.swift */,
+				5A1111E9460942DCE22A177D /* SoundPresentation.swift */,
+				BFD7065305A0BF94D9750FA7 /* WidgetSnapshotPublisher.swift */,
+				FDD36DCC1D2DBE06BE81CBCB /* Resources */,
+			);
+			path = Sources/QuietControl;
+			sourceTree = "<group>";
+		};
+		FDD36DCC1D2DBE06BE81CBCB /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				64A56EB63D82794EC9359ED0 /* Localizable.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		EB91FF18AB19B703AEDCE6B4 /* QuietControlWidget */ = {
+			isa = PBXGroup;
+			children = (
+				9BE8B32ED872B3686EF3A1BB /* QuietControlWidget.swift */,
+			);
+			path = Sources/QuietControlWidget;
+			sourceTree = "<group>";
+		};
+		312492824B5F7692059D0B7E /* App Store packaging */ = {
+			isa = PBXGroup;
+			children = (
+				59DAA59D477A91E75E0468AF /* Assets.xcassets */,
+				E8A973F5AC92DEE5E654733D /* PrivacyInfo.xcprivacy */,
+				E0283DF0CC1C89BA9A55C390 /* QuietControl-Info.plist */,
+				E4D691509FF313F0E25824D4 /* QuietControlWidget-Info.plist */,
+				6FFC31C771B50B533E901DF3 /* entitlements */,
+			);
+			path = packaging/appstore;
+			sourceTree = "<group>";
+		};
+		6FFC31C771B50B533E901DF3 /* entitlements */ = {
+			isa = PBXGroup;
+			children = (
+				17F93480E69A62767B07FBB4 /* QuietControl.appstore.entitlements */,
+				33759886F5CC732B42386A4B /* QuietControlWidget.appstore.entitlements */,
+			);
+			path = entitlements;
+			sourceTree = "<group>";
+		};
+		547D009064F7C3F13BEF3460 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				84337AD8D27FCD69AF2C4FC2 /* QuietControl.app */,
+				1B442E42980596EBCD246D51 /* QuietControlWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E3435DDA2687639586BF0B70 /* QuietControl */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1D97B77EAD2380603A3F2A82 /* Build configuration list for PBXNativeTarget "QuietControl" */;
+			buildPhases = (
+				4821909E9BF9E73E471FEA84 /* Sources */,
+				6EFAB1ECC0D092E20FE51FCD /* Frameworks */,
+				F667297ED3AB90EAC07798D4 /* Resources */,
+				496AF46EC2762DDF91F78F13 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DE60285617332FAADBC8DE3A /* PBXTargetDependency */,
+			);
+			name = QuietControl;
+			packageProductDependencies = (
+				20305C2BDA01BF815D4EB250 /* BmapCore */,
+				F270AD74B803E885D92747E0 /* BmapLink */,
+				6DA8A105FBEC14CC3D74104F /* BmapSession */,
+				9B73107268E4C9649E44CCC6 /* BmapBLE */,
+				7342540BAF3DB2A082F2979A /* BmapRFCOMM */,
+				C6171E1A9E2E531F2A9B174E /* MacAudio */,
+				392D7B94E000E8B55C1F2A45 /* QuietControlAutomation */,
+			);
+			productName = QuietControl;
+			productReference = 84337AD8D27FCD69AF2C4FC2 /* QuietControl.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0661F517A86C8F5C87C0EDBA /* QuietControlWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8B429FCF8E65333911689421 /* Build configuration list for PBXNativeTarget "QuietControlWidget" */;
+			buildPhases = (
+				37A859133C5B7A49CE597D35 /* Sources */,
+				11EF39465FB5B37CF41E367D /* Frameworks */,
+				B56E96530BC9DC2EBA288692 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = QuietControlWidget;
+			packageProductDependencies = (
+				5BCC10046203B625A5031D4D /* QuietControlAutomation */,
+			);
+			productName = QuietControlWidget;
+			productReference = 1B442E42980596EBCD246D51 /* QuietControlWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					E3435DDA2687639586BF0B70 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					0661F517A86C8F5C87C0EDBA = {
+						CreatedOnToolsVersion = 27.3;
+					};
+				};
+			};
+			buildConfigurationList = 1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "QuietControl" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 518DA81DB9B99529C0C0AEBE;
+			packageReferences = (
+				2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = 547D009064F7C3F13BEF3460 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E3435DDA2687639586BF0B70 /* QuietControl */,
+				0661F517A86C8F5C87C0EDBA /* QuietControlWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F667297ED3AB90EAC07798D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2798AE8F6647E29CAD3A4B36 /* Localizable.strings in Resources */,
+				6DCB8348A5BB45F246B65250 /* Assets.xcassets in Resources */,
+				5AE08773609D4A6622821286 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B56E96530BC9DC2EBA288692 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				125D0334322FCC5640E5F846 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4821909E9BF9E73E471FEA84 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0D48E8DC95B56499A540EF2 /* AppIntents.swift in Sources */,
+				5931868A38B87BD3D60BE85B /* AppLog.swift in Sources */,
+				C11B76D7D0152CE142E963E8 /* AppModel+Automation.swift in Sources */,
+				90E066C14ACAC32DBF29BC12 /* AppModel+Connection.swift in Sources */,
+				1EBF593FF3A218819C4E6076 /* AppModel+SmartEQ.swift in Sources */,
+				A69CBABEFCECABF99C1FB382 /* AppModel.swift in Sources */,
+				90EE44D2A43354319318ECEA /* AppPresentation.swift in Sources */,
+				A210273189B91CE3B722A0E3 /* AudioSourcesPresentation.swift in Sources */,
+				C83AFE3F1F231E3A955BB4E3 /* AudioSourcesStatus.swift in Sources */,
+				59CC5E676C56167134E122DE /* AudioSourcesSwitchStatus.swift in Sources */,
+				42DD65F2DBA542FCB77860AF /* AutomationController.swift in Sources */,
+				5B60E8ADB368F567E4920748 /* BLEHeadphoneConnectionFactory.swift in Sources */,
+				C880F8BFEA0F05F805911A69 /* CarbonHotkeyRegistrar.swift in Sources */,
+				E41A28C27E1DE1B304926BED /* ClassicHeadphoneConnectionFactory.swift in Sources */,
+				86550EB3EF34B9D4BCD9A54C /* ConnectionSettings.swift in Sources */,
+				4ADAC48687871F133F32EA93 /* ConnectionSettingsPresentation.swift in Sources */,
+				EB8BDEB6A55E1EC29B6736F6 /* ConnectionSettingsView.swift in Sources */,
+				BAB128FD77DB6672C3BF149C /* EQPresets.swift in Sources */,
+				47F91141F16375BA3AE5F57E /* EQStatus.swift in Sources */,
+				5099C2F960F796B0DF19E332 /* Hotkeys.swift in Sources */,
+				4A39CB61CEADD9C42165CAAB /* HotkeysPresentation.swift in Sources */,
+				5882312BE395934E495C4187 /* HotkeysView.swift in Sources */,
+				E4D723AC1D285C489A816A23 /* L10n.swift in Sources */,
+				A8F1B0BB8C1889BF8334E48D /* LaunchAtLogin.swift in Sources */,
+				77755A16AC3C38766EAF3E81 /* MacAudioPresentation.swift in Sources */,
+				32244A3403B72B467CCA4AEF /* MacAudioStatus.swift in Sources */,
+				0B40530161A01116FC0EB2F5 /* PanelView.swift in Sources */,
+				8E0AA4D9205DED0AA1FF96E7 /* QuietControlApp.swift in Sources */,
+				A693AE9E6E096910CFE00984 /* QuietControlBuildCompat.swift in Sources */,
+				3043FA683456199FA3DB924E /* RuleEngine.swift in Sources */,
+				E4B4A7B492CAD689CCCAD383 /* RuleModel.swift in Sources */,
+				F798357923B1E46B15EE7C50 /* RuleProviders.swift in Sources */,
+				5F8CAB129EC650C9311EC812 /* RulesPresentation.swift in Sources */,
+				70CD38801CB562BA6C29C741 /* RulesView.swift in Sources */,
+				F6E650A3176BCD35C375A89F /* SmartEQController.swift in Sources */,
+				2FA8419866A4F80D95BBDFB4 /* SmartEQModel.swift in Sources */,
+				B157F0565B64F51FA7C2F462 /* SmartEQPresentation.swift in Sources */,
+				CCA48CA229E3782BA4546C9F /* SmartEQStatus.swift in Sources */,
+				9237F5DB709A45D31365455E /* SoundPresentation.swift in Sources */,
+				EE318E119F5680460756BE47 /* WidgetSnapshotPublisher.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		37A859133C5B7A49CE597D35 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7EA2D714DB581B5CBF21D5B /* QuietControlWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DE60285617332FAADBC8DE3A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0661F517A86C8F5C87C0EDBA /* QuietControlWidget */;
+			targetProxy = 99E6A51DA0B86FE48AEB34ED /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		64A56EB63D82794EC9359ED0 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				577A0C449963657944281F4A /* en */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		4A43692AD8BCEEB8B727C85B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+						"DEBUG=1",
+						"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		C28449456A5A705A7479770B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = -;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf-with-dsym;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = -O;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		0615050D04BD2DC4E6CFFAFF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = packaging/appstore/entitlements/QuietControl.debug.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXTRACT_APP_INTENTS_METADATA = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = packaging/appstore/QuietControl-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+						"$(inherited)",
+						"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narendran-kannan.quietcontrol;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				QUIETCONTROL_APP_GROUP = "";
+			};
+			name = Debug;
+		};
+		2761849A6D0E26CA4E1817A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = packaging/appstore/entitlements/QuietControl.appstore.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXTRACT_APP_INTENTS_METADATA = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = packaging/appstore/QuietControl-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+						"$(inherited)",
+						"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narendran-kannan.quietcontrol;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				QUIETCONTROL_APP_GROUP = group.io.github.narendran-kannan.quietcontrol;
+			};
+			name = Release;
+		};
+		F6BAC4A516C70E3DCDCADAFC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = packaging/appstore/entitlements/QuietControlWidget.debug.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = packaging/appstore/QuietControlWidget-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+						"$(inherited)",
+						"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narendran-kannan.quietcontrol.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				QUIETCONTROL_APP_GROUP = "";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		2400F71B974292CB576F1869 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = packaging/appstore/entitlements/QuietControlWidget.appstore.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = packaging/appstore/QuietControlWidget-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+						"$(inherited)",
+						"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narendran-kannan.quietcontrol.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				QUIETCONTROL_APP_GROUP = group.io.github.narendran-kannan.quietcontrol;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "QuietControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4A43692AD8BCEEB8B727C85B /* Debug */,
+				C28449456A5A705A7479770B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1D97B77EAD2380603A3F2A82 /* Build configuration list for PBXNativeTarget "QuietControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0615050D04BD2DC4E6CFFAFF /* Debug */,
+				2761849A6D0E26CA4E1817A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8B429FCF8E65333911689421 /* Build configuration list for PBXNativeTarget "QuietControlWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F6BAC4A516C70E3DCDCADAFC /* Debug */,
+				2400F71B974292CB576F1869 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		20305C2BDA01BF815D4EB250 /* BmapCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = BmapCore;
+		};
+		F270AD74B803E885D92747E0 /* BmapLink */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = BmapLink;
+		};
+		6DA8A105FBEC14CC3D74104F /* BmapSession */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = BmapSession;
+		};
+		9B73107268E4C9649E44CCC6 /* BmapBLE */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = BmapBLE;
+		};
+		7342540BAF3DB2A082F2979A /* BmapRFCOMM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = BmapRFCOMM;
+		};
+		C6171E1A9E2E531F2A9B174E /* MacAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = MacAudio;
+		};
+		392D7B94E000E8B55C1F2A45 /* QuietControlAutomation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = QuietControlAutomation;
+		};
+		5BCC10046203B625A5031D4D /* QuietControlAutomation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2F6BC13275D2F0A465A84047 /* XCLocalSwiftPackageReference "." */;
+			productName = QuietControlAutomation;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}
