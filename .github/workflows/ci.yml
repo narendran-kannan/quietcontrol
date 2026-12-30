@@ -17,7 +17,9 @@ jobs:
   build-test-bundle:
     name: Build, test, and bundle
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    # Full Swift debug/test/release + two Xcode builds take ~25-35 min on slow
+    # Intel hosted runners; keep generous headroom so CI does not cancel mid-build.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
