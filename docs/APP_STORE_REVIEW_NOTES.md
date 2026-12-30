@@ -19,12 +19,13 @@ expected.
 
 **Hardware needed / demo video:** QuietControl requires real Bose QC Ultra
 Headphones (Gen 1, product ID 0x4066) connected over Bluetooth Low Energy.
-Reviewers will not have compatible headphones, so the attached screen
-recording shows the app connecting to real Gen 1 hardware on this Mac and
-switching Quiet/Aware/Immersion with the panel visible. [Attach video here;
-listed steps: launch → open panel → connect → switch Quiet/Aware/Immersion →
-show battery/EQ.] Only Gen 1 is live-verified (firmware 1.6.7+g6ebabd2); Gen 2
-and Earbuds 2 remain unverified and are not claimed as verified.
+Reviewers will not have compatible headphones, so the attached 32-second
+screen recording (`QuietControl-Gen1-demo.mp4`) shows the app connected to
+real Gen 1 hardware (firmware 1.6.7+g6ebabd2, battery 40%) and switching
+Quiet → Aware → Immersion → Quiet with each confirmed state visible in the
+panel. The personal headphone name in the recording has been replaced with
+the generic placeholder `QC Ultra Headphones`. Only Gen 1 is live-verified;
+Gen 2 and Earbuds 2 remain unverified and are not claimed as verified.
 
 **Clean-room implementation:** QuietControl is an independent, clean-room
 implementation written by the developer using public Bluetooth profiles and
@@ -55,16 +56,15 @@ the menu-bar app plus widget; the separate CLI/Homebrew helper is not included.
 
 ## Demo video checklist (before attaching)
 
-- [ ] Start and end with the QuietControl menu-bar icon visible; show opening
-      the panel from the menu bar.
-- [ ] Show the real Gen 1 headphones connecting (firmware 1.6.7+g6ebabd2) and
-      the battery percentage.
-- [ ] Switch Quiet → Aware → Immersion with the panel visible; wait for each
-      confirmed state (no optimistic highlight-only cuts).
-- [ ] Optionally show the Sound/EQ sliders and a preset.
-- [ ] Keep personal notifications, device names, MAC addresses, host names,
-      and track metadata out of frame.
-- [ ] Attach the video to App Review notes and reference it in the text above.
+- [x] Panel recorded with the real connected Gen 1 device visible (firmware
+      1.6.7+g6ebabd2, battery 40%).
+- [x] Switch Quiet → Aware → Immersion → Quiet with the panel visible and each
+      confirmed state shown.
+- [x] Personal headphone name sanitized to `QC Ultra Headphones`; no MAC
+      addresses, host names, notifications, or track metadata in frame.
+- [ ] Attach `build/appstore/demo/QuietControl-Gen1-demo.mp4` to App Review
+      notes (App Review notes do not always accept large video files; upload
+      if the attachment field rejects it).
 
 ## Submission sanity checks
 
