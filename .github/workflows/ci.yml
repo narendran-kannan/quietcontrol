@@ -189,3 +189,4 @@ jobs:
           bash -n scripts/lint-no-proprietary.sh
           bash -n scripts/check-no-network.sh
           bash -n scripts/make-app-icon.sh
+          bash -n scripts/verify-appstore-archive.sh

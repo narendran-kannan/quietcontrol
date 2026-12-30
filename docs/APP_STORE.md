@@ -1,5 +1,11 @@
 # Mac App Store preparation
 
+> For the concrete portal checklist, signed-archive commands, export options,
+> listing copy, and App Review artifacts, see
+> [`APP_STORE_SUBMISSION.md`](APP_STORE_SUBMISSION.md). The `v1.0.0-rc.2`
+> GitHub release is the notarized Developer ID distribution; the Mac App Store
+> build is a separate signed/uploaded artifact and is not yet submitted.
+
 This document maps the independent security/Mac App Store audit to concrete
 changes and tracks what still needs full Xcode, a paid Apple Developer Program
 membership, and live signed-build verification. Nothing here claims that a Mac

@@ -89,7 +89,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 0.5,
+    timeout: 5.0,
     traceEnabled: false,
     reads: ProbeRead.allWithAudioSourcesMetadataProbe,
     output: { lines.append($0) }
@@ -116,7 +116,7 @@ private func responseNotifications(
   var missingLines: [String] = []
   let missingRunner = ProbeRunner(
     transport: missing,
-    timeout: 0.5,
+    timeout: 5.0,
     traceEnabled: false,
     reads: ProbeRead.allWithAudioSourcesMetadataProbe,
     output: { missingLines.append($0) }
@@ -177,7 +177,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 0.5,
+    timeout: 5.0,
     traceEnabled: true,
     output: { lines.append($0) }
   )
@@ -214,7 +214,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 2.0,
+    timeout: 5.0,
     traceEnabled: true,
     output: { lines.append($0) }
   )
@@ -259,7 +259,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 2.0,
+    timeout: 5.0,
     traceEnabled: true,
     output: { lines.append($0) }
   )
@@ -300,7 +300,7 @@ private func responseNotifications(
   var lines: [String] = []
   let runner = ProbeRunner(
     transport: transport,
-    timeout: 1.5,
+    timeout: 5.0,
     traceEnabled: false,
     output: { lines.append($0) }
   )

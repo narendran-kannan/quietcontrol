@@ -117,6 +117,7 @@ import Testing
     "docs/ARCHITECTURE.md",
     "docs/WEBSITE.md",
     "docs/APP_STORE.md",
+    "docs/APP_STORE_SUBMISSION.md",
     "docs/APP_INTENTS.md",
     "docs/adr/0003-adhoc-github-website-distribution.md",
     "docs/hardware-notes.md",
@@ -135,6 +136,7 @@ import Testing
     "packaging/appstore/entitlements/QuietControlWidget.debug.entitlements",
     "packaging/appstore/QuietControl-Info.plist",
     "packaging/appstore/QuietControlWidget-Info.plist",
+    "packaging/appstore/ExportOptions.plist",
     "packaging/appstore/Assets.xcassets/AppIcon.appiconset/Contents.json",
     "packaging/appstore/Assets.xcassets/Contents.json",
     "QuietControl.xcodeproj/project.pbxproj",
@@ -146,6 +148,7 @@ import Testing
     "scripts/verify-release.sh",
     "scripts/make-app-icon.sh",
     "scripts/render-app-icon.swift",
+    "scripts/verify-appstore-archive.sh",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
     ".github/ISSUE_TEMPLATE/bug-report.md",
@@ -418,6 +421,30 @@ import Testing
     "nine App Shortcut phrases", "CODE_SIGNING_ALLOWED=NO",
   ] {
     #expect(appIntentsDoc.contains(token), "docs/APP_INTENTS.md should cover \(token)")
+  }
+
+  let exportOptions = try #require(contentsByPath["packaging/appstore/ExportOptions.plist"])
+  for token in ["app-store-connect", "QPKM2TY7ZQ", "signingStyle", "teamID"] {
+    #expect(exportOptions.contains(token), "ExportOptions.plist should contain \(token)")
+  }
+  let appStoreVerifier = try #require(contentsByPath["scripts/verify-appstore-archive.sh"])
+  for token in [
+    "Apple Distribution", "com.apple.security.app-sandbox",
+    "com.apple.security.device.bluetooth", "com.apple.security.application-groups",
+    "com.apple.security.network.client", "Metadata.appintents",
+    "embedded.provisionprofile", "QuietControlWidget.appex",
+  ] {
+    #expect(appStoreVerifier.contains(token), "App Store archive verifier should check \(token)")
+  }
+  let submissionDoc = try #require(contentsByPath["docs/APP_STORE_SUBMISSION.md"])
+  for token in [
+    "group.io.github.narendran-kannan.quietcontrol",
+    "io.github.narendran-kannan.quietcontrol.widget",
+    "Apple Distribution", "Mac Installer Distribution", "App Store Connect",
+    "Data Not Collected", "verify-appstore-archive.sh", "ExportOptions.plist",
+    "QuietControl", "Bose", "QuietComfort", "Hardware demo video",
+  ] {
+    #expect(submissionDoc.contains(token), "APP_STORE_SUBMISSION.md should cover \(token)")
   }
 
   let appStoreDoc = try #require(contentsByPath["docs/APP_STORE.md"])

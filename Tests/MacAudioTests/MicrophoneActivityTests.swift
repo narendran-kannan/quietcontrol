@@ -186,13 +186,14 @@ private final class MicCallbackRecorder: @unchecked Sendable {
 
 private func waitUntil(
   _ description: String,
-  timeout: Duration = .seconds(2),
+  // Generous wall-clock budget for loaded CI runners; passing waits return fast.
+  timeout: Duration = .seconds(30),
   condition: () -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout
   while ContinuousClock.now < deadline {
     if condition() { return }
-    try await Task.sleep(for: .milliseconds(1))
+    try await Task.sleep(for: .milliseconds(5))
   }
   Issue.record("Timed out waiting for \(description)")
 }

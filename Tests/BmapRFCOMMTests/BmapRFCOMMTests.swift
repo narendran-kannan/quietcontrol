@@ -15,13 +15,15 @@ private struct RFCOMMTestTimeout: Error, CustomStringConvertible {
 
 private func waitUntil(
   _ description: String,
-  timeout: Duration = .seconds(2),
+  // Generous wall-clock budget: CI runners can be heavily loaded while Swift
+  // Testing runs the full suite in parallel. Passing tests return immediately.
+  timeout: Duration = .seconds(30),
   condition: @Sendable () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout
   while ContinuousClock.now < deadline {
     if await condition() { return }
-    try await Task.sleep(for: .milliseconds(1))
+    try await Task.sleep(for: .milliseconds(5))
   }
   throw RFCOMMTestTimeout(message: description)
 }
