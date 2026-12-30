@@ -168,7 +168,9 @@ Command Line Tools only.
    for approval before any signing credential is available or a release is
    published. Prefer storing the signing/notary secrets in that environment.
    The unprivileged `build-verify` job runs tests/guards and an ad-hoc
-   `--app-store` layout smoke build without secrets.
+   `--app-store` layout smoke build without secrets. Workflows run on
+   `macos-26-intel` to avoid GitHub's hosted macOS arm64 capacity queue
+   (arm64 release binaries are cross-compiled with `swift build --triple`).
 3. No signing secrets are required. The workflow packages ad-hoc signed
    universal artifacts when the signing secrets below are absent and explicitly
    labels them NOT notarized. All `uses:` actions in `release.yml`/`ci.yml` are

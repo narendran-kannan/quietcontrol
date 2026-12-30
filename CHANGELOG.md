@@ -11,6 +11,14 @@ endorsed by, or sponsored by Bose Corporation.
 
 Post-rc.1 changes will be listed here.
 
+### CI runner workaround (GitHub macOS arm64 capacity shortage)
+
+- Switched CI/release jobs from `macos-26` (arm64) to `macos-26-intel`
+  because GitHub's hosted macOS arm64 pool is heavily constrained (jobs queue
+  ~15 minutes with no runner and are auto-cancelled before any step runs).
+  Universal arm64+x86_64 release artifacts are still cross-compiled by
+  `bundle.sh`/`package-release.sh`.
+
 ### Release signing/notarization fixes
 
 - Fixed the App Store Connect API key invocation in `scripts/package-release.sh`

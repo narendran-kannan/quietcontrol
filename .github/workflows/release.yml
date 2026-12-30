@@ -47,7 +47,7 @@ concurrency:
 jobs:
   build-verify:
     name: Build and test (unsigned, no secrets)
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     permissions:
       contents: read
@@ -173,7 +173,7 @@ jobs:
   build-package:
     name: Sign, package, and verify universal artifacts
     needs: build-verify
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
