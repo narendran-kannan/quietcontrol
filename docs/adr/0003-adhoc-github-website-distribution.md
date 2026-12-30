@@ -74,3 +74,12 @@ For v1.0, distribute QuietControl without an Apple Developer account:
   sponsorship or a fee waiver) becomes available; then enable the existing
   signing/notarization secrets, update the docs/Homebrew guidance, and start
   shipping notarized releases.
+
+## Update (2026-12-30): paid Developer ID + notarization
+
+A paid Apple Developer Program membership was obtained. Starting with
+`v1.0.0-rc.2`, GitHub Releases are **Developer ID signed, notarized, and
+stapled** (app and DMG) instead of ad-hoc/not notarized. This ADR remains the
+historical v1 ad-hoc decision record; the personal website and optional
+personal Homebrew tap continue to distribute the GitHub Release artifacts. The
+earlier `v1.0.0-rc.1` ad-hoc build remains available historically.

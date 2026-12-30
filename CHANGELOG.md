@@ -13,7 +13,7 @@ Post-rc.2 changes will be listed here.
 
 ## [1.0.0-rc.2] - 2026-12-30
 
-**Status:** second public release candidate; Developer ID signed, notarized, and stapled (app and DMG). First release built through the protected `release` environment with Apple notary credentials. `v1.0.0-rc.1` remains available as the earlier ad-hoc pre-release.
+**Status:** second public release candidate; Developer ID signed, notarized, and stapled (app and DMG). First release built through the protected `release` environment with Apple notary credentials. Published assets re-verified with `verify-release.sh --expect-notarized` (app and DMG accepted as `source=Notarized Developer ID`). `v1.0.0-rc.1` remains available as the earlier ad-hoc pre-release. Published checksums: DMG `9674b26b51fa0f5586b721d405da3639427d79be9049550e73ca94dd08292d06`, ZIP `be53c40140d86d22c780d47d86db84e3faf6c3ff396f92bca9075b5b9c3186e0`.
 
 ### CI runner workaround (GitHub macOS arm64 capacity shortage)
 

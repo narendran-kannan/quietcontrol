@@ -2,35 +2,35 @@
 
 An unofficial, open-source, native macOS menu-bar controller for Bose QuietComfort Ultra headphones and earbuds.
 
-> Status: **v1.0.0-rc.1 release candidate** — the first public pre-release is
-> published on [GitHub Releases](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.1)
-> (universal ad-hoc-signed DMG/ZIP + `SHA256SUMS`); see
-> [`docs/release-notes/v1.0.0-rc.1.md`](docs/release-notes/v1.0.0-rc.1.md).
-> No paid Apple Developer account is required and artifacts are **not
-> notarized** (ADR 0003); the personal website links to the release via the
-> snippet in [`docs/WEBSITE.md`](docs/WEBSITE.md). A clean user-state
-> Gatekeeper/Open Anyway, Bluetooth TCC, Launch at Login, URL/CLI, ZIP
-> reinstall, and uninstall check passed on macOS 27 arm64; a separate
-> clean-Mac/second-account test remains recommended. Final `v1.0.0` stable is
-> still gated on #22/#23 and second-model hardware verification. Only Gen 1 QC
-> Ultra Headphones (`0x4066`, variant `0x01`, firmware `1.6.7+g6ebabd2`) have
-> live hardware evidence; Gen 2 and Earbuds 2 remain hardware-unverified.
-> Official Homebrew (`homebrew/cask`) requires Developer ID signing and
-> notarization under Homebrew 5 policy, so QuietControl is not available there.
-> An optional **personal tap**
+> Status: **v1.0.0-rc.2 release candidate (Developer ID signed, notarized, and
+> stapled)** — published as a pre-release on
+> [GitHub Releases](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.2)
+> (universal Developer ID signed DMG/ZIP + `SHA256SUMS`); see
+> [`docs/release-notes/v1.0.0-rc.2.md`](docs/release-notes/v1.0.0-rc.2.md).
+> The app and DMG are signed with a paid Apple Developer Program **Developer ID
+> Application** certificate (Team `QPKM2TY7ZQ`), notarized by Apple, and
+> stapled, so Gatekeeper accepts them as `source=Notarized Developer ID` on
+> personal Macs and managed Macs that allow **App Store and identified
+> developers**. The earlier `v1.0.0-rc.1` pre-release was ad-hoc signed and
+> **not notarized** and required **Open Anyway**; it remains available for
+> history only. Final `v1.0.0` stable is still gated on #22/#23 and
+> second-model hardware verification. Only Gen 1 QC Ultra Headphones (`0x4066`,
+> variant `0x01`, firmware `1.6.7+g6ebabd2`) have live hardware evidence; Gen 2
+> and Earbuds 2 remain hardware-unverified. The optional **personal tap**
 > ([`narendran-kannan/homebrew-quietcontrol`](https://github.com/narendran-kannan/homebrew-quietcontrol))
-> serves the same ad-hoc rc.1 DMG without bypassing Gatekeeper. **Managed/work
-> Macs** restricted to App Store and identified ("Known") developers disable
-> Open Anyway, so this ad-hoc build cannot run there until a notarized Developer
-> ID release is available. See [`docs/hardware-notes.md`](docs/hardware-notes.md)
-> for the sanitized live evidence log, [`docs/BMAP.md`](docs/BMAP.md) for
-> protocol verification status, [`docs/RELEASING.md`](docs/RELEASING.md) for the
-> release gates, [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website
-> download/install snippet, and [`docs/APP_STORE.md`](docs/APP_STORE.md) for
-> Mac App Store audit follow-up (what is fixed now vs what remains blocked on
-> full Xcode and the paid Apple Developer Program). No screenshots are included
-> yet; release screenshots must be captured from the real app and must not be
-> fabricated.
+> serves the notarized rc.2 DMG; official `homebrew/cask` is not submitted
+> (Homebrew 5 requires Developer ID signing and notarization, which rc.2 now
+> satisfies; submitting there is a separate decision). **Managed/work Macs**
+> restricted to **App Store only** still need a Mac App Store listing; the
+> sandboxed App Store preparation and portal checklist are in
+> [`docs/APP_STORE_SUBMISSION.md`](docs/APP_STORE_SUBMISSION.md). See
+> [`docs/hardware-notes.md`](docs/hardware-notes.md) for the sanitized live
+> evidence log, [`docs/BMAP.md`](docs/BMAP.md) for protocol verification status,
+> [`docs/RELEASING.md`](docs/RELEASING.md) for release gates,
+> [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website snippet, and
+> [`docs/APP_STORE.md`](docs/APP_STORE.md) for the audit follow-up. No
+> screenshots are included yet; release screenshots must be captured from the
+> real app and must not be fabricated.
 
 QuietControl is an independent project. It is not affiliated with, endorsed by, or sponsored by Bose Corporation. Bose, QuietComfort, QC Ultra, and related marks are trademarks of Bose Corporation, used here only to describe compatible hardware.
 
@@ -137,20 +137,21 @@ xcodebuild -project QuietControl.xcodeproj -scheme QuietControl \
 
 ### Installation, upgrade, and uninstall
 
-**Current state (honest):** **v1.0.0-rc.1** is published as the first public
-release candidate on [GitHub Releases](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.1)
-(ad-hoc signed universal DMG/ZIP + `SHA256SUMS`, not notarized; ADR 0003). No
-final `v1.0.0` stable release has been tagged yet; it remains gated on #22/#23,
-Gen 2/Earbuds 2 hardware reports, and a separate clean-Mac/website-link check
-(see [`docs/RELEASING.md`](docs/RELEASING.md)). Official Homebrew is not
-available for this ad-hoc build.
+**Current state (honest):** **v1.0.0-rc.2** is published as the current public
+release candidate on [GitHub Releases](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.2)
+(universal Developer ID signed, notarized, and stapled DMG/ZIP + `SHA256SUMS`).
+The earlier `v1.0.0-rc.1` (ad-hoc signed, not notarized) remains available for
+history. No final `v1.0.0` stable release has been tagged yet; it remains gated
+on #22/#23, Gen 2/Earbuds 2 hardware reports, and a separate clean-Mac/website
+link check (see [`docs/RELEASING.md`](docs/RELEASING.md)). Official
+`homebrew/cask` is not submitted; the personal tap serves rc.2.
 
 **Install from a local build (works today):**
 
 1. Build `./scripts/bundle.sh --no-sign --arch universal` (app at
    `build/QuietControl.app`) or package locally with
    `./scripts/package-release.sh --arch universal --no-sign` (artifacts under
-   gitignored `build/release/`). The local fallback version is `1.0.0-rc.1 (1)`
+   gitignored `build/release/`). The local fallback version is `1.0.0-rc.2 (1)`
    unless `QUIETCONTROL_VERSION`/tag/env sets a release version.
 2. Copy/drag `QuietControl.app` to `/Applications` for reliable Launch at Login
    (`SMAppService.mainApp`); the Launch at Login smoke used a copy in
@@ -162,45 +163,42 @@ available for this ad-hoc build.
 4. Optional CLI: symlink `Contents/Helpers/quietcontrol` from the bundle if
    wanted (see [CLI](#cli)); it is not installed globally by default.
 
-**Install v1.0.0-rc.1 (published GitHub Release):**
+**Install v1.0.0-rc.2 (published GitHub Release, notarized):**
 
-- Download `QuietControl-1.0.0-rc.1.dmg` (or `.zip`) and `SHA256SUMS` from the
-  [v1.0.0-rc.1 GitHub Release](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.1)
+- Download `QuietControl-1.0.0-rc.2.dmg` (or `.zip`) and `SHA256SUMS` from the
+  [v1.0.0-rc.2 GitHub Release](https://github.com/narendran-kannan/quietcontrol/releases/tag/v1.0.0-rc.2)
   (also linked from the personal website), verify
   `shasum -a 256 -c SHA256SUMS`, open the DMG, and drag `QuietControl.app` to
-  `/Applications`. rc.1 artifacts are ad-hoc signed and **not notarized**;
-  first launch shows a Gatekeeper block, so use **System Settings → Privacy &
-  Security → Open Anyway** (requires an administrator password; macOS then
-  marks the app user-approved) or deliberately run `xattr -dr
-  com.apple.quarantine /Applications/QuietControl.app` after verifying the
-  checksum. Managed/work Macs restricted to App Store and identified developers
-  cannot use Open Anyway and will block this ad-hoc build until a notarized
-  Developer ID release is available (see below). See
+  `/Applications`. rc.2 is Developer ID signed, **notarized**, and stapled
+  (app and DMG), so normal launch should be accepted by Gatekeeper without
+  **Open Anyway** on personal Macs and managed Macs allowing **App Store and
+  identified developers**. Published DMG SHA-256:
+  `9674b26b51fa0f5586b721d405da3639427d79be9049550e73ca94dd08292d06`; ZIP SHA-256: `be53c40140d86d22c780d47d86db84e3faf6c3ff396f92bca9075b5b9c3186e0`. See
   [`docs/WEBSITE.md`](docs/WEBSITE.md) for the website snippet and
   [`docs/VERIFYING_RELEASES.md`](docs/VERIFYING_RELEASES.md) for verification.
 - Homebrew (optional personal tap): official `homebrew/cask` requires Developer
-  ID signing and notarization under Homebrew 5 policy, so QuietControl v1 is
-  **not** available there without a paid Apple Developer account. The optional
+  ID signing and notarization under Homebrew 5 policy; rc.2 now meets that
+  signing bar, but has not been submitted to `homebrew/cask`. The optional
   personal tap [`narendran-kannan/homebrew-quietcontrol`](https://github.com/narendran-kannan/homebrew-quietcontrol)
-  serves the same ad-hoc rc.1 DMG:
+  serves the notarized rc.2 DMG:
   `brew install --cask narendran-kannan/quietcontrol/quietcontrol`
   (Homebrew 6+ trusts the fully qualified cask; or
   `brew tap narendran-kannan/quietcontrol` then
-  `brew trust --cask narendran-kannan/quietcontrol/quietcontrol`). It does not
-  bypass Gatekeeper: after `brew install`, approve the app via **Open Anyway**
-  or deliberate quarantine removal as above. Primary install/upgrade remains
-  replacing the app from GitHub Releases or the personal website.
-- **Managed/work Macs ("Known Developers"):** if your Mac is managed by an MDM
-  or work profile that allows only **App Store and identified developers** (or
-  App Store only), macOS disables the Gatekeeper **Open Anyway** override, so
-  neither the DMG nor the personal tap can launch this ad-hoc build.
-  "Identified/Known Developer" means an Apple Developer Program member signing
-  with a **Developer ID Application** certificate and **Apple notarization**
-  (or App Store distribution). That requires the paid Apple Developer Program
-  (~US$99/year; there is no individual/student discount and fee waivers apply
-  only to eligible nonprofits, accredited schools, and government entities).
-  Managed-Mac users need IT/MDM approval or a future notarized release; do not
-  try to bypass the work profile.
+  `brew trust --cask narendran-kannan/quietcontrol/quietcontrol`). Primary
+  install/upgrade remains replacing the app from GitHub Releases or the
+  personal website.
+- **Managed/work Macs ("Known Developers"):** on Macs whose profile allows
+  **App Store and identified developers**, the notarized rc.2 build is accepted
+  because it is signed by an identified developer. Macs restricted to **App
+  Store only** still require a Mac App Store listing; the sandboxed App Store
+  build is being prepared (see
+  [`docs/APP_STORE_SUBMISSION.md`](docs/APP_STORE_SUBMISSION.md)). Do not try
+  to bypass the work profile.
+- **Historical rc.1 (ad-hoc, not notarized):** the earlier
+  `v1.0.0-rc.1` release is ad-hoc signed and **not notarized**; it requires
+  **Open Anyway** or deliberate `xattr -dr com.apple.quarantine
+  /Applications/QuietControl.app` after verifying its checksum, and managed/work
+  Macs restricted to App Store and identified developers block it. Prefer rc.2.
 
 **Upgrade:**
 

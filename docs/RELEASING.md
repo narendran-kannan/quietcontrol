@@ -1,32 +1,35 @@
 # Releasing QuietControl
 
 This checklist covers versioning, verification, universal packaging, GitHub
-Releases + personal-website publication, optional future Developer ID
-signing/notarization, personal-tap Homebrew notes, and rollback. `v1.0.0-rc.1`
-is published as a pre-release, while final `v1.0.0` stable is not yet tagged or
-published. An optional personal Homebrew tap
-(`narendran-kannan/homebrew-quietcontrol`) serves rc.1 in addition to the
-primary GitHub Release and website downloads.
+Releases + personal-website publication, Developer ID signing/notarization,
+personal-tap Homebrew notes, and rollback. `v1.0.0-rc.2` is published as the
+current pre-release (Developer ID signed, notarized, and stapled; Team
+`QPKM2TY7ZQ`), while final `v1.0.0` stable is not yet tagged or published.
+`v1.0.0-rc.1` remains available as the earlier ad-hoc/not-notarized pre-release.
+An optional personal Homebrew tap (`narendran-kannan/homebrew-quietcontrol`)
+serves rc.2 in addition to the primary GitHub Release and website downloads.
 
 ## Distribution decision for v1 (ADR 0003)
 
-v1 is distributed **ad-hoc signed** through GitHub Releases and the maintainer's
-personal website; **no paid Apple Developer account is required**. Universal
-`arm64` + `x86_64` DMG/ZIP plus `SHA256SUMS` are built and packaged ad-hoc by
-the release workflow (no signing secrets needed) and verified before a manual
-approval gate publishes the GitHub Release. The personal website links to the
-release and repeats the download/checksum/Gatekeeper instructions
-(`docs/WEBSITE.md`).
+The original v1 path was **ad-hoc signed** through GitHub Releases and the
+maintainer's personal website with no paid Apple Developer account. A paid
+Apple Developer Program membership was obtained for rc.2, so GitHub Releases
+are now **Developer ID signed, notarized, and stapled** through the protected
+`release` environment (certificate + App Store Connect API key secrets). The
+workflow packages universal `arm64` + `x86_64` DMG/ZIP plus `SHA256SUMS`, signs
+and notarizes the app and DMG, verifies them, and waits for manual approval
+before publishing. The personal website links to the release and repeats the
+download/checksum/install instructions (`docs/WEBSITE.md`). ADR 0003 remains
+the historical ad-hoc decision record and notes the later notarized upgrade.
 
 Official `homebrew/cask` requires Developer ID signing and notarization under
-Homebrew 5 policy (and deprecates/removes `--no-quarantine`), so QuietControl v1
-is not eligible there without a paid Apple Developer membership. An optional
+Homebrew 5 policy (and deprecates/removes `--no-quarantine`); rc.2 now satisfies
+that signing bar, but has not been submitted to `homebrew/cask`. An optional
 **personal tap** is published at
 `https://github.com/narendran-kannan/homebrew-quietcontrol`
 (`Casks/quietcontrol.rb`, installed as
-`brew install --cask narendran-kannan/quietcontrol/quietcontrol`); it does not
-bypass Gatekeeper, and `packaging/homebrew/` holds the update instructions and
-placeholder template.
+`brew install --cask narendran-kannan/quietcontrol/quietcontrol`);
+`packaging/homebrew/` holds the update instructions and placeholder template.
 
 ## Becoming an identified ("Known") developer and funding options
 
@@ -62,8 +65,12 @@ metadata; see [`APP_STORE.md`](APP_STORE.md) for the audit mapping, what
 
 ## Current status and remaining final-v1 blockers
 
-**v1.0.0-rc.1 is published (2026-12-18)** after repository sanitization, making
-the repository public, configuring the `release` environment, and passing the
+**v1.0.0-rc.2 is published (2026-12-30)** as a Developer ID signed, notarized,
+and stapled GitHub pre-release (workflow run 52741252374; published assets
+re-verified with `verify-release.sh --expect-notarized`). Published checksums:
+DMG `9674b26b51fa0f5586b721d405da3639427d79be9049550e73ca94dd08292d06`, ZIP
+`be53c40140d86d22c780d47d86db84e3faf6c3ff396f92bca9075b5b9c3186e0`. The earlier
+`v1.0.0-rc.1` (2026-12-18) was ad-hoc signed, not notarized, and passed the
 clean user-state install checks recorded below. The workflow's publish job
 refuses to publish from a private repository.
 
@@ -79,11 +86,12 @@ Remaining prerequisites before tagging final `v1.0.0` stable:
 - **Separate clean-Mac / clean-account install test:** the rc.1 clean user-state
   test below was run on the maintainer account after resetting app state/TCC;
   a fresh macOS user account or second clean Mac remains the final manual
-  confirmation (Gatekeeper Open Anyway, Bluetooth TCC, Launch at Login,
-  URL/CLI, upgrade/uninstall) before final v1.0.0.
-- **Personal website update:** copy the published `v1.0.0-rc.1` links/checksum
+  confirmation (now using the notarized rc.2 build: normal Gatekeeper launch,
+  Bluetooth TCC, Launch at Login, URL/CLI, upgrade/uninstall) before final
+  v1.0.0.
+- **Personal website update:** copy the published `v1.0.0-rc.2` links/checksum
   from `docs/WEBSITE.md` to the personal website and verify links work logged
-  out.
+  out (site deploy was still pending at rc.1).
 - **Sparkle is omitted for v1** by decision (`docs/adr/0002-omit-sparkle-for-v1.md`);
   no appcast/EdDSA feed exists.
 
@@ -344,34 +352,31 @@ do not fabricate screenshots or hardware results.
 
 ### 5. Homebrew (personal tap; NOT official homebrew/cask)
 
-QuietControl v1 is ad-hoc signed without a Developer ID, so it is **not
-eligible for official `homebrew/cask`** under Homebrew 5+ policy (which requires
-Gatekeeper-accepted, Developer ID signed and notarized apps and deprecates/
-removes `--no-quarantine`). Do not open a `homebrew/cask` PR unless a later
-release is properly signed and notarized.
+QuietControl rc.2 is Developer ID signed and notarized, so it meets the
+signing/notarization bar for official `homebrew/cask` under Homebrew 5+ policy
+(which deprecates/removes `--no-quarantine`), but it has **not** been submitted
+there. Do not describe the personal tap as official Homebrew.
 
 The optional personal tap is published at
 `https://github.com/narendran-kannan/homebrew-quietcontrol`, with the cask at
-`Casks/quietcontrol.rb`. For `v1.0.0-rc.1` it pins `version "1.0.0-rc.1"` and
-`sha256 "23bfc218e443f5256f6d9392a380133129825d4182d53ca341d58343c40fa8ae"`
+`Casks/quietcontrol.rb`. For `v1.0.0-rc.2` it pins `version "1.0.0-rc.2"` and
+`sha256 "9674b26b51fa0f5586b721d405da3639427d79be9049550e73ca94dd08292d06"`
 (the published `.dmg` checksum). Install with
 `brew install --cask narendran-kannan/quietcontrol/quietcontrol` (Homebrew 6+
 trusts the fully qualified cask) or tap + `brew trust --cask
-narendran-kannan/quietcontrol/quietcontrol` before a short-name install. The
-cask does not bypass Gatekeeper: Homebrew verifies the pinned checksum and
-still applies quarantine, so users approve the app via **System Settings →
-Privacy & Security → Open Anyway** or deliberate `xattr -dr
-com.apple.quarantine /Applications/QuietControl.app` after trusting the
-release. Do not recommend `--no-quarantine` or disabling Gatekeeper/SIP, and
-never claim the app is notarized.
+narendran-kannan/quietcontrol/quietcontrol` before a short-name install.
+Homebrew verifies the pinned checksum; rc.2 is notarized and stapled so
+Gatekeeper accepts it on personal Macs and managed Macs allowing App Store and
+identified developers. Do not recommend `--no-quarantine` or disabling
+Gatekeeper/SIP. Legacy rc.1 was ad-hoc/not notarized and required **Open
+Anyway** or deliberate `xattr -dr com.apple.quarantine` after verifying trust.
 
-The tap cask for rc.1 passed `ruby -c Casks/quietcontrol.rb`, and its URL and
+The tap cask for rc.2 passes `ruby -c Casks/quietcontrol.rb`, and its URL and
 checksum match the published release. Homebrew was not installed on the build
 Mac, so `brew style`, `brew audit`, and functional `brew install --cask` /
-launch / `brew uninstall --cask` checks remain manual on a Mac with Homebrew;
-`brew audit` may flag the unsigned ad-hoc build by design. `livecheck` is
-intentionally omitted for rc.1 because `:github_latest` ignores GitHub
-pre-releases.
+launch / `brew uninstall --cask` checks remain manual on a Mac with Homebrew.
+`livecheck` is intentionally omitted for prereleases because `:github_latest`
+ignores GitHub pre-releases.
 
 On each future release:
 

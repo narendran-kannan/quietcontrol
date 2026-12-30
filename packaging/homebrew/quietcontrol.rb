@@ -2,11 +2,12 @@
 #
 # The published personal tap is
 # https://github.com/narendran-kannan/homebrew-quietcontrol (Casks/quietcontrol.rb)
-# and currently serves v1.0.0-rc.1. This file keeps placeholder version/sha256
-# values as a starting point for future releases. It is for a PERSONAL TAP
-# only: Homebrew 5+ requires Developer ID signing and notarization for the
-# official homebrew/cask tap; an ad-hoc/unnotarized QuietControl build is not
-# eligible there (and --no-quarantine is deprecated). See
+# and currently serves v1.0.0-rc.2 (Developer ID signed, notarized, stapled).
+# This file keeps placeholder version/sha256 values as a starting point for
+# future releases. It is for a PERSONAL TAP only: Homebrew 5+ requires
+# Developer ID signing and notarization for the official homebrew/cask tap;
+# rc.2 now meets that signing bar but is not submitted there (and
+# --no-quarantine is deprecated). See
 # docs/adr/0003-adhoc-github-website-distribution.md and
 # packaging/homebrew/README.md.
 #
@@ -23,11 +24,13 @@
 #      `brew uninstall --cask quietcontrol` test; note that `brew audit` may
 #      flag the unsigned ad-hoc build by design.
 #   5. `livecheck` with `:github_latest` ignores GitHub pre-releases (like
-#      rc.1); omit it for pre-releases and re-add it once a stable release
+#      rc.2); omit it for pre-releases and re-add it once a stable release
 #      exists.
 #
-# An ad-hoc/unsigned build is NOT notarized. Keep the Gatekeeper caveats
-# accurate; personal taps do not bypass macOS security checks.
+# Older/ad-hoc builds are NOT notarized and need the Gatekeeper workaround
+# below. Release builds from v1.0.0-rc.2 onward are Developer ID signed,
+# notarized, and stapled; adjust the caveat only when the release provenance
+# is verified. Personal taps do not bypass macOS security checks.
 
 cask "quietcontrol" do
   version "0.0.0"
@@ -73,16 +76,16 @@ cask "quietcontrol" do
     ~/Library/Application Support/QuietControl; `brew uninstall --zap` removes
     them when using the tap version of this cask.
 
-    Gatekeeper note: QuietControl v1 releases are ad-hoc signed and NOT
-    notarized (no paid Apple Developer certificate). This personal-tap cask is
-    not part of official Homebrew, which requires Developer ID signing and
-    notarization under Homebrew 5 policy. After downloading, verify SHA256SUMS,
-    then approve the app via System Settings > Privacy & Security > Open Anyway
-    or remove quarantine with `xattr -dr com.apple.quarantine
-    /Applications/QuietControl.app` only if you trust the release. No
+    Gatekeeper note: releases from v1.0.0-rc.2 onward are Developer ID signed,
+    notarized, and stapled by Apple, so Gatekeeper accepts them on personal
+    Macs and managed Macs allowing App Store and identified developers.
+    Older/ad-hoc releases (such as v1.0.0-rc.1) are NOT
+    notarized and require Open Anyway or `xattr -dr com.apple.quarantine /Applications/QuietControl.app`
+    only after verifying trust. This is a PERSONAL TAP cask, not part of
+    official Homebrew, which requires Developer ID signing and notarization
+    under Homebrew 5 policy. After downloading, verify SHA256SUMS. No
     --no-quarantine shortcut is provided. Newer Homebrew versions may require
-    trusting this third-party tap before installing its casks. Rebuilding or
-    re-signing an ad-hoc app changes its identity and may reset Bluetooth/Login
-    Items permissions.
+    trusting this third-party tap before installing its casks. Do not disable
+    Gatekeeper or SIP.
   EOS
 end
