@@ -17,6 +17,7 @@
 #     configured. Supported schemes (set exactly one; partial env fails):
 #       * NOTARYTOOL_KEYCHAIN_PROFILE
 #       * NOTARYTOOL_KEY_ID + NOTARYTOOL_ISSUER_ID + NOTARYTOOL_KEY_PATH
+#         (passed to notarytool as --key <p8 path> --key-id <id> --issuer <uuid>)
 #       * NOTARYTOOL_APPLE_ID + NOTARYTOOL_TEAM_ID + NOTARYTOOL_PASSWORD
 #     Notarization requires a Developer ID Application signed app and uses
 #     `xcrun notarytool submit --wait`, `xcrun stapler staple/validate` and
@@ -297,7 +298,8 @@ NOTARY_ARGS=()
 if [[ "$NOTARY_SCHEME" == "profile" ]]; then
   NOTARY_ARGS=(--keychain-profile "$NOTARYTOOL_KEYCHAIN_PROFILE")
 elif [[ "$NOTARY_SCHEME" == "api" ]]; then
-  NOTARY_ARGS=(--key "$NOTARYTOOL_KEY_ID" --issuer "$NOTARYTOOL_ISSUER_ID" --key-path "$NOTARYTOOL_KEY_PATH")
+  # notarytool expects the .p8 path for --key, plus --key-id and --issuer.
+  NOTARY_ARGS=(--key "$NOTARYTOOL_KEY_PATH" --key-id "$NOTARYTOOL_KEY_ID" --issuer "$NOTARYTOOL_ISSUER_ID")
 elif [[ "$NOTARY_SCHEME" == "apple-id" ]]; then
   NOTARY_ARGS=(--apple-id "$NOTARYTOOL_APPLE_ID" --team-id "$NOTARYTOOL_TEAM_ID" --password "$NOTARYTOOL_PASSWORD")
 fi

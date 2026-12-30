@@ -11,6 +11,14 @@ endorsed by, or sponsored by Bose Corporation.
 
 Post-rc.1 changes will be listed here.
 
+### Release signing/notarization fixes
+
+- Fixed the App Store Connect API key invocation in `scripts/package-release.sh`
+  to match `notarytool`'s expected flags (`--key <AuthKey.p8> --key-id <id>
+  --issuer <uuid>`); previously the key ID was passed as `--key`, causing
+  notarization submission to fail with "file couldn't be opened". Added guard
+  tokens for the flags.
+
 ### Xcode project and App Intents metadata (#22)
 
 - Added `QuietControl.xcodeproj` (shared scheme `QuietControl`) with the

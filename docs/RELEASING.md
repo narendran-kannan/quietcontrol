@@ -197,7 +197,8 @@ Notary credentials (configure exactly one complete scheme; the workflow and
 - **App Store Connect API key (recommended for CI):**
   `NOTARYTOOL_KEY_ID`, `NOTARYTOOL_ISSUER_ID`, `NOTARYTOOL_KEY_P8_BASE64`
   (workflow decodes the `.p8` to a temporary file and passes
-  `NOTARYTOOL_KEY_PATH` to `package-release.sh`).
+  `NOTARYTOOL_KEY_PATH` to `package-release.sh`, which invokes
+  `notarytool submit --key <p8 path> --key-id <key id> --issuer <issuer id>`).
 - **Apple ID:** `NOTARYTOOL_APPLE_ID`, `NOTARYTOOL_TEAM_ID`,
   `NOTARYTOOL_PASSWORD` (app-specific password).
 - **Keychain profile:** `NOTARYTOOL_KEYCHAIN_PROFILE` (local use; a pre-created

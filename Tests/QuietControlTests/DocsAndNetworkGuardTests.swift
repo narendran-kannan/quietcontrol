@@ -289,6 +289,7 @@ import Testing
     "notarytool submit", "stapler staple", "stapler validate", "spctl -a -vv",
     "NOTARYTOOL_KEYCHAIN_PROFILE", "NOTARYTOOL_KEY_ID", "NOTARYTOOL_APPLE_ID",
     "NOT notarized", "partial notary", "Developer ID Application",
+    "--key-id", "--issuer", "--key \"$NOTARYTOOL_KEY_PATH\"",
   ] {
     #expect(packageScript.contains(token), "package-release.sh should contain \(token)")
   }
