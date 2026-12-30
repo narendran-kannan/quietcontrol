@@ -1134,9 +1134,9 @@ build/QuietControl.app/Contents/Helpers/quietcontrol --version
 ./scripts/verify-release.sh --dir build/release --arch universal  # after package-release.sh
 ```
 
-CI (`.github/workflows/ci.yml`) runs the debug build, tests, release build, bundle,
-plist and signature checks on a GitHub-hosted macOS runner, plus import/network/proprietary/
-shell guards. The release workflow (`.github/workflows/release.yml`, scheduled for `v*`
+CI (`.github/workflows/ci.yml`) runs two parallel GitHub-hosted macOS jobs: the debug
+build, tests, release build, bundle, plist/signature checks, and import/network/proprietary/
+shell guards, plus an Xcode project build and unsigned archive smoke check. The release workflow (`.github/workflows/release.yml`, scheduled for `v*`
 tags and manual dispatch dry-runs; see [`docs/RELEASING.md`](docs/RELEASING.md)) builds
 and verifies universal DMG/ZIP/`SHA256SUMS` artifacts, optionally signs/notarizes when
 secrets are configured, and gates GitHub Release publication on the protected `release`

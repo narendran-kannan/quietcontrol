@@ -1654,9 +1654,10 @@ app, or Sparkle:
   `workflow_dispatch` dry-run, imports an optional temporary keychain/notary key
   from GitHub encrypted secrets (cleaned up with `always()`), and uses a
   separate `contents: write` publish job gated by the `release` environment.
-- `.github/workflows/ci.yml` remains the fast native CLT build/test/bundle plus
-  guard workflow and calls `scripts/check-imports.sh`, `scripts/check-no-network.sh`,
-  and `scripts/lint-no-proprietary.sh`.
+- `.github/workflows/ci.yml` runs two parallel jobs: the native CLT
+  build/test/bundle plus guard workflow (calling `scripts/check-imports.sh`,
+  `scripts/check-no-network.sh`, and `scripts/lint-no-proprietary.sh`) and an
+  Xcode project build + unsigned archive smoke job.
 - Source-guard tests in `DocsAndNetworkGuardTests` also check that the release
   docs/scripts/workflow exist and retain the no-secret/no-network guardrails.
   The Homebrew Cask template lives under `packaging/homebrew/`; the optional

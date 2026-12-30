@@ -17,9 +17,9 @@ jobs:
   build-test-bundle:
     name: Build, test, and bundle
     runs-on: macos-26-intel
-    # Full Swift debug/test/release + two Xcode builds take ~25-35 min on slow
-    # Intel hosted runners; keep generous headroom so CI does not cancel mid-build.
-    timeout-minutes: 60
+    # Split from the Xcode job so slow Intel runners stay well below the job
+    # timeout and one runner hiccup does not serialize the whole CI run.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -126,6 +126,39 @@ jobs:
             exit 1
           fi
 
+      - name: Enforce module import boundaries
+        run: ./scripts/check-imports.sh
+
+      - name: Lint for proprietary markers
+        run: ./scripts/lint-no-proprietary.sh
+
+      - name: Enforce local-only network policy
+        run: ./scripts/check-no-network.sh
+
+      - name: Shell syntax check
+        run: |
+          bash -n scripts/bundle.sh
+          bash -n scripts/package-release.sh
+          bash -n scripts/verify-release.sh
+          bash -n scripts/check-imports.sh
+          bash -n scripts/lint-no-proprietary.sh
+          bash -n scripts/check-no-network.sh
+          bash -n scripts/make-app-icon.sh
+          bash -n scripts/verify-appstore-archive.sh
+
+  xcode-verify:
+    name: Xcode project and archive
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version || true
+
       - name: Xcode project build (Debug, App Intents metadata)
         run: |
           set -euo pipefail
@@ -173,22 +206,3 @@ jobs:
           plutil -extract QuietControlAppGroup raw "$APP/Contents/Info.plist" \
             | grep -qx 'group.io.github.narendran-kannan.quietcontrol'
 
-      - name: Enforce module import boundaries
-        run: ./scripts/check-imports.sh
-
-      - name: Lint for proprietary markers
-        run: ./scripts/lint-no-proprietary.sh
-
-      - name: Enforce local-only network policy
-        run: ./scripts/check-no-network.sh
-
-      - name: Shell syntax check
-        run: |
-          bash -n scripts/bundle.sh
-          bash -n scripts/package-release.sh
-          bash -n scripts/verify-release.sh
-          bash -n scripts/check-imports.sh
-          bash -n scripts/lint-no-proprietary.sh
-          bash -n scripts/check-no-network.sh
-          bash -n scripts/make-app-icon.sh
-          bash -n scripts/verify-appstore-archive.sh
