@@ -14,6 +14,11 @@ uploaded version `1.0.0` build `1` on 2026-12-30 (SHA-256
 wait for App Store Connect processing, complete listing/App Review artifacts,
 and run live sandbox smoke checks on a TestFlight/installed signed build.
 
+Ready-to-paste artifacts: [`APP_STORE_LISTING.md`](APP_STORE_LISTING.md)
+(listing copy, URLs, keyword validation, sanitized screenshot files) and
+[`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md) (App Review notes
+draft and demo-video checklist).
+
 Team ID: `QPKM2TY7ZQ`
 App bundle ID: `io.github.narendran-kannan.quietcontrol`
 Widget bundle ID: `io.github.narendran-kannan.quietcontrol.widget`

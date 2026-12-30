@@ -6,7 +6,9 @@
 > GitHub release is the notarized Developer ID distribution; the Mac App Store
 > build is separately signed (`Apple Distribution` + Mac App Store profiles,
 > universal `.pkg` verified, and build `1` uploaded to App Store Connect on
-> 2026-12-30) and has not yet been submitted for review.
+> 2026-12-30) and has not yet been submitted for review. Ready-to-paste listing
+> copy lives in [`APP_STORE_LISTING.md`](APP_STORE_LISTING.md) and review notes
+> in [`APP_STORE_REVIEW_NOTES.md`](APP_STORE_REVIEW_NOTES.md).
 
 This document maps the independent security/Mac App Store audit to concrete
 changes and tracks what still needs full Xcode, a paid Apple Developer Program
@@ -47,9 +49,9 @@ government entities).
 | CLI helper in App Store build | **Fixed in tooling** | `bundle.sh --app-store` does not build, embed, sign, or verify `Contents/Helpers/quietcontrol`; final layout verification fails if it appears. CLI remains in GitHub/Homebrew builds. |
 | Sandbox resets settings | **Documented** | Sandboxed builds read/write inside the app container instead of `~/Library/Application Support/QuietControl`; users moving from GitHub releases start with defaults. File-picker import/export is a possible follow-up, not implemented. |
 | Deprecated `NSApp.activate(ignoringOtherApps:)` | **Fixed** | Replaced with `NSApp.activate()` (macOS 14+); repeated `quietcontrol://status` while the panel is already shown no longer re-activates/steals focus. |
-| Brand / trademark risk (Bose, QuietComfort Ultra; 5.2.1 / 4.1) | **Review preparation** | Keep Bose/QuietComfort out of the App Store name, subtitle, keywords, and icon; factual compatibility mention in the description/app copy is paired with the "Not affiliated with Bose Corporation" disclaimer. Have the response below ready if App Review asks. |
-| Unpublished protocol authorization (5.2.2/5.2.3) | **Review preparation** | Prepare review notes: independent clean-room interoperability implementation, no Bose code/assets/servers, no network calls. See template below. |
-| App Complete (reviewer lacks headphones) | **Review preparation** | Record a real-hardware demo video for App Review notes. Optional follow-up: a clearly labeled simulated demo mode built on `VirtualHeadphone` (not implemented; must never masquerade as real hardware). |
+| Brand / trademark risk (Bose, QuietComfort Ultra; 5.2.1 / 4.1) | **Review copy drafted** | Keep Bose/QuietComfort out of the App Store name, subtitle, keywords, and icon; factual compatibility mention in the description/app copy is paired with the "Not affiliated with Bose Corporation" disclaimer. Have the response below ready if App Review asks. |
+| Unpublished protocol authorization (5.2.2/5.2.3) | **Review notes drafted** | Prepare review notes: independent clean-room interoperability implementation, no Bose code/assets/servers, no network calls. See template below. |
+| App Complete (reviewer lacks headphones) | **Review notes drafted; demo video pending** | Record a real-hardware demo video for App Review notes. Optional follow-up: a clearly labeled simulated demo mode built on `VirtualHeadphone` (not implemented; must never masquerade as real hardware). |
 | Metadata accuracy / donation links | **Review preparation** | Do not list CLI/Homebrew/Xcode-only Shortcuts in App Store metadata; no donation or sponsor links in the app binary (3.1.1). Panel GitHub/Issues links are fine. |
 | Privacy policy URL | **Blocked on hosting/link choice** | App Review requires a privacy policy URL. `PRIVACY.md` is complete. Use the website privacy URL once deployed, or `https://github.com/narendran-kannan/quietcontrol/blob/main/PRIVACY.md` in App Store Connect. |
 | Privacy manifest | **Fixed** | Minimal `packaging/appstore/PrivacyInfo.xcprivacy` (no tracking, no collected data, no declared-reason APIs) copied into app and widget resources in both bundle modes. Revisit if `UserDefaults`/`@AppStorage` or timestamp APIs are ever added. |
