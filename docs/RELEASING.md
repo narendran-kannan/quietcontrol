@@ -144,7 +144,7 @@ Command Line Tools only.
   1. `QUIETCONTROL_VERSION`
   2. `GITHUB_REF_NAME` stripped of `v` when `GITHUB_REF_TYPE=tag` and it is SemVer
   3. exact local git tag `v*` (SemVer)
-  4. fallback `1.0.0-rc.1`
+  4. fallback `1.0.0-rc.2`
   `CFBundleVersion` resolves from `QUIETCONTROL_BUILD_NUMBER`, then numeric
   `GITHUB_RUN_NUMBER`, then `1`.
 - Before a real release, also update the source fallback

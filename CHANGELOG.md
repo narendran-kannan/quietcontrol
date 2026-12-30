@@ -9,7 +9,11 @@ endorsed by, or sponsored by Bose Corporation.
 
 ## [Unreleased]
 
-Post-rc.1 changes will be listed here.
+Post-rc.2 changes will be listed here.
+
+## [1.0.0-rc.2] - 2026-12-30
+
+**Status:** second public release candidate; Developer ID signed, notarized, and stapled (app and DMG). First release built through the protected `release` environment with Apple notary credentials. `v1.0.0-rc.1` remains available as the earlier ad-hoc pre-release.
 
 ### CI runner workaround (GitHub macOS arm64 capacity shortage)
 

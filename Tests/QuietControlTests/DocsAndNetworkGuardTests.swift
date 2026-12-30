@@ -125,6 +125,7 @@ import Testing
     "docs/adr/0002-omit-sparkle-for-v1.md",
     "docs/release-notes/v1.0.0.md",
     "docs/release-notes/v1.0.0-rc.1.md",
+    "docs/release-notes/v1.0.0-rc.2.md",
     "packaging/homebrew/quietcontrol.rb",
     "packaging/homebrew/README.md",
     "packaging/appstore/PrivacyInfo.xcprivacy",
@@ -504,6 +505,15 @@ import Testing
   let releaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0.md"])
   for token in ["Draft", "0x4066", "0x4082", "0x4062", "#22", "#23", "notarized"] {
     #expect(releaseNotes.contains(token), "v1.0.0 draft release notes should mention \(token)")
+  }
+
+  let rc2ReleaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0-rc.2.md"])
+  for token in [
+    "1.0.0-rc.2", "2026-12-30", "Developer ID", "notarized", "stapled",
+    "QPKM2TY7ZQ", "SHA256SUMS", "source=Notarized Developer ID", "0x4066",
+    "0x4082", "0x4062", "#22", "#23", "Mac App Store",
+  ] {
+    #expect(rc2ReleaseNotes.contains(token), "v1.0.0-rc.2 release notes should mention \(token)")
   }
 
   let rcReleaseNotes = try #require(contentsByPath["docs/release-notes/v1.0.0-rc.1.md"])
