@@ -201,6 +201,9 @@ Notary credentials (configure exactly one complete scheme; the workflow and
   (workflow decodes the `.p8` to a temporary file and passes
   `NOTARYTOOL_KEY_PATH` to `package-release.sh`, which invokes
   `notarytool submit --key <p8 path> --key-id <key id> --issuer <issuer id>`).
+  `package-release.sh` notarizes/staples the app first, then Developer-ID signs
+  the DMG container before notarizing/stapling it, so Gatekeeper's primary
+  signature assessment accepts the DMG.
 - **Apple ID:** `NOTARYTOOL_APPLE_ID`, `NOTARYTOOL_TEAM_ID`,
   `NOTARYTOOL_PASSWORD` (app-specific password).
 - **Keychain profile:** `NOTARYTOOL_KEYCHAIN_PROFILE` (local use; a pre-created

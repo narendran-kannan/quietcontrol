@@ -290,6 +290,8 @@ import Testing
     "NOTARYTOOL_KEYCHAIN_PROFILE", "NOTARYTOOL_KEY_ID", "NOTARYTOOL_APPLE_ID",
     "NOT notarized", "partial notary", "Developer ID Application",
     "--key-id", "--issuer", "--key \"$NOTARYTOOL_KEY_PATH\"",
+    "codesign --force --timestamp", "--context context:primary-signature",
+    "codesign --verify --strict",
   ] {
     #expect(packageScript.contains(token), "package-release.sh should contain \(token)")
   }
@@ -298,6 +300,7 @@ import Testing
   for token in [
     "hdiutil attach", "hdiutil detach", "lipo -archs", "codesign --verify",
     "shasum -a 256 -c", "stapler validate", "--expect-notarized",
+    "codesign --verify --strict",
   ] {
     #expect(verifyScript.contains(token), "verify-release.sh should contain \(token)")
   }

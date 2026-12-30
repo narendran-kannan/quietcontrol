@@ -203,6 +203,7 @@ verify_app "${MOUNT_DIR}/${APP_NAME}.app" "DMG app"
 
 if [[ "$EXPECT_NOTARIZED" == "1" ]]; then
   echo "==> Verifying DMG notarization/Gatekeeper"
+  codesign --verify --strict --verbose=2 "$DMG_PATH"
   xcrun stapler validate "$DMG_PATH"
   spctl -a -vv -t open --context context:primary-signature "$DMG_PATH"
 else

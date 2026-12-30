@@ -21,8 +21,11 @@
 #       * NOTARYTOOL_APPLE_ID + NOTARYTOOL_TEAM_ID + NOTARYTOOL_PASSWORD
 #     Notarization requires a Developer ID Application signed app and uses
 #     `xcrun notarytool submit --wait`, `xcrun stapler staple/validate` and
-#     `spctl -a -vv`. Credentials are passed directly to notarytool via an
-#     argument array and are never echoed or written to the repository.
+#     `spctl -a -vv`. The DMG container is also Developer ID signed (without
+#     hardened runtime) before it is notarized/stapled so `spctl -t open
+#     --context context:primary-signature` accepts it. Credentials are passed
+#     directly to notarytool via an argument array and are never echoed or
+#     written to the repository.
 #   - Without notary credentials notarization is skipped with an explicit
 #     message; ad-hoc/unsigned artifacts are never labeled notarized.
 #
@@ -272,6 +275,7 @@ fi
 
 SIGN_LABEL="unsigned"
 DEVELOPER_ID_SIGNED=0
+SIGNING_AUTHORITY=""
 if [[ "$SIGN_ARG" == "--unsigned" ]]; then
   echo "==> Signature check skipped (--unsigned)"
 else
@@ -279,6 +283,7 @@ else
   SIGN_INFO="$(codesign -dv --verbose=2 "$APP_DIR" 2>&1 || true)"
   if printf '%s\n' "$SIGN_INFO" | grep -q '^Authority=Developer ID Application'; then
     DEVELOPER_ID_SIGNED=1
+    SIGNING_AUTHORITY="$(printf '%s\n' "$SIGN_INFO" | sed -n 's/^Authority=//p' | head -n 1)"
     SIGN_LABEL="Developer ID signed"
   elif printf '%s\n' "$SIGN_INFO" | grep -q 'Signature=adhoc'; then
     SIGN_LABEL="ad-hoc signed"
@@ -374,6 +379,16 @@ cp "${ROOT_DIR}/LICENSE" "${DMG_ROOT}/LICENSE"
 cp "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${DMG_ROOT}/THIRD_PARTY_NOTICES.md"
 hdiutil create -volname "${APP_NAME} ${VERSION}" -srcfolder "$DMG_ROOT" \
   -ov -format UDZO "$DMG_PATH" >/dev/null
+
+# Sign the DMG container with the same Developer ID Application identity before
+# notarization. Disk images are not executable code, so no hardened-runtime
+# option is needed; without this signature spctl reports "no usable signature"
+# for the DMG even when it is notarized and stapled.
+if [[ "$DEVELOPER_ID_SIGNED" == "1" ]]; then
+  echo "==> Signing ${DMG_NAME}"
+  codesign --force --timestamp --sign "$SIGNING_AUTHORITY" "$DMG_PATH"
+  codesign --verify --strict --verbose=2 "$DMG_PATH"
+fi
 
 if [[ -n "$NOTARY_SCHEME" ]]; then
   submit_for_notarization "$DMG_PATH" "DMG"

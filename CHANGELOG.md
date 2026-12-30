@@ -26,6 +26,10 @@ Post-rc.1 changes will be listed here.
   --issuer <uuid>`); previously the key ID was passed as `--key`, causing
   notarization submission to fail with "file couldn't be opened". Added guard
   tokens for the flags.
+- Developer-ID sign the DMG container (`codesign --force --timestamp`) before
+  notarization/stapling, and verify it in `verify-release.sh --expect-notarized`.
+  Without a DMG signature, `spctl -t open --context context:primary-signature`
+  rejected the notarized/stapled DMG with `source=no usable signature`.
 
 ### Xcode project and App Intents metadata (#22)
 
