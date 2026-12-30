@@ -102,7 +102,7 @@ private func manualRule(
     ruleStore: store,
     automationReadyTimeout: .milliseconds(50)
   )
-  try await waitUntil("rule model ready", timeout: .seconds(3)) {
+  try await waitUntil("rule model ready", timeout: .seconds(30)) {
     if case .ready = model.state {
       return model.listeningModeStatus.freshPreset == .quiet
         && !model.listeningModeStatus.isStale

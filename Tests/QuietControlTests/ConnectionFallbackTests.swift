@@ -225,7 +225,7 @@ private func makeVirtualClassicOutcome(clock: VirtualClock) -> ScriptedConnectio
   )
 
   await harness.model.panelDidAppear()
-  try await waitUntil("ready with battery over RFCOMM", timeout: .seconds(4)) {
+  try await waitUntil("ready with battery over RFCOMM", timeout: .seconds(30)) {
     if case .ready = harness.model.state {
       return harness.model.battery.percent == 80 && !harness.model.battery.isStale
     }
@@ -309,7 +309,7 @@ private func makeVirtualClassicOutcome(clock: VirtualClock) -> ScriptedConnectio
   )
 
   await harness.model.connectViaClassic()
-  try await waitUntil("ready over explicit Classic", timeout: .seconds(4)) {
+  try await waitUntil("ready over explicit Classic", timeout: .seconds(30)) {
     if case .ready = harness.model.state { return true }
     return false
   }

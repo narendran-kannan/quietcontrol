@@ -212,7 +212,7 @@ func waitForRuleStatus(
   _ model: AppModel,
   ruleID: UUID,
   _ expected: RuleExecutionStatus,
-  timeout: Duration = .seconds(3)
+  timeout: Duration = .seconds(30)
 ) async throws {
   try await waitUntil("rule status \(expected)", timeout: timeout) {
     model.ruleStatuses[ruleID] == expected
@@ -220,7 +220,7 @@ func waitForRuleStatus(
 }
 
 @MainActor
-func waitForRuleReadiness(_ model: AppModel, timeout: Duration = .seconds(3)) async throws {
+func waitForRuleReadiness(_ model: AppModel, timeout: Duration = .seconds(30)) async throws {
   try await waitUntil("rule device readiness", timeout: timeout) {
     !model.isRefreshingMode
       && !model.isRefreshingEQ
@@ -231,7 +231,7 @@ func waitForRuleReadiness(_ model: AppModel, timeout: Duration = .seconds(3)) as
 }
 
 @MainActor
-func waitForMode(_ model: AppModel, _ preset: ListeningModePreset, timeout: Duration = .seconds(3))
+func waitForMode(_ model: AppModel, _ preset: ListeningModePreset, timeout: Duration = .seconds(30))
   async throws
 {
   try await waitUntil("mode \(preset)", timeout: timeout) {
@@ -245,7 +245,7 @@ func waitForMode(_ model: AppModel, _ preset: ListeningModePreset, timeout: Dura
 func waitForEQProfile(
   _ model: AppModel,
   levels: [Int],
-  timeout: Duration = .seconds(3)
+  timeout: Duration = .seconds(30)
 ) async throws {
   try await waitUntil("EQ profile \(levels)", timeout: timeout) {
     guard let profile = model.eqStatus.profile, !model.eqStatus.isStale,

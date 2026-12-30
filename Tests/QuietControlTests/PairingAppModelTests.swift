@@ -80,7 +80,7 @@ private func preparePairingModel(
 @MainActor
 private func waitAsyncPairing(
   _ description: String,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout

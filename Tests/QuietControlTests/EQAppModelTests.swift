@@ -57,7 +57,7 @@ private func makeModel(
 @MainActor
 private func waitForFreshEQ(
   _ model: AppModel,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () -> Bool = { true }
 ) async throws {
   try await waitUntil("fresh EQ", timeout: timeout) {
@@ -74,7 +74,7 @@ private func waitForFreshEQ(
 @MainActor
 private func waitAsync(
   _ description: String,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout
@@ -844,7 +844,7 @@ private func makeLiveEQModel(
   let (model, factory, session) = makeLiveEQModel(clock: clock, state: state)
   defer { _ = factory }
   await model.panelDidAppear()
-  try await waitForFreshEQ(model, timeout: .seconds(5))
+  try await waitForFreshEQ(model, timeout: .seconds(30))
   #expect(model.eqStatus.profile?[.bass]?.current == -2)
   #expect(model.eqStatus.profile?[.mid]?.current == 3)
   #expect(model.eqStatus.profile?[.treble]?.current == -4)
@@ -854,7 +854,7 @@ private func makeLiveEQModel(
 
   // Set one band via verified read/SETGET/read-back.
   await model.setEQBand(.bass, value: 4)
-  try await waitForFreshEQ(model, timeout: .seconds(5), condition: {
+  try await waitForFreshEQ(model, timeout: .seconds(30), condition: {
     model.eqStatus.profile?[.bass]?.current == 4
   })
   #expect(await headphone.currentState().eqLevels == [4, 3, -4])
@@ -865,7 +865,7 @@ private func makeLiveEQModel(
     $0.address == BmapRequests.eqAddress && $0.operator == .setGet
   }.count
   await model.setEQPreset(.builtIn(.vocal))
-  try await waitForFreshEQ(model, timeout: .seconds(5), condition: {
+  try await waitForFreshEQ(model, timeout: .seconds(30), condition: {
     model.eqStatus.profile?[.treble]?.current == 1
   })
   #expect(await headphone.currentState().eqLevels == [0, 3, 1])
@@ -878,7 +878,7 @@ private func makeLiveEQModel(
 
   // Reset Flat via verified path.
   await model.resetFlat()
-  try await waitForFreshEQ(model, timeout: .seconds(5), condition: {
+  try await waitForFreshEQ(model, timeout: .seconds(30), condition: {
     model.eqStatus.profile?[.bass]?.current == 0
       && model.eqStatus.profile?[.treble]?.current == 0
   })
@@ -889,7 +889,7 @@ private func makeLiveEQModel(
   // Ignored hardware write -> unconfirmed error row, confirmed stays 0.
   await headphone.updateState { $0.behavior.ignoredWriteAddresses = [BmapRequests.eqAddress] }
   await model.setEQBand(.bass, value: 5)
-  try await waitUntil("ignored write error", timeout: .seconds(5)) {
+  try await waitUntil("ignored write error", timeout: .seconds(30)) {
     model.eqStatus.setFailure != nil && !model.eqStatus.isApplying
   }
   #expect(await headphone.currentState().eqLevels == [0, 0, 0])

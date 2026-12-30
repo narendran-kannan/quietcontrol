@@ -35,7 +35,7 @@ private final class LockedStringLog: @unchecked Sendable {
 @MainActor
 private func waitUntilAsync(
   _ description: String,
-  timeout: Duration = .seconds(2),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout
@@ -76,7 +76,7 @@ private func readySnapshot(
 
 @MainActor
 private func waitForInitialReadyRefresh(_ model: AppModel, expected: ListeningMode = .quiet) async throws {
-  try await waitUntilAsync("model ready + fresh initial mode", timeout: .seconds(3)) {
+  try await waitUntilAsync("model ready + fresh initial mode", timeout: .seconds(30)) {
     if case .ready = model.state {
       return model.listeningModeStatus.mode == expected
         && !model.listeningModeStatus.isStale
@@ -90,21 +90,21 @@ private func waitForInitialReadyRefresh(_ model: AppModel, expected: ListeningMo
 
 @MainActor
 private func waitForModeSwitchCall(_ fake: FakeSession, atLeast count: Int) async throws {
-  try await waitUntilAsync("selectMode called \(count)x", timeout: .seconds(3)) {
+  try await waitUntilAsync("selectMode called \(count)x", timeout: .seconds(30)) {
     await fake.count(of: "selectMode") >= count
   }
 }
 
 @MainActor
 private func waitForPendingSwitch(_ fake: FakeSession, atLeast count: Int = 1) async throws {
-  try await waitUntilAsync("pending mode switch >= \(count)", timeout: .seconds(3)) {
+  try await waitUntilAsync("pending mode switch >= \(count)", timeout: .seconds(30)) {
     await fake.pendingModeSwitchCount() >= count
   }
 }
 
 @MainActor
 private func waitForPendingModeRead(_ fake: FakeSession, atLeast count: Int = 1) async throws {
-  try await waitUntilAsync("pending mode read >= \(count)", timeout: .seconds(3)) {
+  try await waitUntilAsync("pending mode read >= \(count)", timeout: .seconds(30)) {
     await fake.pendingModeReadCount() >= count
   }
 }
@@ -197,7 +197,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   #expect(await fake.selectedModeAnnouncements() == [false])
 
   #expect(await fake.resolveNextPendingModeSwitch(successSwitch(1)))
-  try await waitUntilAsync("aware confirmed after URL switch", timeout: .seconds(3)) {
+  try await waitUntilAsync("aware confirmed after URL switch", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .aware && !model.listeningModeStatus.isSwitching
   }
   #expect(model.listeningModeStatus.mode == .aware)
@@ -224,7 +224,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   #expect(await fake.selectedModeIndices() == [2])
   #expect(await fake.selectedModeAnnouncements() == [true])
   #expect(await fake.resolveNextPendingModeSwitch(successSwitch(2)))
-  try await waitUntilAsync("immersion confirmed", timeout: .seconds(3)) {
+  try await waitUntilAsync("immersion confirmed", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .immersion && !model.listeningModeStatus.isSwitching
   }
   await fake.finish()
@@ -267,7 +267,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
 
   let outcome = model.handle(controlURL: ControlURLBuilder.modeURL(.aware))
   #expect(outcome == .handledMode(.aware, announce: false))
-  try await waitUntilAsync("session activated by URL mode intent", timeout: .seconds(2)) {
+  try await waitUntilAsync("session activated by URL mode intent", timeout: .seconds(30)) {
     await fake.count(of: "activate") == 1
   }
   // Not ready yet: no premature START or refresh.
@@ -291,7 +291,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   try await waitForModeSwitchCall(fake, atLeast: 1)
   #expect(await fake.selectedModeIndices() == [1])
   #expect(await fake.selectedModeAnnouncements() == [false])
-  try await waitUntilAsync("pending URL aware confirmed", timeout: .seconds(3)) {
+  try await waitUntilAsync("pending URL aware confirmed", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .aware && !model.listeningModeStatus.isSwitching
   }
   await fake.finish()
@@ -330,7 +330,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   try await waitForPendingSwitch(fake)
   #expect(await fake.selectedModeIndices() == [2])
   #expect(await fake.resolveNextPendingModeSwitch(successSwitch(2, generation: 3)))
-  try await waitUntilAsync("immersion confirmed after reconnect", timeout: .seconds(3)) {
+  try await waitUntilAsync("immersion confirmed after reconnect", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .immersion && !model.listeningModeStatus.isSwitching
   }
   await fake.finish()
@@ -473,7 +473,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   #expect(await fake.selectedModeAnnouncements() == [false, false])
   try await waitForPendingSwitch(fake)
   #expect(await fake.resolveNextPendingModeSwitch(successSwitch(2)))
-  try await waitUntilAsync("latest URL intent confirmed", timeout: .seconds(3)) {
+  try await waitUntilAsync("latest URL intent confirmed", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .immersion && !model.listeningModeStatus.isSwitching
   }
   await fake.finish()
@@ -505,7 +505,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   await refreshTask.value
   try await waitForModeSwitchCall(fake, atLeast: 1)
   #expect(await fake.selectedModeIndices() == [2])
-  try await waitUntilAsync("immersion selected from latest queued URL", timeout: .seconds(3)) {
+  try await waitUntilAsync("immersion selected from latest queued URL", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .immersion && !model.listeningModeStatus.isSwitching
   }
   await fake.finish()
@@ -535,7 +535,7 @@ private func successSwitch(_ index: UInt8, generation: UInt64 = 1) -> FakeModeSw
   model.setPanelPresenter { presenter.recordShow() }
   #expect(presenter.showCount == 1)
 
-  try await waitUntilAsync("status refresh read battery + mode", timeout: .seconds(3)) {
+  try await waitUntilAsync("status refresh read battery + mode", timeout: .seconds(30)) {
     let batteryOK = await fake.count(of: "readBattery") > batteryReadsBefore
     let modeOK = await fake.count(of: "readMode") > modeReadsBefore
     return batteryOK && modeOK

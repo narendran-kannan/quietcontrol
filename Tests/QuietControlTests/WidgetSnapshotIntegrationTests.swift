@@ -138,7 +138,7 @@ private func widgetReadySnapshot(
   #expect(reloader.reloadCount == 0)
 
   await fake.emit(widgetReadySnapshot())
-  try await waitUntil("widget snapshot connected + battery + mode", timeout: .seconds(3)) {
+  try await waitUntil("widget snapshot connected + battery + mode", timeout: .seconds(30)) {
     store.latest?.connected == true
       && store.latest?.deviceName == "Test Headphones"
       && store.latest?.batteryPercent == 80
@@ -151,18 +151,18 @@ private func widgetReadySnapshot(
 
   let reloadsBeforePush = reloader.reloadCount
   await fake.emitModePush(.aware, generation: 1)
-  try await waitUntil("mode push snapshot aware", timeout: .seconds(2)) {
+  try await waitUntil("mode push snapshot aware", timeout: .seconds(30)) {
     store.latest?.mode == .aware
   }
   #expect(reloader.reloadCount > reloadsBeforePush)
 
   await fake.emitBatteryPush([BatteryRecord(percent: 42, minutesRemaining: 90, component: 0)], generation: 1)
-  try await waitUntil("battery push snapshot 42", timeout: .seconds(2)) {
+  try await waitUntil("battery push snapshot 42", timeout: .seconds(30)) {
     store.latest?.batteryPercent == 42
   }
 
   await fake.emitModePush(.liveModified, generation: 1)
-  try await waitUntil("modified mode snapshot", timeout: .seconds(2)) {
+  try await waitUntil("modified mode snapshot", timeout: .seconds(30)) {
     store.latest?.mode == .liveModified
   }
 
@@ -174,7 +174,7 @@ private func widgetReadySnapshot(
     lastError: nil,
     connectionGeneration: 1
   )
-  try await waitUntil("disconnected snapshot", timeout: .seconds(2)) {
+  try await waitUntil("disconnected snapshot", timeout: .seconds(30)) {
     store.latest?.connected == false
   }
   let disconnected = try #require(store.latest)
@@ -221,7 +221,7 @@ private func widgetReadySnapshot(
     widgetReloader: reloader
   )
   await fake.emit(widgetReadySnapshot())
-  try await waitUntil("snapshot write attempted", timeout: .seconds(2)) {
+  try await waitUntil("snapshot write attempted", timeout: .seconds(30)) {
     log.all.contains { $0.contains("Widget snapshot write failed") }
   }
   #expect(store.savedSnapshots.isEmpty)

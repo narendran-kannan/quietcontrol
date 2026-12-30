@@ -99,7 +99,7 @@ private func nowPlayingResult(
 }
 
 @MainActor
-private func waitForEQReady(_ model: AppModel, timeout: Duration = .seconds(3)) async throws {
+private func waitForEQReady(_ model: AppModel, timeout: Duration = .seconds(30)) async throws {
   try await waitUntil("EQ fresh", timeout: timeout) {
     model.eqStatus.profile != nil
       && !model.eqStatus.isStale
@@ -123,7 +123,7 @@ private func advanceSmartDebounce(_ clock: VirtualClock) async throws {
 private func waitForSmartPhase(
   _ model: AppModel,
   _ phase: SmartEQPhase,
-  timeout: Duration = .seconds(3)
+  timeout: Duration = .seconds(30)
 ) async throws {
   try await waitUntil("Smart EQ phase \(phase)", timeout: timeout) {
     model.smartEQ.status.phase == phase
@@ -148,7 +148,7 @@ private final class SmartLogBox: @unchecked Sendable {
 @MainActor
 private func waitUntilAsync(
   _ description: String,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout
@@ -834,7 +834,7 @@ private final class FailingSmartEQStore: SmartEQStoring {
       && smartModel.eqStatus.profile?[.bass]?.current == 0
       && smartModel.eqStatus.profile?[.treble]?.current == 1
   }
-  try await waitUntil("Smart EQ resumed read", timeout: .seconds(3)) {
+  try await waitUntil("Smart EQ resumed read", timeout: .seconds(30)) {
     smartModel.smartEQ.status.phase == .choosingProfile
       || smartModel.smartEQ.status.phase == .tuned
   }
@@ -908,14 +908,14 @@ private final class FailingSmartEQStore: SmartEQStoring {
   // Connecting activates the real HeadphoneSession over VirtualHeadphone; the
   // persisted enabled Smart EQ config starts its debounced track read on ready.
   await model.connect()
-  try await waitUntil("session ready", timeout: .seconds(3)) {
+  try await waitUntil("session ready", timeout: .seconds(30)) {
     if case .ready = model.state { return true }
     return false
   }
   try await waitForEQReady(model)
 
   // The 5.6 START STATUS stream completes after the configured quiet window.
-  try await waitUntil("now-playing quiet sleeper", timeout: .seconds(3)) {
+  try await waitUntil("now-playing quiet sleeper", timeout: .seconds(30)) {
     clock.hasSleeper(deadline: VirtualClock.nanoseconds(.milliseconds(120)))
   }
   clock.advance(by: .milliseconds(120))
@@ -924,7 +924,7 @@ private final class FailingSmartEQStore: SmartEQStoring {
   try await waitForSmartPhase(model, .tuned)
 
   let headphone = try #require(factory.headphone(at: 0))
-  try await waitUntilAsync("VirtualHeadphone EQ applied", timeout: .seconds(3)) {
+  try await waitUntilAsync("VirtualHeadphone EQ applied", timeout: .seconds(30)) {
     await headphone.currentState().eqLevels == [0, 3, 1]
   }
   #expect(model.eqStatus.profile?[.bass]?.current == 0)

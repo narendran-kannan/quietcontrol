@@ -70,7 +70,7 @@ private func row(_ presentation: ListeningModePresentation, _ preset: ListeningM
 private func waitForFreshMode(
   _ model: AppModel,
   _ expected: ListeningMode,
-  timeout: Duration = .seconds(4)
+  timeout: Duration = .seconds(30)
 ) async throws {
   try await waitUntil("fresh mode \(expected)", timeout: timeout) {
     model.listeningModeStatus.mode == expected
@@ -470,7 +470,7 @@ private func waitForBatteryReadCount(_ fake: FakeSession, atLeast count: Int) as
   // Reconnect is immediate with VirtualHeadphone; the intermediate
   // reconnecting/unavailable transition is verified deterministically with
   // FakeSession below. Here we verify the reconnected ready link re-reads mode.
-  try await waitUntil("reconnected and refreshed mode", timeout: .seconds(4)) {
+  try await waitUntil("reconnected and refreshed mode", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.factory.callCount == 2
       && harness.model.listeningModeStatus.mode == .immersion

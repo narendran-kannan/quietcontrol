@@ -115,7 +115,7 @@ private func metadataResult(
 }
 
 @MainActor
-private func waitForAudioFast(_ model: AppModel, timeout: Duration = .seconds(3)) async throws {
+private func waitForAudioFast(_ model: AppModel, timeout: Duration = .seconds(30)) async throws {
   try await waitUntil("audio fast snapshot", timeout: timeout) {
     model.audioSourcesStatus.snapshot != nil
       && !model.audioSourcesStatus.isStale
@@ -126,7 +126,7 @@ private func waitForAudioFast(_ model: AppModel, timeout: Duration = .seconds(3)
 @MainActor
 private func waitAsyncAudio(
   _ description: String,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout

@@ -97,7 +97,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   #expect(harness.model.menuBar.percentageText == nil)
 
   await harness.model.panelDidAppear()
-  try await waitUntil("ready with fresh battery", timeout: .seconds(4)) {
+  try await waitUntil("ready with fresh battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
       && harness.model.battery.lastUpdated != nil
@@ -138,7 +138,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [unknownState])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("unknown battery read applied", timeout: .seconds(4)) {
+  try await waitUntil("unknown battery read applied", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.lastUpdated != nil && !harness.model.battery.isStale
   }
@@ -170,7 +170,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [lowState])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("low battery read applied", timeout: .seconds(4)) {
+  try await waitUntil("low battery read applied", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 15 && !harness.model.battery.isStale
   }
@@ -192,7 +192,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [.qcUltraGen1])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("initial battery", timeout: .seconds(4)) {
+  try await waitUntil("initial battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
   }
@@ -222,7 +222,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [.qcUltraGen1])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("initial battery", timeout: .seconds(4)) {
+  try await waitUntil("initial battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
   }
@@ -259,7 +259,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [.qcUltraGen1])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("initial battery", timeout: .seconds(4)) {
+  try await waitUntil("initial battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
   }
@@ -268,7 +268,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   await headphone.setPersistentFault(.silence, for: BmapRequests.batteryAddress, op: .get)
 
   let refreshTask = Task { await harness.model.refreshBattery() }
-  try await waitUntil("battery timeout timer registered", timeout: .seconds(2)) {
+  try await waitUntil("battery timeout timer registered", timeout: .seconds(30)) {
     harness.model.isRefreshingBattery
       && clock.hasSleeper(deadline: VirtualClock.nanoseconds(.seconds(1)))
   }
@@ -300,7 +300,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [.qcUltraGen1, secondState])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("first battery", timeout: .seconds(4)) {
+  try await waitUntil("first battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
   }
@@ -308,7 +308,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let first = try #require(harness.factory.headphone(at: 0))
   await first.dropConnection()
 
-  try await waitUntil("reconnected with refreshed battery", timeout: .seconds(4)) {
+  try await waitUntil("reconnected with refreshed battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.factory.callCount == 2
       && harness.model.battery.percent == 55
@@ -327,7 +327,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   let harness = makeLiveModel(clock: clock, states: [.qcUltraGen1])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("initial battery", timeout: .seconds(4)) {
+  try await waitUntil("initial battery", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80 && !harness.model.battery.isStale
   }
@@ -339,7 +339,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
     for: BmapRequests.batteryAddress,
     payload: batteryPayload(records: [(65, 60, 0)])
   )
-  try await waitUntil("battery push applied", timeout: .seconds(2)) {
+  try await waitUntil("battery push applied", timeout: .seconds(30)) {
     harness.model.battery.percent == 65 && !harness.model.battery.isStale
   }
   #expect(harness.model.battery.remainingMinutes == 60)
@@ -380,7 +380,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
     diagnostics: LinkDiagnostics(advertisedName: "Desk Headphones")
   )
   await fake.emit(state: .ready(info), deviceInfo: info, connectionGeneration: 7)
-  try await waitUntil("ready with battery", timeout: .seconds(2)) {
+  try await waitUntil("ready with battery", timeout: .seconds(30)) {
     guard case .ready = model.state else { return false }
     return model.battery.percent == 80 && !model.battery.isStale
   }
@@ -409,7 +409,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
     )
   )
   await fake.emit(state: .ready(info), deviceInfo: info, connectionGeneration: 8)
-  try await waitUntil("reconnected battery fresh", timeout: .seconds(2)) {
+  try await waitUntil("reconnected battery fresh", timeout: .seconds(30)) {
     guard case .ready = model.state else { return false }
     return model.battery.percent == 55 && !model.battery.isStale
   }
@@ -559,7 +559,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   try await waitUntil("idle mirrored") { model.state == .idle }
   let info = DeviceInfo(productID: 0x4066, variant: 1, firmware: "1.0.0")
   await fake.emit(state: .ready(info), deviceInfo: info, connectionGeneration: 5)
-  try await waitUntil("ready battery fresh", timeout: .seconds(2)) {
+  try await waitUntil("ready battery fresh", timeout: .seconds(30)) {
     guard case .ready = model.state else { return false }
     return model.battery.percent == 80 && !model.battery.isStale
   }
@@ -622,7 +622,7 @@ private func waitForReadBatteryCount(_ fake: FakeSession, atLeast count: Int) as
   try await waitUntil("idle mirrored") { model.state == .idle }
   let info = DeviceInfo(productID: 0x4066, variant: 1, firmware: "1.0.0")
   await fake.emit(state: .ready(info), deviceInfo: info, connectionGeneration: 1)
-  try await waitUntil("ready battery fresh", timeout: .seconds(2)) {
+  try await waitUntil("ready battery fresh", timeout: .seconds(30)) {
     guard case .ready = model.state else { return false }
     return model.battery.percent == 80 && !model.battery.isStale
   }

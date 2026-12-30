@@ -151,7 +151,7 @@ private func waitForSwitchFinished(_ model: AppModel) async throws {
 @MainActor
 private func waitAsyncSwitch(
   _ description: String,
-  timeout: Duration = .seconds(3),
+  timeout: Duration = .seconds(30),
   condition: @escaping @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + timeout

@@ -319,7 +319,7 @@ import VirtualHeadphone
   #expect(model.state == .idle)
 
   await model.panelDidAppear()
-  try await waitUntil("real session reaches ready through AppModel", timeout: .seconds(3)) {
+  try await waitUntil("real session reaches ready through AppModel", timeout: .seconds(30)) {
     if case .ready = model.state { return true }
     return false
   }

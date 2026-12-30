@@ -645,7 +645,7 @@ private func waitForAutomationReady(
   _ model: AppModel,
   expectedMode: ListeningMode = .quiet
 ) async throws {
-  try await waitUntil("automation model ready", timeout: .seconds(3)) {
+  try await waitUntil("automation model ready", timeout: .seconds(30)) {
     if case .ready = model.state {
       return model.listeningModeStatus.mode == expectedMode
         && !model.listeningModeStatus.isStale

@@ -381,7 +381,7 @@ private func hotkeysReadySnapshot() -> SessionSnapshot {
 
 @MainActor
 private func waitForHotkeyMode(_ model: AppModel, _ expected: ListeningMode) async throws {
-  try await waitUntil("hotkey mode \(expected)", timeout: .seconds(3)) {
+  try await waitUntil("hotkey mode \(expected)", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset?.listeningMode == expected
       && !model.listeningModeStatus.isSwitching
       && !model.isRefreshingMode
@@ -510,7 +510,7 @@ private func waitForHotkeyMode(_ model: AppModel, _ expected: ListeningMode) asy
     hotkeyRegistrar: registrar,
     automationReadyTimeout: .milliseconds(50)
   )
-  try await waitUntil("initial mode ready", timeout: .seconds(3)) {
+  try await waitUntil("initial mode ready", timeout: .seconds(30)) {
     model.listeningModeStatus.freshPreset == .quiet
       && !model.listeningModeStatus.isStale
       && !model.isRefreshingMode

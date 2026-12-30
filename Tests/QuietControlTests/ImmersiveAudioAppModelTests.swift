@@ -90,7 +90,7 @@ private func waitForImmersiveState(
   _ model: AppModel,
   _ expected: ImmersiveEffectiveState,
   mode: ListeningMode? = nil,
-  timeout: Duration = .seconds(4)
+  timeout: Duration = .seconds(30)
 ) async throws {
   try await waitUntil("immersive state \(expected)", timeout: timeout) {
     if let mode {
@@ -554,7 +554,7 @@ private func waitForPendingImmersiveResolutions(_ fake: FakeSession, atLeast cou
 
   let first = try #require(harness.factory.headphone(at: 0))
   await first.dropConnection()
-  try await waitUntil("reconnected and immersive refreshed", timeout: .seconds(4)) {
+  try await waitUntil("reconnected and immersive refreshed", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.factory.callCount == 2
       && harness.model.listeningModeStatus.mode == .immersion

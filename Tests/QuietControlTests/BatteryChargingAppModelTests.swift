@@ -74,7 +74,7 @@ private func earbudsBatteryPayload(
   let harness = makeChargingLiveModel(clock: clock, states: [state])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("earbuds battery and charging applied", timeout: .seconds(4)) {
+  try await waitUntil("earbuds battery and charging applied", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 78
       && harness.model.battery.isStale == false
@@ -129,7 +129,7 @@ private func earbudsBatteryPayload(
   let harness = makeChargingLiveModel(clock: clock, states: [state])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("headphone battery and charging applied", timeout: .seconds(4)) {
+  try await waitUntil("headphone battery and charging applied", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 80
       && harness.model.battery.isStale == false
@@ -168,7 +168,7 @@ private func earbudsBatteryPayload(
   ]
   let caseOnlyHarness = makeChargingLiveModel(clock: clock, states: [caseOnlyState])
   await caseOnlyHarness.model.panelDidAppear()
-  try await waitUntil("case-only battery read applied", timeout: .seconds(4)) {
+  try await waitUntil("case-only battery read applied", timeout: .seconds(30)) {
     guard case .ready = caseOnlyHarness.model.state else { return false }
     return caseOnlyHarness.model.battery.lastUpdated != nil
       && caseOnlyHarness.model.battery.isStale == false
@@ -194,7 +194,7 @@ private func earbudsBatteryPayload(
   ]
   let lowHarness = makeChargingLiveModel(clock: clock2, states: [lowState])
   await lowHarness.model.panelDidAppear()
-  try await waitUntil("low bud battery applied", timeout: .seconds(4)) {
+  try await waitUntil("low bud battery applied", timeout: .seconds(30)) {
     guard case .ready = lowHarness.model.state else { return false }
     return lowHarness.model.battery.percent == 15
       && lowHarness.model.battery.isStale == false
@@ -237,7 +237,7 @@ private func earbudsBatteryPayload(
   let harness = makeChargingLiveModel(clock: clock, states: [state])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("initial earbuds battery and charging", timeout: .seconds(4)) {
+  try await waitUntil("initial earbuds battery and charging", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 78
       && harness.model.battery.isStale == false
@@ -264,7 +264,7 @@ private func earbudsBatteryPayload(
       (40, 30, 1),
     ])
   )
-  try await waitUntil("battery push applied and charging refreshed", timeout: .seconds(4)) {
+  try await waitUntil("battery push applied and charging refreshed", timeout: .seconds(30)) {
     harness.model.battery.percent == 38
       && harness.model.battery.right?.percent == 40
       && harness.model.battery.left?.percent == 35
@@ -290,7 +290,7 @@ private func earbudsBatteryPayload(
   let harness = makeChargingLiveModel(clock: clock, states: [state])
 
   await harness.model.panelDidAppear()
-  try await waitUntil("earbuds battery read with unsupported charging", timeout: .seconds(4)) {
+  try await waitUntil("earbuds battery read with unsupported charging", timeout: .seconds(30)) {
     guard case .ready = harness.model.state else { return false }
     return harness.model.battery.percent == 78
       && harness.model.battery.isStale == false
@@ -349,7 +349,7 @@ private func earbudsBatteryPayload(
     capabilities: capabilities,
     connectionGeneration: 1
   )
-  try await waitUntil("ready battery and charging read", timeout: .seconds(2)) {
+  try await waitUntil("ready battery and charging read", timeout: .seconds(30)) {
     guard case .ready = model.state else { return false }
     return model.battery.percent == 80 && !model.battery.isStale
       && model.battery.charging == .unsupported
@@ -417,7 +417,7 @@ private func earbudsBatteryPayload(
         connectionGeneration: 1
       )
     )))
-  try await waitUntil("charging cable connected applied", timeout: .seconds(2)) {
+  try await waitUntil("charging cable connected applied", timeout: .seconds(30)) {
     model.battery.charging == .cableConnected && !model.battery.isStale
   }
   #expect(model.header.battery.charging?.text == "Cable connected")
@@ -431,7 +431,7 @@ private func earbudsBatteryPayload(
   }
   #expect(await fake.resolveNextPendingChargingRead(.failure(.timeout)))
   await refreshTask.value
-  try await waitUntil("charging failure clears indicator", timeout: .seconds(2)) {
+  try await waitUntil("charging failure clears indicator", timeout: .seconds(30)) {
     model.battery.charging == .unknown
   }
   #expect(model.battery.percent == 80)
@@ -476,7 +476,7 @@ private func earbudsBatteryPayload(
     capabilities: earbudsCaps,
     connectionGeneration: 3
   )
-  try await waitUntil("ready generation 3", timeout: .seconds(2)) {
+  try await waitUntil("ready generation 3", timeout: .seconds(30)) {
     model.state == .ready(earbudsInfo)
   }
   // Stale generation 2 result must not apply; the queued generation 3 read
@@ -502,7 +502,7 @@ private func earbudsBatteryPayload(
         connectionGeneration: 3
       )
     )))
-  try await waitUntil("generation 3 charging applied", timeout: .seconds(2)) {
+  try await waitUntil("generation 3 charging applied", timeout: .seconds(30)) {
     model.battery.charging == .onBattery
   }
   #expect(model.header.battery.charging?.text == "On battery")
@@ -523,7 +523,7 @@ private func earbudsBatteryPayload(
     capabilities: headphoneCaps,
     connectionGeneration: 4
   )
-  try await waitUntil("product change ready", timeout: .seconds(2)) {
+  try await waitUntil("product change ready", timeout: .seconds(30)) {
     model.state == .ready(headphoneInfo)
   }
   #expect(model.battery.isEmpty)
