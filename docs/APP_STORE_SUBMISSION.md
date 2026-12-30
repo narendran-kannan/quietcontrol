@@ -1,10 +1,18 @@
 # Mac App Store submission runbook
 
-Status: **preparation**. The notarized Developer ID release (`v1.0.0-rc.2`) is
-separate from the Mac App Store build. The Xcode project builds/archives
-unsigned, embeds `Metadata.appintents`, and the App Store layout verifier is
-ready; the remaining blockers are Apple portal setup (certificates/App
-IDs/App Group/app record), a signed archive/export, and App Review artifacts.
+Status: **signed archive verified and build uploaded to App Store Connect**.
+The notarized Developer ID release (`v1.0.0-rc.2`) is separate from the Mac App
+Store build. The Apple portal assets exist (App Group, both App IDs, Apple
+Distribution and Mac Installer Distribution certificates, `Mac App Store
+Connect` provisioning profiles, App Store Connect app record), and the Release
+archive in `QuietControl.xcodeproj` is signed with `Apple Distribution` using
+those profiles. `scripts/verify-appstore-archive.sh` passed against the signed
+archive, `xcodebuild -exportArchive` produced a signed universal
+`QuietControl.pkg`, and `xcodebuild -exportArchive` with `destination=upload`
+uploaded version `1.0.0` build `1` on 2026-12-30 (SHA-256
+`5235646ae3dece1b7fa2848259976a27a8259f5b8a046d686da2a4d180a7453e`). Remaining:
+wait for App Store Connect processing, complete listing/App Review artifacts,
+and run live sandbox smoke checks on a TestFlight/installed signed build.
 
 Team ID: `QPKM2TY7ZQ`
 App bundle ID: `io.github.narendran-kannan.quietcontrol`
@@ -50,10 +58,26 @@ Do these at [developer.apple.com/account/resources](https://developer.apple.com/
    - User Access: Full Access
    - Accept any pending agreements in **Business** if prompted.
 
-After these exist, Xcode automatic signing / manual profiles can sign the
-archive. If Xcode cannot fetch profiles automatically, create **App Store**
-provisioning profiles for both bundle IDs in the portal (Profiles → `+` →
-Distribution → App Store Connect / Mac App Store) and record their names/UUIDs.
+Then create two **macOS** distribution profiles in the portal
+(Profiles → `+` → Distribution → **Mac App Store Connect**, not the generic
+"App Store Connect" profile type, which is for iOS/visionOS/watchOS):
+
+- App ID `io.github.narendran-kannan.quietcontrol`, certificate **Apple
+  Distribution**, profile name `QuietControl Mac App Store`
+- App ID `io.github.narendran-kannan.quietcontrol.widget`, same certificate,
+  profile name `QuietControl Widget Mac App Store`
+
+Keep **Profile Type: Mac** (not Mac Catalyst) selected. Download both
+`.provisionprofile` files and install them in
+`~/Library/MobileDevice/Provisioning Profiles/` (or double-click them).
+`QuietControl.xcodeproj` Release configurations use manual signing
+(`CODE_SIGN_STYLE=Manual`, `CODE_SIGN_IDENTITY="Apple Distribution"`,
+`DEVELOPMENT_TEAM=QPKM2TY7ZQ`) with those two profile specifiers; Debug stays
+ad-hoc for local builds without a team profile.
+
+If the App Store name `QuietControl` is already taken, pick a unique listing
+name (for example `QuietControl for Headphones`) when creating the App Store
+Connect record; the bundle ID, SKU, and Xcode product name stay unchanged.
 
 ## 2. Signed archive and export (run on this Mac)
 
@@ -70,16 +94,14 @@ xcodebuild archive -project QuietControl.xcodeproj -scheme QuietControl \
   -archivePath build/xcode/QuietControl.xcarchive CODE_SIGNING_ALLOWED=NO
 ```
 
-Once the paid-team certificates/profiles/app record exist:
+Once the paid-team certificates/profiles/app record exist (verified locally):
 
 ```sh
-# Signed archive (automatic signing + Xcode-managed profiles)
+# Signed archive (manual signing with the two Mac App Store profiles)
 xcodebuild archive -project QuietControl.xcodeproj -scheme QuietControl \
   -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath build/xcode \
-  -archivePath build/appstore/QuietControl.xcarchive \
-  -allowProvisioningUpdates DEVELOPMENT_TEAM=QPKM2TY7ZQ \
-  CODE_SIGN_STYLE=Automatic
+  -archivePath build/appstore/QuietControl.xcarchive
 
 # Verify App Store layout/signing/entitlements/metadata
 ./scripts/verify-appstore-archive.sh build/appstore/QuietControl.xcarchive
@@ -93,6 +115,18 @@ xcodebuild -exportArchive -archivePath build/appstore/QuietControl.xcarchive \
 # Upload with Xcode Organizer/Transporter, or set destination=upload in
 # ExportOptions.plist and provide App Store Connect API credentials/account.
 ```
+
+The signed archive exports a universal (`arm64` + `x86_64`) `QuietControl.pkg`
+signed with the team's **3rd Party Mac Developer Installer / Mac Installer
+Distribution** certificate; verify with `pkgutil --check-signature` and inspect
+`DistributionSummary.plist`. `xcodebuild archive` itself needs no
+`-allowProvisioningUpdates` because the profiles are installed; the export step
+does need `-allowProvisioningUpdates` so Xcode can resolve/refresh Mac App
+Store profiles. To upload directly with the Xcode account signed in on this
+Mac, copy `ExportOptions.plist` with `destination` set to `upload` and run the
+same `xcodebuild -exportArchive ... -allowProvisioningUpdates` command (the
+2026-12-30 upload of build `1` succeeded this way). Increment
+`CURRENT_PROJECT_VERSION` for every subsequent upload.
 
 `MARKETING_VERSION` is numeric `1.0.0` in the Xcode project; increment
 `CURRENT_PROJECT_VERSION` for every upload. `verify-appstore-archive.sh` checks

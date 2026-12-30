@@ -103,39 +103,84 @@ codesign -d --entitlements :- "$WIDGET" 2>/dev/null > "$WIDGET_ENT"
 plutil -lint "$APP_ENT" >/dev/null || fail "app entitlements are not a valid plist"
 plutil -lint "$WIDGET_ENT" >/dev/null || fail "widget entitlements are not a valid plist"
 
-ent_bool() { # file key expected
-  local actual
-  actual="$(plutil -extract "$2" raw "$1" 2>/dev/null || true)"
-  [[ "$actual" == "$3" ]] || fail "$(basename "$1"): entitlement $2 is '$actual' (expected '$3')"
+python3 - "$APP_ENT" "$WIDGET_ENT" "$APP_GROUP" <<'PY'
+import plistlib
+import sys
+
+app_path, widget_path, app_group = sys.argv[1:4]
+
+with open(app_path, "rb") as fh:
+    app = plistlib.load(fh)
+with open(widget_path, "rb") as fh:
+    widget = plistlib.load(fh)
+
+forbidden_app = {
+    "com.apple.security.network.client",
+    "com.apple.security.network.server",
+    "com.apple.security.device.audio-input",
+    "com.apple.security.device.microphone",
+    "com.apple.security.device.camera",
+    "com.apple.security.automation.apple-events",
+    "com.apple.security.files.user-selected.read-write",
+    "com.apple.security.get-task-allow",
 }
-ent_has_group() { # file group
-  plutil -extract com.apple.security.application-groups raw "$1" 2>/dev/null | grep -Fqx "$2" \
-    || fail "$(basename "$1"): application-groups does not contain '$2'"
-}
-ent_absent() { # file key
-  ! plutil -extract "$2" raw "$1" >/dev/null 2>&1 \
-    || fail "$(basename "$1"): forbidden entitlement $2 present"
+forbidden_widget = {
+    "com.apple.security.device.bluetooth",
+    "com.apple.security.network.client",
+    "com.apple.security.network.server",
+    "com.apple.security.device.audio-input",
+    "com.apple.security.device.microphone",
+    "com.apple.security.device.camera",
+    "com.apple.security.automation.apple-events",
+    "com.apple.security.get-task-allow",
 }
 
-ent_bool "$APP_ENT" com.apple.security.app-sandbox true
-ent_bool "$APP_ENT" com.apple.security.device.bluetooth true
-ent_has_group "$APP_ENT" "$APP_GROUP"
-for forbidden in \
-  com.apple.security.network.client com.apple.security.network.server \
-  com.apple.security.device.audio-input com.apple.security.device.microphone \
-  com.apple.security.device.camera com.apple.security.automation.apple-events \
-  com.apple.security.files.user-selected.read-write; do
-  ent_absent "$APP_ENT" "$forbidden"
-done
+def fail(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(1)
 
-ent_bool "$WIDGET_ENT" com.apple.security.app-sandbox true
-ent_has_group "$WIDGET_ENT" "$APP_GROUP"
-for forbidden in \
-  com.apple.security.device.bluetooth com.apple.security.network.client \
-  com.apple.security.network.server com.apple.security.device.audio-input \
-  com.apple.security.device.microphone com.apple.security.automation.apple-events; do
-  ent_absent "$WIDGET_ENT" "$forbidden"
-done
+if app.get("com.apple.security.app-sandbox") is not True:
+    fail(f"app entitlements: app-sandbox is {app.get('com.apple.security.app-sandbox')!r} (expected True)")
+if app.get("com.apple.security.device.bluetooth") is not True:
+    fail(f"app entitlements: bluetooth is {app.get('com.apple.security.device.bluetooth')!r} (expected True)")
+if app.get("com.apple.security.application-groups") != [app_group]:
+    fail(f"app entitlements: application-groups is {app.get('com.apple.security.application-groups')!r} (expected [{app_group!r}])")
+for key in forbidden_app:
+    if key in app:
+        fail(f"app entitlements: forbidden entitlement {key} present")
+if app.get("com.apple.application-identifier") != "QPKM2TY7ZQ.io.github.narendran-kannan.quietcontrol":
+    fail(f"app entitlements: unexpected application-identifier {app.get('com.apple.application-identifier')!r}")
+
+if widget.get("com.apple.security.app-sandbox") is not True:
+    fail(f"widget entitlements: app-sandbox is {widget.get('com.apple.security.app-sandbox')!r} (expected True)")
+if widget.get("com.apple.security.application-groups") != [app_group]:
+    fail(f"widget entitlements: application-groups is {widget.get('com.apple.security.application-groups')!r} (expected [{app_group!r}])")
+for key in forbidden_widget:
+    if key in widget:
+        fail(f"widget entitlements: forbidden entitlement {key} present")
+if widget.get("com.apple.application-identifier") != "QPKM2TY7ZQ.io.github.narendran-kannan.quietcontrol.widget":
+    fail(f"widget entitlements: unexpected application-identifier {widget.get('com.apple.application-identifier')!r}")
+
+allowed_app = {
+    "com.apple.application-identifier",
+    "com.apple.developer.team-identifier",
+    "com.apple.security.app-sandbox",
+    "com.apple.security.application-groups",
+    "com.apple.security.device.bluetooth",
+}
+allowed_widget = {
+    "com.apple.application-identifier",
+    "com.apple.developer.team-identifier",
+    "com.apple.security.app-sandbox",
+    "com.apple.security.application-groups",
+}
+extra_app = set(app) - allowed_app
+extra_widget = set(widget) - allowed_widget
+if extra_app:
+    fail(f"app entitlements: unexpected entitlements {sorted(extra_app)}")
+if extra_widget:
+    fail(f"widget entitlements: unexpected entitlements {sorted(extra_widget)}")
+PY
 
 echo "App Store archive verification passed:"
 echo "    version/build: $VERSION ($BUILD)"
